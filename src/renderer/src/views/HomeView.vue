@@ -4,8 +4,10 @@ import { computed, ref, watch } from 'vue'
 import type { PermissionMode, ProviderId } from '@shared/chat'
 import { PROVIDERS } from '@shared/providers'
 import type { AppSettings, DeepPartial } from '@shared/types'
+import { wslLocation, type WslDistroInfo } from '@shared/wsl'
 import AppLogo from '@/components/common/AppLogo.vue'
 import Composer from '@/components/chat/Composer.vue'
+import EnvironmentPicker from '@/components/common/EnvironmentPicker.vue'
 import ProjectPicker from '@/components/common/ProjectPicker.vue'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -122,7 +124,35 @@ function pickAccount(id: string): void {
   if (chosen) void attempt(() => accounts.setDefault(chosen), 'Vorgabe ließ sich nicht speichern')
 }
 
-const project = computed(() => projects.get(ui.homeProjectId) ?? projects.projects[0])
+/*
+ * Where the chat runs: this computer or a WSL distribution (`EnvironmentPicker`), offered only when
+ * there are distributions and on this device's own start page. It follows the project picked.
+ */
+const distros = ref<WslDistroInfo[]>([])
+if (!device) void window.api.app.wslDistros().then((list) => (distros.value = list), () => undefined)
+const environments = computed(() => !device && distros.value.length > 0)
+const envOf = (path: string): string | null => wslLocation(path)?.distro.toLowerCase() ?? null
+const picked = computed(() => projects.get(ui.homeProjectId))
+const environment = ref<string | null>(picked.value ? (wslLocation(picked.value.path)?.distro ?? null) : null)
+const inEnvironment = (path: string) => !environments.value || envOf(path) === (environment.value?.toLowerCase() ?? null)
+
+const project = computed(() =>
+  picked.value && inEnvironment(picked.value.path) ? picked.value : (projects.projects.find((p) => inEnvironment(p.path)) ?? (environments.value ? undefined : projects.projects[0])),
+)
+watch(picked, (p) => {
+  if (p) environment.value = wslLocation(p.path)?.distro ?? null
+})
+const openingEnvironment = ref(false)
+
+/** Another environment: its first project, or the folder dialog in it when it has none yet. */
+async function pickEnvironment(distro: string | null): Promise<void> {
+  environment.value = distro
+  if (project.value) {
+    ui.homeProjectId = project.value.id
+    return
+  }
+  await pickFolder()
+}
 // `@` completes files of the project picked here.
 provideProjectPath(computed(() => project.value?.path ?? null))
 const anyReady = computed(() => providers.available.length > 0)
@@ -135,7 +165,20 @@ const tagline = computed(() => {
 })
 
 async function pickFolder(): Promise<void> {
-  const path = await window.api.app.pickDirectory(settings.settings.defaults.projectsFolder || undefined)
+  let start = settings.settings.defaults.projectsFolder || undefined
+  // In a distribution the dialog opens in its home folder (`\\wsl.localhost\<distro>\home\…`), which
+  // may need it started first.
+  const distro = environments.value ? environment.value : null
+  if (distro) {
+    openingEnvironment.value = true
+    try {
+      start = (await attempt(() => window.api.app.wslHome(distro), `WSL (${distro}) ließ sich nicht starten`)) ?? undefined
+    } finally {
+      openingEnvironment.value = false
+    }
+    if (!start) return
+  }
+  const path = await window.api.app.pickDirectory(start)
   if (!path) return
   const created = await attempt(() => projects.create({ path }), 'Projekt ließ sich nicht anlegen')
   if (created) ui.homeProjectId = created.id
@@ -193,9 +236,15 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
       </div>
 
       <div class="flex flex-col gap-2">
-        <div class="flex items-center gap-2">
-          <ProjectPicker :project="project" @select="(id) => (ui.homeProjectId = id)" @pick-folder="pickFolder" />
-          <Spinner v-if="starting" class="size-4 text-muted-foreground" />
+        <div class="flex min-w-0 items-center gap-2">
+          <EnvironmentPicker v-if="environments" :environment="environment" :distros="distros" @select="pickEnvironment" />
+          <ProjectPicker
+            :project="project"
+            :filter="environments ? (p) => inEnvironment(p.path) : undefined"
+            @select="(id) => (ui.homeProjectId = id)"
+            @pick-folder="pickFolder"
+          />
+          <Spinner v-if="starting || openingEnvironment" class="size-4 text-muted-foreground" />
         </div>
         <Composer
           :provider="provider"

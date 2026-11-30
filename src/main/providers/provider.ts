@@ -19,6 +19,7 @@ export type McpServerState = Omit<McpServerInfo, 'enabled'> & { enabled?: boolea
 import type { AccountEnv } from '../accounts/account-env'
 import type { LoginCommand } from '../accounts/account-login'
 import type { McpCallLog } from '../mcp/call-log'
+import type { StdioServer } from '../wsl/mcp-bridge'
 import type { CliConfigAdapter } from './cli-config'
 
 /** Plan limits as a CLI reports them; the session service adds the account. */
@@ -91,8 +92,9 @@ export interface RunOptions {
    * (its browser tools drive the session's browser); `allowed` tools run without asking, `ask` ones
    * only after the user agreed (names without the server's prefix, see mcp/nexa-tools.ts). `calls`:
    * the arguments of the run's calls to the server, for CLIs that may not report them (Antigravity CLI).
+   * `bridge`: the CLI can't reach the URL (in WSL) and starts this stdio server instead (wsl/mcp-bridge.ts).
    */
-  mcp?: { url: string; token: string; allowed: string[]; ask: string[]; calls?: McpCallLog }
+  mcp?: { url: string; token: string; allowed: string[]; ask: string[]; calls?: McpCallLog; bridge?: StdioServer }
   /** Claude: start without Claude in Chrome, so it takes Nexa's browser (`--no-chrome`). */
   noChrome?: boolean
   /** The user's MCP servers that stay off in this run (switched off for the project). */
@@ -103,6 +105,13 @@ export interface RunOptions {
   promptSuggestions?: boolean
   /** Claude: the chat's task list as it shows it, so that its task tools change it by id. */
   todos?: TodoEntry[]
+  /**
+   * A path the CLI names, as Nexa reaches it: for a CLI in WSL `/home/me/x` is
+   * `\\wsl.localhost\<distro>\home\me\x` (wsl/wsl-run.ts). Missing: the CLI's paths are Nexa's.
+   */
+  hostPath?: (path: string) => string
+  /** The other way: a path of Nexa's (an image of the prompt) as the CLI reaches it; null where it can't. */
+  cliPath?: (path: string) => string | null
   extraArgs: string[]
 }
 

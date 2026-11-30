@@ -36,6 +36,7 @@ import { nexaCategoryOn, nexaToolOn } from '@shared/nexa-tools'
 import { enabledProviders, PROVIDERS } from '@shared/providers'
 import { redactSecrets } from '@shared/redact'
 import { cleanTags } from '@shared/session-tags'
+import { wslLocation } from '@shared/wsl'
 import { plainOutput } from '@shared/terminal'
 import type {
   AppSettings,
@@ -79,6 +80,8 @@ import { copyConversation, conversationMtime } from '../providers/antigravity/an
 import { forkPoint } from '../providers/claude/claude-transcript'
 import { codexTurnsFromOutside } from '../providers/codex/codex-items'
 import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
+import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
+import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
 import { chatMessage, handoffContext, mcpAppContext, rewindContext, sessionInstructions, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
@@ -1532,8 +1535,11 @@ export class SessionService extends TypedEmitter<Events> {
       s.mcpToken = this.mcp.grant({ sessionId: meta.id, calls })
       mcp = { url: this.mcp.url, token: s.mcpToken, ...this.toolGrant(tools), calls }
     }
+    // A CLI in WSL names its files by their Linux paths: the chat keeps them as Windows reaches them.
+    const wsl = wslLocation(cwd)
     const sink: RunSink = {
-      item: (item) => {
+      item: (raw) => {
+        const item = wsl ? itemOnHost(raw, wslPathsOf(wsl.distro)) : raw
         const fresh = !s.index.has(item.id)
         // Before the turn's own runtime report, which clears when it started.
         const busyMs = item.kind === 'turn' ? (item.durationMs ?? (s.runtime.turnStartedAt ? Date.now() - s.runtime.turnStartedAt : 0)) : 0
@@ -1606,8 +1612,7 @@ export class SessionService extends TypedEmitter<Events> {
       },
     }
     try {
-      const run = await this.providers.get(provider).start(
-        {
+      const options = await wslRunOptions({
           sessionId: meta.id,
           cwd,
           model: meta.model || undefined,
@@ -1640,9 +1645,8 @@ export class SessionService extends TypedEmitter<Events> {
           promptSuggestions: this.settings().chat.promptSuggestions,
           todos: provider === 'claude' ? mainTodos(s.items) : undefined,
           extraArgs: [...this.accounts.extraArgs(accountId), ...(meta.cliArgs?.[provider] ?? [])],
-        },
-        sink,
-      )
+      })
+      const run = await this.providers.get(provider).start(options, sink)
       s.run = run
       s.runProvider = provider
       s.runAccount = accountId
@@ -1713,7 +1717,9 @@ export class SessionService extends TypedEmitter<Events> {
     this.saveSoon()
     let launch: ShellLaunch
     try {
-      launch = shellLaunch(this.settings().chat.shell, typed)
+      // In a WSL folder the distribution's login shell, there.
+      const wsl = wslLocation(this.cwdOf(meta, project))
+      launch = wsl ? wslShellLaunch(await wslDistro(wsl.distro), wsl.path, typed) : shellLaunch(this.settings().chat.shell, typed)
     } catch (error) {
       this.put(s, { ...item, status: 'error', output: error instanceof Error ? error.message : String(error), endedAt: Date.now() })
       return

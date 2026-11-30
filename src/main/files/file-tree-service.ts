@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathProblem } from '@shared/file-names'
 import { folderKey } from '@shared/folders'
+import { isWslPath } from '@shared/wsl'
 import type {
   ContentFile,
   ContentMatch,
@@ -26,6 +27,7 @@ import type { FileActivity } from './file-activity'
 import { decodeText, decodeUtf16, isUtf16 } from '../lib/text-encoding'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { filterGuard } from './git-filters'
+import { wslGitConfig } from './git-wsl'
 import { pullRequestUrl, repoWebUrl } from './git-service'
 import type { Trash } from '../services/theme-service'
 
@@ -64,6 +66,8 @@ const WALK_SKIPPED = new Set([...HIDDEN, 'node_modules'])
 const BATCH_MS = 200
 /** A watcher that failed is set up again after this long. */
 const WATCH_RETRY_MS = 30_000
+/** How often a tree in WSL, which can't be watched, is read anew (see `retryWatch`). */
+const WSL_POLL_MS = 3000
 /** The most trees and folders watched at once. */
 const MAX_WATCHED_ROOTS = 64
 const MAX_WATCHED_DIRS = 2000
@@ -288,6 +292,7 @@ export class FileTreeService extends TypedEmitter<Events> {
     // Config that would change the output (`grep.column`, `grep.fullName`) is set back.
     const args = [
       ...GUARD,
+      ...wslGitConfig(root),
       ...['-c', 'grep.column=false', '-c', 'grep.fullName=false', '-c', 'grep.lineNumber=true'],
       'grep',
       ...(repo ? ['--untracked'] : ['--no-index', '--exclude-standard']),
@@ -1106,7 +1111,11 @@ export class FileTreeService extends TypedEmitter<Events> {
     return bundle
   }
 
-  /** Watches what of the tree failed again after a while, while the tree is still open. */
+  /**
+   * Watches what of the tree failed again after a while, while the tree is still open. A folder in
+   * WSL can't be watched at all (`\\wsl.localhost\` has no change notifications): it is read anew
+   * every few seconds instead.
+   */
   private retryWatch(key: string, watched: WatchedRoot): void {
     if (watched.retry) return
     watched.retry = setTimeout(() => {
@@ -1117,7 +1126,7 @@ export class FileTreeService extends TypedEmitter<Events> {
       if (!watched.git) this.findGitDir(key, watched)
       // What changed meanwhile isn't known: the tree reads its folder and state again.
       this.note(key, '', true, true)
-    }, WATCH_RETRY_MS)
+    }, isWslPath(watched.path) ? WSL_POLL_MS : WATCH_RETRY_MS)
   }
 
   /** `dir`: a folder whose entries changed (null: none); `git`: what git sees may have changed; `repo`: the repository. */
@@ -1338,7 +1347,7 @@ function runGit(cwd: string, args: string[], env?: Record<string, string>): Prom
   return new Promise((resolve) => {
     execFile(
       'git',
-      [...GUARD, ...args],
+      [...GUARD, ...wslGitConfig(cwd), ...args],
       {
         cwd,
         windowsHide: true,
@@ -1360,7 +1369,7 @@ function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>,
   return new Promise((resolve) => {
     execFile(
       'git',
-      [...GUARD, ...args],
+      [...GUARD, ...wslGitConfig(cwd), ...args],
       {
         cwd,
         windowsHide: true,
@@ -1381,7 +1390,7 @@ function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>,
 /** Runs git with `input` on its standard input; whether it succeeded. */
 function runGitInput(cwd: string, args: string[], input: Buffer, env?: Record<string, string>): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = spawn('git', [...GUARD, ...args], { cwd, windowsHide: true, env: { ...process.env, ...env } })
+    const child = spawn('git', [...GUARD, ...wslGitConfig(cwd), ...args], { cwd, windowsHide: true, env: { ...process.env, ...env } })
     const timer = setTimeout(() => child.kill(), 15_000)
     child.stdout.resume()
     child.stderr.resume()

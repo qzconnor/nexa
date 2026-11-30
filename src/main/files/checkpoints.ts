@@ -19,6 +19,7 @@ import { readJson, writeJsonAtomic } from '../lib/json-file'
 import { pool } from '../lib/pool'
 import { decodeText, decodeUtf16, isUtf16 } from '../lib/text-encoding'
 import { IMAGE_TYPES } from './file-tree-service'
+import { wslGitConfig } from './git-wsl'
 
 // Nexa's checkpoints: the chat's folders before each prompt and at the end of its turn, in a git
 // repository of Nexa's own beside the folder (`--git-dir` in Nexa's data, `--work-tree` the folder).
@@ -800,7 +801,7 @@ function git(repo: string, root: string | null, args: readonly string[], input?:
   env.GIT_LITERAL_PATHSPECS = '1'
   env.GIT_TERMINAL_PROMPT = '0'
   return new Promise((resolvePromise, reject) => {
-    const child = spawn('git', [...CONFIG, ...args], { cwd: root ?? repo, windowsHide: true, env })
+    const child = spawn('git', [...CONFIG, ...wslGitConfig(root), ...args], { cwd: root ?? repo, windowsHide: true, env })
     const out: Buffer[] = []
     const err: Buffer[] = []
     let size = 0

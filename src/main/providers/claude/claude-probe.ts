@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CommandOption, ModelOption } from '@shared/types'
 import { isPlainObject } from '@shared/utils'
 import type { AccountEnv } from '../../accounts/account-env'
-import { cliEnv, type CliBinary } from '../cli-binary'
+import { cliEnv, type CliBinary, type CliLaunch } from '../cli-binary'
 import { JsonlProcess } from '../jsonl-process'
 
 type Json = Record<string, unknown>
@@ -32,7 +32,17 @@ export interface ProbeOptions {
  * the control requests asked after it, then ends. The answers in order (`initialize` first); null when
  * it failed or took too long.
  */
-export function probeClaude(binary: CliBinary, account: AccountEnv, options: ProbeOptions): Promise<Json[] | null> {
+export async function probeClaude(binary: CliBinary, account: AccountEnv, options: ProbeOptions): Promise<Json[] | null> {
+  let launch: CliLaunch
+  try {
+    launch = await binary.launch(
+      ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', ...(options.args ?? [])],
+      options.cwd,
+      cliEnv({ ...options.env, ...account.set }, account.unset),
+    )
+  } catch {
+    return null
+  }
   return new Promise((resolve) => {
     const requests: Json[] = [{ subtype: 'initialize' }, ...(options.requests ?? [])]
     const answers: Json[] = []
@@ -59,10 +69,8 @@ export function probeClaude(binary: CliBinary, account: AccountEnv, options: Pro
     const timer = setTimeout(() => settle(null), PROBE_TIMEOUT_MS)
     try {
       proc = new JsonlProcess(
-        binary.command(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', ...(options.args ?? [])]),
+        launch,
         {
-          cwd: options.cwd,
-          env: cliEnv({ ...options.env, ...account.set }, account.unset),
           onMessage: (m) => {
             if (!isPlainObject(m)) return
             if (m.type === 'system' && m.subtype === 'commands_changed') {
@@ -100,11 +108,14 @@ export interface ClaudeControl {
  * takes a while, like an MCP server's sign-in, whose answer from the browser the process receives.
  * Resolves once it answered `initialize`.
  */
-export function openClaudeControl(binary: CliBinary, account: AccountEnv, cwd: string, env: Record<string, string> = {}): Promise<ClaudeControl> {
+export async function openClaudeControl(binary: CliBinary, account: AccountEnv, cwd: string, env: Record<string, string> = {}): Promise<ClaudeControl> {
   const pending = new Map<string, { resolve: (value: Json) => void; reject: (error: Error) => void }>()
-  const proc = new JsonlProcess(binary.command(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence']), {
+  const launch = await binary.launch(
+    ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
     cwd,
-    env: cliEnv({ ...env, ...account.set }, account.unset),
+    cliEnv({ ...env, ...account.set }, account.unset),
+  )
+  const proc = new JsonlProcess(launch, {
     onMessage: (m) => {
       if (!isPlainObject(m) || m.type !== 'control_response' || !isPlainObject(m.response)) return
       const id = typeof m.response.request_id === 'string' ? m.response.request_id : ''

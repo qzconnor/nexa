@@ -1,10 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import type { ResolvedCommand } from './cli-binary'
+import type { CliLaunch } from '../wsl/wsl'
 
 export interface JsonlProcessOptions {
-  cwd: string
-  env: Record<string, string>
   onMessage(message: unknown): void
   onExit(code: number | null, stderr: string): void
   /** Lines on stdout that aren't JSON (warnings some CLIs print). */
@@ -20,10 +18,11 @@ export class JsonlProcess {
   private stderr = ''
   private exited = false
 
-  constructor(command: ResolvedCommand, private readonly options: JsonlProcessOptions) {
-    this.child = spawn(command.file, command.args, {
-      cwd: options.cwd,
-      env: options.env,
+  /** `launch`: the CLI's command, folder and environment (`CliBinary.launch`, also through WSL). */
+  constructor(launch: CliLaunch, private readonly options: JsonlProcessOptions) {
+    this.child = spawn(launch.file, launch.args, {
+      cwd: launch.cwd,
+      env: launch.env,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     })

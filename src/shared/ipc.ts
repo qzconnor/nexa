@@ -55,6 +55,7 @@ import type { ServerLinkApi } from './server-link'
 import type { StartCommandsApi } from './start-commands'
 import type { TerminalsApi } from './terminals'
 import type { VoiceApi } from './voice'
+import type { WslDistroInfo } from './wsl'
 
 /** Request/response channels (ipcRenderer.invoke ↔ ipcMain.handle). */
 export const IpcInvoke = {
@@ -67,6 +68,8 @@ export const IpcInvoke = {
   appPickFiles: 'app:pick-files',
   appSaveImage: 'app:save-image',
   appListFonts: 'app:list-fonts',
+  appWslDistros: 'app:wsl-distros',
+  appWslHome: 'app:wsl-home',
   /** The main window's answer to a question of the main process (`IpcEvent.appDialog`). */
   appDialogAnswer: 'app:dialog-answer',
   /** The questions still open, for a main window that starts listening. */
@@ -284,6 +287,10 @@ export interface NexaApi {
     saveImage(data: Uint8Array, mime: string): Promise<string>
     /** The installed font families, for the font pickers of the settings. */
     listFonts(): Promise<string[]>
+    /** The WSL distributions for a project in one (shared/wsl.ts); empty without WSL. */
+    wslDistros(): Promise<WslDistroInfo[]>
+    /** The home folder of a distribution as Windows reaches it, starting it if need be. */
+    wslHome(distro: string): Promise<string>
     pathForFile(file: File): string
     /** What the main process asks or tells (quitting while chats work, …): in the app, never a native box. */
     onDialog(cb: (request: AppDialogRequest) => void): Unsubscribe

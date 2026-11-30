@@ -20,7 +20,7 @@ import type { McpAuthStart, ShellOutput, UsageWindow } from '@shared/types'
 import { renderSpecOf } from '@shared/render'
 import { appResultOf, claudeServerKey, type McpAppToolResult, type McpToolUi } from '@shared/mcp-apps'
 import { isPlainObject, withTimeout } from '@shared/utils'
-import type { CliBinary } from '../cli-binary'
+import type { CliLaunch } from '../cli-binary'
 import { cliEnv } from '../cli-binary'
 import { consoleDecoder } from '../../lib/console-code-page'
 import { claudeToolNames } from '../../mcp/tool-grant'
@@ -78,6 +78,11 @@ interface OpenInteraction {
   kind: 'tool' | 'elicitation'
 }
 
+/** The environment Claude Code runs with in a chat: as an SDK client that shows MCP Apps, with the account's login. */
+export function claudeRunEnv(options: RunOptions): Record<string, string> {
+  return cliEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ...CLAUDE_MCP_APPS_ENV, ...options.account.set }, options.account.unset)
+}
+
 /** The arguments Claude Code is started with (stream-json both ways, Nexa answers its questions). */
 export function claudeArgs(options: RunOptions): string[] {
   const args = [
@@ -110,9 +115,12 @@ export function claudeArgs(options: RunOptions): string[] {
   }
   if (options.instructions) args.push('--append-system-prompt', options.instructions)
   if (options.mcp) {
+    const { bridge } = options.mcp
     const config = {
       mcpServers: {
-        nexa: { type: 'http', url: options.mcp.url, headers: { Authorization: `Bearer ${options.mcp.token}` } },
+        nexa: bridge
+          ? { type: 'stdio', command: bridge.command, args: bridge.args, env: bridge.env }
+          : { type: 'http', url: options.mcp.url, headers: { Authorization: `Bearer ${options.mcp.token}` } },
       },
     }
     args.push('--mcp-config', JSON.stringify(config))
@@ -176,17 +184,20 @@ export class ClaudeRun implements AgentRun {
   /** Guesses of the next prompt are wanted (`setPromptSuggestions`). */
   private suggestions: boolean
 
+  /** A path Claude Code names, as Nexa reads it (in WSL its files are under `\\wsl.localhost\`). */
+  private readonly hostPath: (path: string) => string
+
+  /** `launch`: Claude Code started with `claudeArgs(options)` and `claudeRunEnv(options)` (`CliBinary.launch`). */
   constructor(
-    binary: CliBinary,
+    launch: CliLaunch,
     options: RunOptions,
     private readonly sink: RunSink,
   ) {
     this.model = options.model
     this.suggestions = options.promptSuggestions ?? false
+    this.hostPath = options.hostPath ?? ((path) => path)
     this.taskList.seed(options.todos)
-    this.process = new JsonlProcess(binary.command(claudeArgs(options)), {
-      cwd: options.cwd,
-      env: cliEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ...CLAUDE_MCP_APPS_ENV, ...options.account.set }, options.account.unset),
+    this.process = new JsonlProcess(launch, {
       onMessage: (m) => this.onMessage(m),
       onExit: (code, stderr) => this.onExit(code, stderr),
     })
@@ -687,7 +698,7 @@ export class ClaudeRun implements AgentRun {
     const tool = this.tools.get(toolId)
     const path = tool?.kind === 'tool' && isPlainObject(tool.input) ? str(tool.input.file_path) : undefined
     if (!path) return
-    const repaired = await repairReadFile(path, text).catch(() => null)
+    const repaired = await repairReadFile(this.hostPath(path), text).catch(() => null)
     const current = this.tools.get(toolId)
     if (!repaired || current?.kind !== 'tool' || current.output !== text) return
     const next: ToolItem = { ...current, output: repaired }
@@ -742,7 +753,7 @@ export class ClaudeRun implements AgentRun {
         const denied = isError && /permission|denied|abgelehnt|rejected/i.test(text) && text.length < 400
         const next: ToolItem = { ...known, status: denied ? 'denied' : isError ? 'error' : 'done', output: text, endedAt: now }
         // A shell in the background says where its output goes.
-        if (known.tool === 'bash') for (const { taskId, file } of outputFilesOf(text)) this.outputFiles.set(taskId, file)
+        if (known.tool === 'bash') for (const { taskId, file } of outputFilesOf(text)) this.outputFiles.set(taskId, this.hostPath(file))
         if (known.tool === 'read' && !isError && text.includes('�')) void this.repairRead(known.id, text)
         const changes = isError ? null : changesFromResult(known.changes, m.tool_use_result)
         if (changes) next.changes = changes
@@ -894,7 +905,7 @@ export class ClaudeRun implements AgentRun {
         return
       }
       case 'task_notification': {
-        if (typeof m.task_id === 'string' && str(m.output_file)) this.outputFiles.set(m.task_id, m.output_file as string)
+        if (typeof m.task_id === 'string' && str(m.output_file)) this.outputFiles.set(m.task_id, this.hostPath(m.output_file as string))
         const toolId = str(m.tool_use_id) ?? (typeof m.task_id === 'string' ? this.tasks.get(m.task_id) : undefined)
         const agent = toolId ? this.tools.get(toolId) : undefined
         if (agent?.kind === 'tool' && agent.shell) {

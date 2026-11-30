@@ -1,5 +1,5 @@
 import { isPlainObject } from '@shared/utils'
-import type { ResolvedCommand } from '../cli-binary'
+import type { CliLaunch } from '../cli-binary'
 import { JsonlProcess } from '../jsonl-process'
 
 type Json = Record<string, unknown>
@@ -30,14 +30,13 @@ export class AcpConnection {
   private nextId = 1
   private readonly pending = new Map<number, { resolve: (value: Json) => void; reject: (error: Error) => void; method: string }>()
 
+  /** `launch`: the agent's command, folder and environment (`CliBinary.launch`). */
   constructor(
-    command: ResolvedCommand,
-    options: { cwd: string; env: Record<string, string>; name: string },
+    launch: CliLaunch,
+    options: { name: string },
     private readonly handlers: AcpHandlers,
   ) {
-    this.process = new JsonlProcess(command, {
-      cwd: options.cwd,
-      env: options.env,
+    this.process = new JsonlProcess(launch, {
       onMessage: (m) => this.onMessage(m),
       onExit: (code, stderr) => {
         for (const [, waiter] of this.pending) waiter.reject(new AcpError(`${options.name} wurde beendet.`, null))

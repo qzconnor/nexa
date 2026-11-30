@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AccountIdentity, AuthState } from '@shared/accounts'
 import { isPlainObject } from '@shared/utils'
+import { wslLocation } from '@shared/wsl'
 
 /**
  * Where the CLIs keep the login of a config folder, and what Nexa reads from it. The tokens never
@@ -81,8 +82,12 @@ export function claudePaths(configDir: string, viaEnv: boolean): ClaudePaths {
 /** Claude Code shortens the name of a project folder longer than this, with a hash of the path. */
 const MAX_PROJECT_KEY = 200
 
-/** Claude Code's project folder name for a working directory. */
-export function claudeProjectKey(cwd: string): string {
+/**
+ * Claude Code's project folder name for a working directory. A WSL folder by its Linux path: Claude
+ * Code runs in the distribution and names its folder so (wsl/).
+ */
+export function claudeProjectKey(folder: string): string {
+  const cwd = wslLocation(folder)?.path ?? folder
   const key = cwd.replace(/[^a-zA-Z0-9]/g, '-')
   if (key.length <= MAX_PROJECT_KEY) return key
   // As Claude Code hashes it.

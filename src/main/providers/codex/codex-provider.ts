@@ -4,6 +4,9 @@ import type { ChatItem } from '@shared/chat'
 import type { CommandOption, McpAuthStart, ModelDefaults, ModelOption, PluginInfo, ProviderSettings, ProviderStatus, UsageWindow } from '@shared/types'
 import { isPlainObject, withTimeout } from '@shared/utils'
 import type { AccountEnv } from '../../accounts/account-env'
+import { wslLocation, wslUncPath } from '@shared/wsl'
+import { CODEX_AUTH_ENV } from '../../accounts/account-env'
+import { cliFolder } from '../../wsl/wsl-run'
 import { CliBinary, type ResolvedCommand } from '../cli-binary'
 import type { McpToolUi } from '@shared/mcp-apps'
 import { codexMcpServers, codexToolUis } from '../mcp-servers'
@@ -95,20 +98,29 @@ export class CodexProvider implements AgentProvider {
           join(home, '.local', 'bin'),
         ],
         notFound: 'Codex wurde nicht gefunden. Installiere es oder trage den Pfad unter Einstellungen → CLIs ein.',
+        label: 'Codex',
+        // In WSL with the distribution's own CODEX_HOME and login: Codex keeps its state in SQLite
+        // databases, which Windows and Linux mustn't open at once through /mnt/c. An API key goes along.
+        wsl: { forward: CODEX_AUTH_ENV, block: ['CODEX_HOME'] },
       },
       () => this.settings().path,
     )
   }
 
-  /** The server of an account, created (not started yet) when it has none. */
-  private server(account: AccountEnv): AccountServer {
-    const existing = this.servers.get(account.accountId)
+  /**
+   * The server of an account, created (not started yet) when it has none. For a folder in WSL one of
+   * its own in that distribution (`cwd`), which serves the account's chats there.
+   */
+  private server(account: AccountEnv, cwd?: string): AccountServer {
+    const distro = cwd ? wslLocation(cwd)?.distro : undefined
+    const key = distro ? `${account.accountId}\0wsl:${distro.toLowerCase()}` : account.accountId
+    const existing = this.servers.get(key)
     if (existing) return existing
     const runs = new Set<CodexRun>()
     const client: CodexClient = new CodexClient(
       this.binary,
       {
-        notification: (method, params) => this.onNotification(account.accountId, method, params),
+        notification: (method, params) => this.onNotification(account.accountId, key, method, params),
         request: (request) => this.onRequest(client, request),
         exited: (error) => {
           for (const run of runs) run.serverExited(error)
@@ -120,9 +132,11 @@ export class CodexProvider implements AgentProvider {
       // Nexa's MCP token goes with each thread (codexMcpConfig), not with the server, which serves all of them.
       () => ({ ...account.set }),
       account.unset,
+      // In the distribution's home: `CliBinary.launch` starts it there.
+      distro && cwd ? wslUncPath(distro, '/') : undefined,
     )
     const server = { client, runs }
-    this.servers.set(account.accountId, server)
+    this.servers.set(key, server)
     return server
   }
 
@@ -190,7 +204,7 @@ export class CodexProvider implements AgentProvider {
     const cached = this.skillCache.get(key)
     if (cached && Date.now() - cached.at < 60_000) return cached.skills
     try {
-      const response = await this.server(account).client.request('skills/list', { cwds: [cwd] })
+      const response = await this.server(account, cwd).client.request('skills/list', { cwds: [cliFolder(cwd)] })
       const entries = Array.isArray(response.data) ? response.data.filter(isPlainObject) : []
       const skills = entries
         .flatMap((entry) => (Array.isArray(entry.skills) ? entry.skills.filter(isPlainObject) : []))
@@ -237,7 +251,7 @@ export class CodexProvider implements AgentProvider {
 
   /** The installed plugins, from the marketplaces of the account and of the folder's repository. */
   async plugins(account: AccountContext, cwd: string): Promise<PluginInfo[]> {
-    return codexPlugins(await this.server(account).client.request('plugin/installed', { cwds: [cwd] })).sort(byPluginName)
+    return codexPlugins(await this.server(account, cwd).client.request('plugin/installed', { cwds: [cliFolder(cwd)] })).sort(byPluginName)
   }
 
   /**
@@ -257,7 +271,7 @@ export class CodexProvider implements AgentProvider {
 
   async start(options: RunOptions, sink: RunSink): Promise<AgentRun> {
     const model = options.model || (await this.defaultModel(options.account))
-    const server = this.server(options.account)
+    const server = this.server(options.account, options.cwd)
     const run = new CodexRun(
       server.client,
       { ...options, model },
@@ -410,10 +424,11 @@ export class CodexProvider implements AgentProvider {
   /** The server of a removed account ends, with what still runs on it. */
   async forget(accountId: string): Promise<void> {
     for (const key of this.skillCache.keys()) if (key.startsWith(`${accountId}\0`)) this.skillCache.delete(key)
-    const server = this.servers.get(accountId)
-    if (!server) return
-    this.servers.delete(accountId)
-    await server.client.stop()
+    // Its servers in WSL distributions as well.
+    const keys = [...this.servers.keys()].filter((key) => key === accountId || key.startsWith(`${accountId}\0`))
+    const servers = keys.map((key) => this.servers.get(key)!)
+    for (const key of keys) this.servers.delete(key)
+    await Promise.all(servers.map((server) => server.client.stop()))
   }
 
   /** After a new login in the account's folder: a server without runs starts again, so it uses it. */
@@ -427,15 +442,16 @@ export class CodexProvider implements AgentProvider {
     this.servers.clear()
   }
 
-  private onNotification(accountId: string, method: string, params: Json): void {
+  /** `key`: the server's (`server`); a server in WSL has the distribution's login, whose limits aren't the account's. */
+  private onNotification(accountId: string, key: string, method: string, params: Json): void {
     if (method === 'account/rateLimits/updated') {
       const usage = usageOfSnapshot(params.rateLimits, 'session')
-      if (usage) this.onUsage?.(accountId, usage)
+      if (usage && key === accountId) this.onUsage?.(accountId, usage)
       return
     }
     // A sign-in Nexa started is through: the server connects with the new login.
     if (method === 'mcpServer/oauthLogin/completed' && params.success === true) {
-      void this.servers.get(accountId)?.client.request('config/mcpServer/reload', {}).catch(() => undefined)
+      void this.servers.get(key)?.client.request('config/mcpServer/reload', {}).catch(() => undefined)
       return
     }
     const threadId = typeof params.threadId === 'string' ? params.threadId : null

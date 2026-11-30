@@ -5,6 +5,7 @@ import type { InteractionItem, InteractionRequest, InteractionResponse, Permissi
 import type { ModelOption } from '@shared/types'
 import { RENDER_SERVER, renderSpecOf } from '@shared/render'
 import { isPlainObject } from '@shared/utils'
+import { cliFolder } from '../../wsl/wsl-run'
 import { AcpError, errorText } from '../acp/acp-connection'
 import type { AgentRun, McpServerState, RunInput, RunOptions, RunSink } from '../provider'
 import { antigravityMcpServers } from './antigravity-config'
@@ -158,9 +159,15 @@ export class AntigravityRun implements AgentRun {
     const append = !!instructions && appendsSystemPrompt(capabilities)
     this.instructionsPending = !!instructions && !append
     const mcp = this.options.mcp
-    const mcpServers = mcp ? [{ type: 'http', name: RENDER_SERVER, url: mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${mcp.token}` }] }] : []
+    // In WSL through the stdio bridge (ACP's McpServerStdio: no `type`, variables as a list).
+    const bridge = mcp?.bridge
+    const mcpServers = !mcp
+      ? []
+      : bridge
+        ? [{ name: RENDER_SERVER, command: bridge.command, args: bridge.args, env: Object.entries(bridge.env).map(([name, value]) => ({ name, value })) }]
+        : [{ type: 'http', name: RENDER_SERVER, url: mcp.url, headers: [{ name: 'Authorization', value: `Bearer ${mcp.token}` }] }]
     const common: Json = {
-      cwd: this.options.cwd,
+      cwd: cliFolder(this.options.cwd),
       mcpServers,
       ...(append ? { _meta: { antigravity: { systemPrompt: { append: instructions } } } } : {}),
     }
@@ -205,7 +212,7 @@ export class AntigravityRun implements AgentRun {
     this.sessionId = sessionId
     this.collecting = true
     try {
-      await this.conn.request('session/load', { sessionId, cwd: this.options.cwd, mcpServers: [] })
+      await this.conn.request('session/load', { sessionId, cwd: cliFolder(this.options.cwd), mcpServers: [] })
     } finally {
       this.endReplayedTurn()
       this.collecting = false
