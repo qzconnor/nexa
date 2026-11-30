@@ -12,6 +12,7 @@ import {
   useForwardPropsEmits,
 } from 'reka-ui'
 import { Button } from '@/components/ui/button'
+import { useTopmostPortal } from '@/composables/useTopmostPortal'
 import DialogOverlay from './DialogOverlay.vue'
 
 defineOptions({
@@ -31,10 +32,11 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, 'class', 'overlayClass')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const portalKey = useTopmostPortal()
 </script>
 
 <template>
-  <DialogPortal>
+  <DialogPortal :key="portalKey">
     <DialogOverlay :class="overlayClass" />
     <DialogContent
       data-slot="dialog-content"

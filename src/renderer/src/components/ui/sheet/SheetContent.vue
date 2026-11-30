@@ -12,6 +12,7 @@ import {
   useForwardPropsEmits,
 } from 'reka-ui'
 import { Button } from '@/components/ui/button'
+import { useTopmostPortal } from '@/composables/useTopmostPortal'
 import SheetOverlay from './SheetOverlay.vue'
 
 interface SheetContentProps extends DialogContentProps {
@@ -33,10 +34,11 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, 'class', 'side', 'showCloseButton')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const portalKey = useTopmostPortal()
 </script>
 
 <template>
-  <DialogPortal>
+  <DialogPortal :key="portalKey">
     <SheetOverlay />
     <DialogContent
       data-slot="sheet-content"

@@ -9,6 +9,7 @@ import {
   AlertDialogPortal,
   useForwardPropsEmits,
 } from 'reka-ui'
+import { useTopmostPortal } from '@/composables/useTopmostPortal'
 
 defineOptions({
   inheritAttrs: false,
@@ -28,10 +29,11 @@ const emits = defineEmits<AlertDialogContentEmits>()
 const delegatedProps = reactiveOmit(props, 'class', 'size')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const portalKey = useTopmostPortal()
 </script>
 
 <template>
-  <AlertDialogPortal>
+  <AlertDialogPortal :key="portalKey">
     <!-- Below the title bar: it stays sharp, as the window's frame, while a dialog is open. -->
     <AlertDialogOverlay
       data-slot="alert-dialog-overlay"
