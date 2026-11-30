@@ -8,7 +8,8 @@ import { isPlainObject } from '@shared/utils'
 import type { AccountEnv } from '../../accounts/account-env'
 import type { LoginCommand } from '../../accounts/account-login'
 import { antigravitySignedIn, ensureApiKeySettings, refreshAntigravityKeyring } from '../../accounts/antigravity-account'
-import { antigravityPaths, defaultAntigravityDir } from '../../accounts/cli-files'
+import { ANTIGRAVITY_FILE_TOKENS, antigravityPaths, defaultAntigravityDir } from '../../accounts/cli-files'
+import { isWslPath } from '@shared/wsl'
 import { AcpConnection } from '../acp/acp-connection'
 import { CliBinary, cliEnv } from '../cli-binary'
 import { cachedForFile, keepForFile } from '../cli-cache'
@@ -90,6 +91,9 @@ export class AntigravityProvider implements AgentProvider {
           process.platform === 'win32'
             ? 'Antigravity CLI wurde nicht gefunden. Installiere es (PowerShell: irm https://antigravity.google/cli/install.ps1 | iex) oder trage den Pfad unter Einstellungen → CLIs ein.'
             : 'Antigravity CLI wurde nicht gefunden. Installiere es (curl -fsSL https://antigravity.google/cli/install.sh | bash) oder trage den Pfad unter Einstellungen → CLIs ein.',
+        label: 'Antigravity CLI',
+        // In WSL with the distribution's own data and login (see `start`); an API key goes along.
+        wsl: { forward: ['GEMINI_API_KEY', ANTIGRAVITY_FILE_TOKENS] },
       },
       () => this.settings().path,
     )
@@ -171,8 +175,8 @@ export class AntigravityProvider implements AgentProvider {
   private async probe(account: AccountEnv): Promise<ModelOption[]> {
     if (!antigravitySignedIn(account)) return []
     const conn = new AcpConnection(
-      this.binary.command(this.argsOf(account, [])),
-      { cwd: tmpdir(), env: cliEnv(account.set, account.unset), name: NAME },
+      await this.binary.launch(this.argsOf(account, []), tmpdir(), cliEnv(account.set, account.unset)),
+      { name: NAME },
       {
         notification: (method, params) => {
           const update = params.update as { sessionUpdate?: unknown; availableCommands?: unknown } | undefined
@@ -258,7 +262,10 @@ export class AntigravityProvider implements AgentProvider {
   }
 
   async start(options: RunOptions, sink: RunSink): Promise<AgentRun> {
-    const account = options.account
+    // In WSL Antigravity keeps its data in the distribution, with the login made there: its
+    // conversations are SQLite databases, which Windows and Linux mustn't open at once through /mnt/c.
+    const wsl = isWslPath(options.cwd)
+    const account = wsl ? { ...options.account, dir: undefined } : options.account
     if (account.dir && account.set.GEMINI_API_KEY) await ensureApiKeySettings(account.dir)
     const extra = [
       ...(options.dirs ?? []).flatMap((dir) => ['--add-dir', dir]),
@@ -269,8 +276,8 @@ export class AntigravityProvider implements AgentProvider {
     // The process's local server takes calls with this token only; Nexa asks it how the MCP servers are.
     const token = randomUUID()
     const conn = new AcpConnection(
-      this.binary.command([...this.argsOf(account, extra), ...options.extraArgs]),
-      { cwd: options.cwd, env: cliEnv({ ...account.set, [AGY_SERVER_TOKEN_ENV]: token }, account.unset), name: NAME },
+      await this.binary.launch([...this.argsOf(account, extra), ...options.extraArgs], options.cwd, cliEnv({ ...account.set, [AGY_SERVER_TOKEN_ENV]: token }, account.unset)),
+      { name: NAME },
       {
         notification: (method, params) => run?.notification(method, params),
         request: (id, method, params) => (run ? run.request(id, method, params) : conn.respondError(id, 'Noch nicht bereit.')),
@@ -278,11 +285,12 @@ export class AntigravityProvider implements AgentProvider {
       },
     )
     const logDir = antigravityPaths(this.dirOf(account)).logDir
-    run = new AntigravityRun(conn, options, sink, {
+    run = new AntigravityRun(conn, { ...options, account }, sink, {
       commands: (list) => this.takeCommands(list),
       models: (list) => this.takeModels(list),
-      turnEnded: (limit) => this.afterTurn(account, sink, limit),
-      server: new AgyLocalServer(() => agyLogOf(logDir, conn.pid), token),
+      turnEnded: (limit) => (wsl ? undefined : this.afterTurn(account, sink, limit)),
+      // The log of a process in WSL is in the distribution: the MCP servers' state comes from the files.
+      server: new AgyLocalServer(() => (wsl ? Promise.resolve(null) : agyLogOf(logDir, conn.pid)), token),
     })
     const accountRuns = this.runs.get(account.accountId) ?? new Set<AntigravityRun>()
     this.runs.set(account.accountId, accountRuns)
@@ -422,8 +430,8 @@ export class AntigravityProvider implements AgentProvider {
     if (account.dir && account.set.GEMINI_API_KEY) await ensureApiKeySettings(account.dir)
     let run: AntigravityRun | null = null
     const conn = new AcpConnection(
-      this.binary.command(this.argsOf(account, [])),
-      { cwd: tmpdir(), env: cliEnv(account.set, account.unset), name: NAME },
+      await this.binary.launch(this.argsOf(account, []), tmpdir(), cliEnv(account.set, account.unset)),
+      { name: NAME },
       {
         notification: (method, params) => run?.notification(method, params),
         request: (id) => conn.respondError(id, 'Nicht unterstützt.'),
@@ -452,9 +460,9 @@ export class AntigravityProvider implements AgentProvider {
 
   /** ACP's `logout`: Antigravity removes the login from where the account keeps it (keyring or token file). */
   async logout(account: AccountEnv): Promise<void> {
-    const conn = new AcpConnection(
-      this.binary.command(this.argsOf(account, [])),
-      { cwd: tmpdir(), env: cliEnv(account.set, account.unset), name: NAME },
+    const conn: AcpConnection = new AcpConnection(
+      await this.binary.launch(this.argsOf(account, []), tmpdir(), cliEnv(account.set, account.unset)),
+      { name: NAME },
       { notification: () => undefined, request: (id) => conn.respondError(id, 'Nicht unterstützt.'), exited: () => undefined },
     )
     try {

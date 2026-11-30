@@ -95,6 +95,10 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `files/file-activity.ts`, `files/shell-files.ts` | Shell-Befehle: welche Dateien sie nennen, schreiben, ob sie committen |
 | `files/files-ipc.ts` | Kanäle `files:*` und `git:*` mit Prüfung der Pfade; ein anderes Gerät erreicht nur die Ordner der Chats (`files/remote-roots.ts`) |
 | `files/checkpoints.ts` | Nexas Checkpoints für alle CLIs: die Ordner eines Chats vor jedem Prompt und am Ende seines Turns in einem Schatten-Repository je Ordner (Datenordner `checkpoints/`), was jeder Prompt geändert hat, Zurückspulen mit Vorschau und Zurücknehmen; siehe „Checkpoints“ und PROTOCOLS.md, „Checkpoints (Nexa)“ |
+| `wsl/wsl.ts` | WSL: die Distributionen (`wsl.exe -l -v`), was Nexa je Distribution braucht (Mount-Wurzel, Login-Shell, deren PATH, wo `claude`, `codex` und `agy` liegen; ein Skript über stdin, gemerkt), wie eine CLI, ein `!`-Befehl oder ein Terminal dort startet und welche Variablen über `WSLENV` mitgehen; Pfade umrechnen in `shared/wsl.ts`, siehe „WSL“ |
+| `wsl/wsl-run.ts` | Was ein Run in WSL anders braucht: Ordner und Bilder als Linux-Pfade, Nexas MCP-Server über die Brücke, die Pfade in den Werkzeug-Items zurück nach Windows (`itemOnHost`) |
+| `wsl/mcp-bridge.ts` | Nexas MCP-Server für eine CLI in WSL: Nexa.exe als Node (`ELECTRON_RUN_AS_NODE`) über WSL-Interop, reicht JSON-RPC zwischen stdio und `127.0.0.1` durch |
+| `files/git-wsl.ts` | Was Git für Windows in einem Checkout in WSL braucht (`safe.directory`, `core.filemode`, `core.autocrlf`) |
 | `window/*` | Hauptfenster und Fenster der Chats (`createAppWindow`, Art je Fenster: `windowKind`), Fensterzustand, Material (Mica/Acryl), Datei-Protokoll |
 | `window/chat-windows.ts` | Chats in eigenen Fenstern: welches Fenster welchen Chat zeigt, Übergabe von Entwurf und Panels, Rückfrage beim Schließen, Lage je Chat und die beim Beenden offenen in `chat-windows.json`; Kanäle `chat-windows:*` in `chat-windows-ipc.ts`, siehe „Chats in eigenen Fenstern“ |
 | `window/app-dialogs.ts` | Fragen und Hinweise von Main (Beenden, während Chats arbeiten; `nx` scheitert) im Dialog des Hauptfensters (`ui.confirm`), nie in einem Fenster des Systems: holt das Hauptfenster nach vorn (auch aus dem Infobereich oder minimiert), schickt `event:app-dialog` und wartet auf `app:dialog-answer`. Eine Seite, die erst später zuhört (lädt noch, neu geladen), holt Offenes über `app:dialogs-pending`; geht das Fenster vor der Antwort, gilt die Vorgabe der Frage (Beenden: ja). Datei- und Ordnerwahl bleiben die des Systems |
@@ -207,6 +211,63 @@ gepushter Branch geht also mit, ein Squash-Merge nicht; ein Worktree vom Standar
 Commits mit, die lokal noch kein Branch hat). Was git ignoriert, geht mit, auch die kopierten Dateien. Sonst bleibt er, und das Fenster sagt warum, mit „Ordner
 öffnen“ (`SessionRemoveResult.worktreesKept`). Die Rückfrage vor dem Löschen erwähnt es. Ein Abzweig des
 Chats teilt sich den Worktree; zieht ein Chat aus seinem Worktree weg, nimmt er ihn nicht mehr mit.
+
+## WSL
+
+Ein Projekt in einer WSL-Distribution ist ein Ordner unter `\\wsl.localhost\<Distro>\…` (oder `\\wsl$\…`), so
+wie der Explorer ihn zeigt. Daran erkennt Nexa die Umgebung (`wslLocation` in `shared/wsl.ts`), ein eigenes
+Modell für Umgebungen gibt es nicht. Auf der Startseite steht links vom Projekt die Umgebung
+(`EnvironmentPicker.vue`: „Dieser Computer“ und die Distributionen aus `wsl.exe -l -v`, Kanal
+`app:wsl-distros`). Sie filtert die Projekte, und „Ordner auswählen“ öffnet den Dialog im Home-Ordner der
+Distribution (`app:wsl-home`, startet sie nötigenfalls). Die Wahl ohne Projekt in der Distribution öffnet
+den Dialog gleich.
+
+- **CLI**: läuft in der Distribution. `CliBinary.launch` (`providers/cli-binary.ts`) gibt für einen Ordner
+  in WSL `wsl.exe -d <Distro> --cd <Linux-Pfad> --exec /usr/bin/env PATH=<PATH der Login-Shell> <CLI> …`
+  zurück (`wslLaunch`); `--exec` reicht die Argumente ohne Shell durch. Was dafür nötig ist, fragt Nexa
+  einmal je Distribution mit einem Skript über stdin ab (`PROBE_SCRIPT`, `wslDistro`, 10 Minuten gemerkt):
+  Mount-Wurzel (`wslpath`), Login-Shell, deren PATH (`$SHELL -ilc env`, für nvm & Co.) und `claude`,
+  `codex`, `agy` darin, ohne die Laufwerke von Windows. Fehlt die CLI, fragt Nexa nach 15 s neu (gerade
+  installiert).
+- **Umgebung**: In die Distribution geht nur, was Nexa für die CLI setzt (Account, Schalter), über
+  `WSLENV` (`forwardedEnv`, `withWslEnv`): Pfade von Windows mit `/p` (WSL macht `/mnt/c/…` daraus), alles
+  andere mit `/u`. So steht kein Token auf einer Kommandozeile. `CliSpec.wsl` legt je CLI fest, was immer
+  mitgeht, was fehlt (Vorgabe) und was nie mitgeht.
+- **Accounts**: Claude Code nimmt den Ordner des Accounts mit (`CLAUDE_CONFIG_DIR` als `/mnt/c/…`, beim
+  Standard-Account `~\.claude` von Windows): Login, Verlauf und Einstellungen sind dieselben wie unter
+  Windows, die Dateien sind JSON. Codex und Antigravity CLI halten SQLite-Datenbanken im WAL-Modus, die über
+  9P zwischen zwei Systemen nicht sicher sind: In WSL laufen sie mit dem Login der Distribution
+  (`CODEX_HOME` geht nie mit, Antigravity ohne `--gemini-dir`), anmelden im Terminal des Chats. Codex
+  bekommt je Account und Distribution einen eigenen App-Server (Schlüssel `<Account>\0wsl:<Distro>`), die
+  Limits meldet nur der von Windows.
+- **Pfade**: Die CLI sieht Linux-Pfade, Nexa die von Windows. `wslRunOptions` (`wsl/wsl-run.ts`) rechnet
+  vor dem Start Ordner und Bilder um (`cliPath`: `\\wsl.localhost\Ubuntu\home\…` → `/home/…`, `C:\…` →
+  `/mnt/c/…`), `itemOnHost` die Pfade in den Werkzeug-Items zurück (`file_path`, `path`, `changes` …),
+  damit Dateibaum, Aktivität, Diffs und Checkpoints sie finden; `hostPath` die Dateien, die eine CLI selbst
+  nennt. Der Ordner der Transkripte von Claude Code richtet sich nach dem Linux-Pfad (`/home/me/x` →
+  `-home-me-x`, `claudeProjectKey`).
+- **Nexa-MCP-Server**: WSL2 erreicht im Netzwerkmodus NAT `127.0.0.1` von Windows nicht. Die CLI startet
+  Nexas Server deshalb als stdio-Server (`mcpBridge`): Nexa.exe selbst über WSL-Interop, mit
+  `ELECTRON_RUN_AS_NODE=1` und einem kleinen Skript, das jede JSON-RPC-Zeile per `fetch` an den Server
+  schickt und die Antwort (JSON oder SSE) als Zeile zurückgibt. Der Prozess läuft unter Windows, dort geht
+  `127.0.0.1`. Siehe PROTOCOLS.md, „Nexa-MCP-Server“.
+- **Shell und Terminal**: `!`-Befehle laufen in der Login-Shell der Distribution (`wslShellLaunch`,
+  „bash (WSL)“). Das Terminal startet `wsl.exe -d <Distro> --cd <Pfad>` („WSL · Ubuntu“) mit den Variablen
+  des Accounts (ohne `CODEX_HOME`).
+- **Dateien und Git**: Dateibaum, Suche, Git und Checkpoints lesen den Ordner über den UNC-Pfad, mit Git für
+  Windows und `files/git-wsl.ts`: `safe.directory`, weil die Dateien dem Nutzer der Distribution gehören
+  („dubious ownership“); `core.filemode=false`, weil Windows kein Ausführbar-Bit meldet und sonst jedes
+  Skript geändert aussähe; `core.autocrlf=false`, damit Verwerfen keine CRLF in einen Linux-Checkout
+  schreibt. `fs.watch` geht auf `\\wsl.localhost` nicht (EISDIR), der Dateibaum fragt dort alle 3 s nach
+  (`WSL_POLL_MS`).
+- **Worktrees**: `git worktree` läuft mit dem git der Distribution (`runWorktreeGit` in
+  `git-service.ts`). Git schreibt die Pfade in beide Checkouts: Mit Pfaden von Windows fände das git der CLI
+  den Worktree nicht, und Git für Windows hielte Worktrees mit Linux-Pfaden für verschwunden und würde sie
+  bei `worktree prune` wegräumen, auch die von Claude Code. Die `.git`-Datei des neuen Worktrees macht Nexa
+  danach relativ (`relativeGitFile`), damit auch Git für Windows ihn öffnet.
+- **Anderswo offen**: Claude Code schreibt `sessions/<pid>.json` auch aus Linux in denselben Ordner. PIDs
+  aus Linux sagen unter Windows nichts, es zählen nur Einträge, deren `pidDomain` Windows ist (`sameHost`
+  in `claude-presence.ts`).
 
 ## Trenner
 

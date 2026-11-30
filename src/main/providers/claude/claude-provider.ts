@@ -11,7 +11,8 @@ import { byPluginName, claudeAuthStart, claudeManifest, claudePlugins, claudePlu
 import type { AccountContext, AgentProvider, AgentRun, McpServerState, RunOptions, RunSink, RunUsage } from '../provider'
 import { ClaudeConfig } from './claude-config'
 import { claudeCommands, claudeModels, openClaudeControl, probeClaude, type ClaudeControl } from './claude-probe'
-import { CLAUDE_MCP_APPS_ENV, ClaudeRun } from './claude-run'
+import { CLAUDE_AUTH_ENV } from '../../accounts/account-env'
+import { CLAUDE_MCP_APPS_ENV, ClaudeRun, claudeArgs, claudeRunEnv } from './claude-run'
 
 /** The MCP servers of a folder without a running chat are asked again after this. */
 const MCP_TTL_MS = 60_000
@@ -77,6 +78,9 @@ export class ClaudeProvider implements AgentProvider {
           ...(isWin && process.env.APPDATA ? [join(process.env.APPDATA, 'npm')] : []),
         ],
         notFound: 'Claude Code wurde nicht gefunden. Installiere es oder trage den Pfad unter Einstellungen → Claude Code ein.',
+        label: 'Claude Code',
+        // In WSL the account's folder under /mnt/c: same login, settings and transcripts as on Windows.
+        wsl: { forward: ['CLAUDE_CONFIG_DIR', ...CLAUDE_AUTH_ENV], defaults: () => ({ CLAUDE_CONFIG_DIR: join(homedir(), '.claude') }) },
       },
       () => this.settings().path,
     )
@@ -325,7 +329,8 @@ export class ClaudeProvider implements AgentProvider {
   }
 
   async start(options: RunOptions, sink: RunSink): Promise<AgentRun> {
-    return new ClaudeRun(this.binary, { ...options, extraArgs: [...this.settings().extraArgs, ...options.extraArgs] }, sink)
+    const run = { ...options, extraArgs: [...this.settings().extraArgs, ...options.extraArgs] }
+    return new ClaudeRun(await this.binary.launch(claudeArgs(run), run.cwd, claudeRunEnv(run)), run, sink)
   }
 
   /**

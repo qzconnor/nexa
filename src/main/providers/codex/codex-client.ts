@@ -38,6 +38,8 @@ export class CodexClient {
     private readonly env: () => Record<string, string>,
     /** Inherited variables the server must not see (another login than its account's). */
     private readonly unset: readonly string[] = [],
+    /** Where the server starts: a WSL folder starts it in that distribution (`CliBinary.launch`). */
+    private readonly cwd: string = homedir(),
   ) {}
 
   get alive(): boolean {
@@ -56,9 +58,7 @@ export class CodexClient {
 
   private async launch(): Promise<void> {
     const args = ['app-server', '--listen', 'stdio://', ...this.extraArgs()]
-    this.process = new JsonlProcess(this.binary.command(args), {
-      cwd: homedir(),
-      env: cliEnv(this.env(), this.unset),
+    this.process = new JsonlProcess(await this.binary.launch(args, this.cwd, cliEnv(this.env(), this.unset)), {
       onMessage: (m) => this.onMessage(m),
       onExit: (code, stderr) => {
         for (const [, waiter] of this.pending) waiter.reject(new Error('Der Codex-App-Server wurde beendet.'))

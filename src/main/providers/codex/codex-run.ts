@@ -4,6 +4,7 @@ import { compactionNotice } from '@shared/chat'
 import type { CommandOption } from '@shared/types'
 import { firstLine, isPlainObject } from '@shared/utils'
 import { codexToolApprovals } from '../../mcp/tool-grant'
+import { cliFolder } from '../../wsl/wsl-run'
 import { appResultOf, type McpAppToolResult, type McpToolUi } from '@shared/mcp-apps'
 import { codexMcpServers, codexToolUis } from '../mcp-servers'
 import type { AgentRun, McpServerState, RunInput, RunOptions, RunSink } from '../provider'
@@ -29,9 +30,12 @@ const MCP_TOOL_TIMEOUT_SEC = 900
  */
 export function codexMcpConfig(mcp: NonNullable<RunOptions['mcp']>, mode: PermissionMode): Json {
   const tools = codexToolApprovals(mcp, mode)
+  // In WSL the stdio bridge (wsl/mcp-bridge.ts), its token in its variables.
+  const transport: Json = mcp.bridge
+    ? { 'mcp_servers.nexa.command': mcp.bridge.command, 'mcp_servers.nexa.args': mcp.bridge.args, 'mcp_servers.nexa.env': mcp.bridge.env }
+    : { 'mcp_servers.nexa.url': mcp.url, 'mcp_servers.nexa.http_headers': { Authorization: `Bearer ${mcp.token}` } }
   return {
-    'mcp_servers.nexa.url': mcp.url,
-    'mcp_servers.nexa.http_headers': { Authorization: `Bearer ${mcp.token}` },
+    ...transport,
     'mcp_servers.nexa.tool_timeout_sec': MCP_TOOL_TIMEOUT_SEC,
     ...(Object.keys(tools).length ? { 'mcp_servers.nexa.tools': tools } : {}),
   }
@@ -139,7 +143,7 @@ export class CodexRun implements AgentRun {
       ...codexMcpOffConfig(this.options.mcpOff),
     }
     const common: Json = {
-      cwd: this.options.cwd,
+      cwd: cliFolder(this.options.cwd),
       approvalPolicy: policy.approvalPolicy,
       sandbox: policy.sandbox,
       developerInstructions: this.options.instructions || null,
@@ -182,7 +186,7 @@ export class CodexRun implements AgentRun {
 
   async send(input: RunInput): Promise<void> {
     const items: Json[] = [{ type: 'text', text: input.text, text_elements: [] }]
-    for (const path of input.images ?? []) items.push({ type: 'localImage', path })
+    for (const path of input.images ?? []) items.push({ type: 'localImage', path: this.options.cliPath?.(path) ?? path })
     if (/\$[\w.:-]/.test(input.text)) items.push(...skillInputs(input.text, await this.skills().catch(() => [])))
     if (this.turnId) {
       // A prompt while Codex works joins the running turn, at once (its `userMessage` item says so too).
@@ -201,7 +205,7 @@ export class CodexRun implements AgentRun {
     // The thread's start knows only the sandbox's mode; added folders need the whole policy, once.
     if (this.modeChanged || (this.options.dirs?.length && !this.dirsSent)) {
       params.approvalPolicy = CODEX_POLICY[this.mode].approvalPolicy
-      params.sandboxPolicy = sandboxPolicy(this.mode, this.options.cwd, this.options.dirs)
+      params.sandboxPolicy = sandboxPolicy(this.mode, cliFolder(this.options.cwd), this.options.dirs)
       this.modeChanged = false
       this.dirsSent = true
     }

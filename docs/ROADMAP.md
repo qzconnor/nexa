@@ -409,14 +409,26 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
       dann SSH mit `ssh2` (exec, SFTP und Tunnel ohne eigene Hilfsprogramme; `~/.ssh/config` und den
       Agent liest Nexa dann selbst). Abbrüche erst über Neuverbinden und Resume der CLI auffangen (nur der
       laufende Turn geht verloren), ein eigener Server auf dem Host erst, wenn Turns sie überleben sollen.
-  - [ ] Transport-Schicht (`exec`, Dateien lesen, schreiben, listen) für lokal, WSL und SSH. Darüber
+  - [x] WSL (ARCHITECTURE.md, „WSL“): Umgebung auf der Startseite wählen („Dieser Computer“ oder eine
+        Distribution), Ordnerauswahl im Home-Ordner der Distribution, Projekte unter `\\wsl.localhost\<Distro>\…`.
+        Die CLI startet mit `wsl.exe --exec` in der Distribution (gefunden über den PATH der Login-Shell),
+        Pfade gehen hin und zurück, der Nexa-MCP-Server kommt über eine stdio-Brücke (Nexa.exe als Node per
+        Interop, geht auch mit NAT). `!`-Shell und Terminal laufen in der Distribution, Dateibaum, Git und
+        Checkpoints über den UNC-Pfad, Worktrees mit dem git der Distribution. Claude Code teilt den
+        Account-Ordner mit Windows.
+  - [ ] WSL: Codex und Antigravity CLI mit einem Account von Nexa. Sie laufen dort mit dem Login der
+        Distribution, weil ihre SQLite-Dateien keinen Ordner vertragen, den zwei Systeme über 9P teilen.
+        Dazu ihre Limits und ihren Verlauf (Übernahme, Abgleich) aus der Distribution lesen; Antigravitys
+        lokaler Server ist dort nicht erreichbar.
+  - [ ] WSL: Dateibaum, Suche und Git in großen Repositorys mit `rg` und git in der Distribution statt
+        über 9P, Änderungen über inotify statt alle 3 s nachzufragen.
+  - [ ] Transport-Schicht (`exec`, Dateien lesen, schreiben, listen) für lokal und SSH. Darüber
         `JsonlProcess`, Dateibaum, Git, Checkpoints und Zurückspulen, Worktrees, `@`-Suche, `!`-Shell, Terminal.
-  - [ ] Umgebungen anlegen und bearbeiten (Name, Distro bzw. Host, Ordner) und im Dock wählen, mit
+  - [ ] SSH-Hosts anlegen und bearbeiten (Name, Host, Ordner) und auf der Startseite wählen, mit
         Ordnerauswahl auf dem Host.
-  - [ ] CLI auf dem Host finden (`command -v`) oder dort installieren.
+  - [ ] CLI auf dem Host finden (`command -v`, für WSL umgesetzt) oder dort installieren.
   - [ ] Accounts: auf dem Host anmelden oder Zugangsdaten mitgeben (Token, `auth.json`); Sicherheit klären.
-  - [ ] Nexa-MCP-Server (`127.0.0.1:<Port>`): über SSH mit Rückwärts-Tunnel (`-R`), in WSL2 direkt nur
-        mit Netzwerkmodus „mirrored“, sonst über eine Brücke (etwa `nx.exe` per WSL-Interop).
+  - [ ] Nexa-MCP-Server (`127.0.0.1:<Port>`) über SSH mit Rückwärts-Tunnel (`-R`); WSL hat die Brücke.
   - [ ] Verlauf vom Host lesen (Transkripte von Claude, Sessions von Codex, Gespräche von Antigravity)
         und Bilder aus Prompts hinbringen (hochladen oder inline).
   - [ ] Lokaler Server von Antigravity (Zustand der MCP-Server) ist remote nicht erreichbar: bleibt beim

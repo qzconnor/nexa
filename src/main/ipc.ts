@@ -29,6 +29,7 @@ import { gitBash } from './services/user-shells'
 import type { ThemeService } from './services/theme-service'
 import { availableSpellcheckLanguages } from './window/edit-menu'
 import { fromAppWindow, openAppWindows, windowState } from './window/main-window'
+import { listWslDistros, wslHome } from './wsl/wsl'
 
 export interface AppContext {
   userDataDir: string
@@ -253,6 +254,12 @@ export function registerIpc(ctx: AppContext): void {
     return file
   })
   handle(IpcInvoke.appListFonts, () => listFontFamilies())
+  handle(IpcInvoke.appWslDistros, () => listWslDistros())
+  handle(IpcInvoke.appWslHome, (_event, distro: unknown) => {
+    // A name as `wsl.exe -l` lists it; it becomes an argument of wsl.exe.
+    if (typeof distro !== 'string' || !/^[\w.-]+$/.test(distro)) throw new Error('Unbekannte WSL-Distribution.')
+    return wslHome(distro)
+  })
 
   // Window -------------------------------------------------------------------------------------
   handle(IpcInvoke.windowMinimize, (event) => windowOf(event).minimize())

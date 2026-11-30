@@ -1,12 +1,15 @@
 import { execFile } from 'node:child_process'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import type { AddedWorktree, GitBranch, WorktreeBaseChoice, WorktreeCheck, WorktreeOptions } from '@shared/files'
 import { folderKey, inFolder } from '@shared/folders'
 import { randomWorktreeName, worktreeBranch, worktreeFolder, worktreeNameError } from '@shared/worktree'
+import { isWslPath, toLinuxPath, toWindowsPath, wslLocation } from '@shared/wsl'
 import { TypedEmitter } from '../lib/typed-emitter'
+import { wslDistro, wslLaunch, wslPathsOf } from '../wsl/wsl'
 import { filterGuard } from './git-filters'
+import { wslGitConfig } from './git-wsl'
 import { claudeBaseRef, copyIncluded, includePreview, pickIncluded, WORKTREE_INCLUDE } from './worktree-setup'
 
 /** What a new worktree branches from: the commit, its name for people, and whether it is `origin`'s. */
@@ -180,7 +183,7 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
       throw new Error(`Den Ordner „${worktreeFolder(name)}“ gibt es schon, aber nicht als Worktree dieses Repositorys. Nimm einen anderen Namen.`)
     }
     // Its folder is gone, git still knows it: `worktree add` refuses until git forgets it.
-    if (known) await runGit(root, ['worktree', 'prune'])
+    if (known) await runWorktreeGit(root, ['worktree', 'prune'])
     const branch = worktreeBranch(name)
     const exists = await runGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
     const env = await checkoutGuard(root)
@@ -193,8 +196,9 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
       args = ['worktree', 'add', '--no-track', '-b', branch, path, `${base.commit}^{commit}`]
     }
     // A checkout of a big repository takes a while.
-    const made = await runGit(cwd, ['-c', 'core.fsmonitor=false', ...args], { timeout: 180_000, env })
+    const made = await runWorktreeGit(cwd, ['-c', 'core.fsmonitor=false', ...args], { timeout: 180_000, env })
     if (!made.ok) throw new Error(`Git konnte den Worktree nicht anlegen: ${made.error}`)
+    if (isWslPath(path)) await relativeGitFile(path)
     const included = await this.setUp(root, path)
     return { path, branch, root, ...(base ? { base: base.label } : {}), ...(included ? { included } : {}) }
   }
@@ -298,7 +302,7 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
         ? `Sein Branch „${branch}“ hat Commits, die auf keinem anderen Branch sind.`
         : 'Er hat Commits, die auf keinem anderen Branch sind.'
     }
-    const removed = await runGit(main, ['worktree', 'remove', path], { timeout: 60_000 })
+    const removed = await runWorktreeGit(main, ['worktree', 'remove', path], { timeout: 60_000 })
     if (!removed.ok) return `Git konnte ihn nicht entfernen: ${removed.error}`
     for (const cwd of [...this.gitDirs.keys()]) if (inFolder(cwd, path)) this.gitDirs.delete(cwd)
     const ref = `refs/heads/${branch}`
@@ -325,7 +329,7 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
     const gitDir = await new Promise<string | null>((resolve) => {
       execFile(
         'git',
-        ['rev-parse', '--absolute-git-dir'],
+        [...wslGitConfig(cwd), 'rev-parse', '--absolute-git-dir'],
         { cwd, windowsHide: true, timeout: 5000, encoding: 'utf8' },
         // Also fails if git is missing (ENOENT) or the folder doesn't exist.
         (error, stdout) => resolve(error ? null : stdout.trim() || null),
@@ -458,7 +462,7 @@ function runGit(cwd: string, args: string[], options: GitOptions = {}): Promise<
   return new Promise((resolve) => {
     execFile(
       'git',
-      args,
+      [...wslGitConfig(cwd), ...args],
       { cwd, windowsHide: true, timeout: options.timeout ?? 5000, encoding: 'utf8', env, ...(options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}) },
       (error, stdout, stderr) => {
         if (error) resolve({ ok: false, missing: (error as NodeJS.ErrnoException).code === 'ENOENT' && existsSync(cwd), error: gitError(error, stderr) })
@@ -466,6 +470,50 @@ function runGit(cwd: string, args: string[], options: GitOptions = {}): Promise<
       },
     )
   })
+}
+
+/**
+ * `git worktree …` in the repository `cwd` lies in. In WSL with the distribution's git and Linux paths:
+ * git writes a worktree's paths into both checkouts, and the CLI's git there can't follow a
+ * `\\wsl.localhost\…` path; Git for Windows in turn takes worktrees with Linux paths for gone and would
+ * prune them, Claude Code's own too. The output keeps the Linux paths.
+ */
+async function runWorktreeGit(cwd: string, args: string[], options: GitOptions = {}): Promise<GitResult> {
+  const wsl = wslLocation(cwd)
+  if (!wsl) return runGit(cwd, args, options)
+  const paths = wslPathsOf(wsl.distro)
+  let launch: ReturnType<typeof wslLaunch>
+  try {
+    const host = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+    const linuxArgs = args.map((arg) => (isWslPath(arg) ? (toLinuxPath(arg, paths) ?? arg) : arg))
+    launch = wslLaunch(await wslDistro(wsl.distro), wsl.path, 'git', linuxArgs, { ...host, ...options.env })
+  } catch (error) {
+    return { ok: false, missing: false, error: error instanceof Error ? error.message : String(error) }
+  }
+  return new Promise((resolve) => {
+    execFile(
+      launch.file,
+      launch.args,
+      // wsl.exe takes a moment of its own to start.
+      { cwd: launch.cwd, env: launch.env, windowsHide: true, timeout: Math.max(options.timeout ?? 0, 15_000), encoding: 'utf8' },
+      (error, stdout, stderr) => {
+        if (error) resolve({ ok: false, missing: false, error: gitError(error, stderr) })
+        else resolve({ ok: true, out: options.raw ? stdout : stdout.trim() })
+      },
+    )
+  })
+}
+
+/**
+ * The `.git` file of a worktree the distribution's git made names its folder in the repository by its
+ * Linux path, which Git for Windows (file tree, checkpoints) can't follow; relative, both git can.
+ */
+async function relativeGitFile(path: string): Promise<void> {
+  const own = wslLocation(path)
+  const file = join(path, '.git')
+  const target = /^gitdir:\s*(\/.*?)\s*$/m.exec((await readFile(file, 'utf8').catch(() => null)) ?? '')?.[1]
+  if (!own || !target) return
+  await writeFile(file, `gitdir: ${posix.relative(own.path, target)}\n`).catch((error: unknown) => console.warn('[git] worktree .git not made relative:', error))
 }
 
 /**
@@ -592,8 +640,9 @@ async function worktreeRepo(cwd: string): Promise<{ ok: true; root: string; work
   }
   const head = await runGit(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   if (!head.ok) return { ok: false, reason: 'Das Repository hat noch keinen Commit, von dem ein Worktree abzweigen kann.' }
-  const list = await runGit(cwd, ['worktree', 'list', '--porcelain'])
-  const worktrees = list.ok ? parseWorktrees(list.out) : []
+  const list = await runWorktreeGit(cwd, ['worktree', 'list', '--porcelain'])
+  const wsl = wslLocation(cwd)
+  const worktrees = (list.ok ? parseWorktrees(list.out) : []).map((w) => (wsl ? { ...w, path: toWindowsPath(w.path, wslPathsOf(wsl.distro)) } : w))
   // In a worktree, the new one lies beside it in the main checkout, not in it; a bare repository has no
   // main checkout, the one of `cwd` stands in.
   const main = worktrees[0]

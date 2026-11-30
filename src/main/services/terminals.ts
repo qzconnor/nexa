@@ -1,13 +1,15 @@
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
-import { userInfo } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { posix } from 'node:path'
 import type * as Pty from 'node-pty'
 import type { TerminalBuffer, TerminalInfo, TerminalSize } from '@shared/terminals'
 import type { UserShell } from '@shared/types'
+import { wslLocation } from '@shared/wsl'
 import type { AccountEnv } from '../accounts/account-env'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { cliEnv } from '../providers/cli-binary'
+import { wslTerminalLaunch } from '../wsl/wsl'
 import { findOnPath, gitBash } from './user-shells'
 
 /** How the user's terminal starts: an interactive shell, not a command. */
@@ -134,14 +136,19 @@ export class Terminals extends TypedEmitter<{ data: [id: string, data: string, e
     if (this.disposed) throw new Error('Nexa wird beendet.')
     const target = this.target(sessionId)
     if (!isDirectory(target.cwd)) throw new Error(`Den Ordner des Chats gibt es nicht mehr: ${target.cwd}`)
-    const launch = this.launch()
+    // A chat in WSL gets a shell in its distribution, with its account's folder and login where they
+    // are of use there (not Codex's, see codex-provider.ts).
+    const wsl = wslLocation(target.cwd)
+    const forward = Object.fromEntries(Object.entries(target.env?.set ?? {}).filter(([key]) => key !== 'CODEX_HOME'))
+    const launch = wsl ? wslTerminalLaunch(wsl.distro, wsl.path, cliEnv({}, target.env?.unset ?? []), forward) : this.launch()
     const pty = await this.pty()
-    const env = cliEnv({ ...target.env?.set, ...launch.env, COLORTERM: 'truecolor' }, target.env?.unset ?? [])
+    const env = wsl ? launch.env! : cliEnv({ ...target.env?.set, ...launch.env, COLORTERM: 'truecolor' }, target.env?.unset ?? [])
     const proc = pty.spawn(launch.file, launch.args, {
       name: 'xterm-256color',
       cols: clampSize(size?.cols, 80),
       rows: clampSize(size?.rows, 24),
-      cwd: target.cwd,
+      // wsl.exe takes its folder from `--cd`.
+      cwd: wsl ? homedir() : target.cwd,
       env,
       useConpty: true,
     })

@@ -2,8 +2,12 @@ import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, extname, join } from 'node:path'
+import { wslLocation } from '@shared/wsl'
 import { withoutAppImageEnv } from '../lib/linux'
+import { wslCli, wslLaunch, type CliLaunch } from '../wsl/wsl'
 import { cachedForFile, keepForFile } from './cli-cache'
+
+export type { CliLaunch } from '../wsl/wsl'
 
 /** Variables a parent Claude Code session injects: never passed on to the CLIs Nexa starts. */
 const PARENT_SESSION_ENV = [
@@ -27,6 +31,14 @@ export interface CliSpec {
   /** Install folders besides the PATH, in case the app was started without the user's PATH. */
   installDirs(home: string, isWin: boolean): string[]
   notFound: string
+  /** The CLI's name in messages („Claude Code“). */
+  label: string
+  /**
+   * In a WSL distribution (wsl/wsl.ts): the variables that go in even when the app was started with
+   * them (an account's folder and login), and those set when they are missing, so that the CLI there
+   * takes the same login and folder as on Windows (the standard account's, under `/mnt/c/…`).
+   */
+  wsl?: { forward: readonly string[]; defaults?: () => Record<string, string>; block?: readonly string[] }
 }
 
 export interface ResolvedCommand {
@@ -113,6 +125,22 @@ export class CliBinary {
     return { file: exe, args }
   }
 
+  /**
+   * How to start the CLI with these arguments in `cwd`: in a WSL folder the CLI of that distribution
+   * through `wsl.exe` (wsl/wsl.ts), else this one. Throws when it isn't installed there.
+   */
+  async launch(args: string[], cwd: string, env: Record<string, string>): Promise<CliLaunch> {
+    const at = process.platform === 'win32' ? wslLocation(cwd) : null
+    if (!at) return { ...this.command(args), cwd, env }
+    const { distro, exe } = await wslCli(at.distro, this.spec.names.posix)
+    if (!exe) throw new Error(`${this.spec.label} ist in WSL (${at.distro}) nicht installiert oder nicht im PATH der Login-Shell.`)
+    const defaults = this.spec.wsl?.defaults?.() ?? {}
+    const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !env[key]))
+    const blocked = new Set(this.spec.wsl?.block ?? [])
+    const kept = Object.fromEntries(Object.entries({ ...env, ...missing }).filter(([key]) => !blocked.has(key)))
+    return wslLaunch(distro, at.path, exe, args, kept, [...(this.spec.wsl?.forward ?? []), ...Object.keys(missing)])
+  }
+
   /** Runs the CLI and returns its standard output, null when it fails. */
   run(args: string[], timeout = 15_000, env: Record<string, string> = cliEnv()): Promise<string | null> {
     let cmd: ResolvedCommand
@@ -134,17 +162,18 @@ export class CliBinary {
     args: string[],
     options: { cwd: string; env: Record<string, string>; timeout?: number; input?: string },
   ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-    let cmd: ResolvedCommand
-    try {
-      cmd = this.command(args)
-    } catch (error) {
-      return Promise.resolve({ ok: false, stdout: '', stderr: error instanceof Error ? error.message : String(error) })
-    }
+    return this.launch(args, options.cwd, options.env).then(
+      (cmd) => this.execute(cmd, options),
+      (error: unknown) => ({ ok: false, stdout: '', stderr: error instanceof Error ? error.message : String(error) }),
+    )
+  }
+
+  private execute(cmd: CliLaunch, options: { timeout?: number; input?: string }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
       const child = execFile(
         cmd.file,
         cmd.args,
-        { cwd: options.cwd, timeout: options.timeout ?? 30_000, windowsHide: true, env: options.env, maxBuffer: 16 * 1024 * 1024 },
+        { cwd: cmd.cwd, timeout: options.timeout ?? 30_000, windowsHide: true, env: cmd.env, maxBuffer: 16 * 1024 * 1024 },
         (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }),
       )
       if (options.input === undefined) return

@@ -1150,6 +1150,33 @@ Ordner eines Chats deshalb selbst fest, für jede CLI gleich (`src/main/files/ch
   wegfallenden Prompts, Löschen des Chats seine. Ein Schatten-Repository, von dem kein Chat mehr
   Checkpoints hat, geht ganz; gc läuft sonst nie (keine Ref hält die Bäume).
 
+## WSL (`wsl.exe`)
+
+Wie Nexa mit WSL spricht (ARCHITECTURE.md, „WSL“), unter Windows 11 mit WSL 2.x gesehen:
+
+- **`wsl.exe -l -v`**: Ohne `WSL_UTF8=1` schreibt wsl.exe UTF-16LE, mit UTF-8; Nexa setzt es und wirft
+  NUL-Zeichen trotzdem weg. Kopfzeile `NAME STATE VERSION`, ein `*` vor der Standard-Distribution.
+  `docker-desktop` und `docker-desktop-data` sind die von Docker und bleiben aus der Liste.
+- **Starten**: `wsl.exe -d <Distro> --cd <Pfad> --exec <Programm> <Argumente>` startet ohne Shell, die
+  Argumente kommen unverändert an. `--cd ~` geht. Ohne `--exec` startet die Login-Shell interaktiv (Terminal).
+  `--exec` liest weder `.profile` noch `.bashrc`, also fehlen nvm & Co. im PATH: Nexa liest den PATH einmal
+  über `$SHELL -ilc env` und setzt ihn mit `/usr/bin/env PATH=…` vor die CLI.
+- **PATH von Windows**: WSL hängt ihn an den von Linux an (`appendWindowsPath`). `command -v claude` fände
+  so auch die Shims von npm unter `/mnt/c/…`, deshalb überspringt die Suche nach den CLIs alles unter der
+  Mount-Wurzel (`wslpath -u 'C:\'` ohne `c/`, meist `/mnt/`).
+- **`WSLENV`**: `NAME/Flags`, durch `:` getrennt. `/p` rechnet Pfade um (`C:\x` ↔ `/mnt/c/x`,
+  `\\wsl.localhost\…` in den Linux-Pfad), `/u` nur von Windows nach WSL, `/w` nur von WSL nach Windows.
+  Was nicht darin steht, bleibt draußen. Bestehende Einträge des Nutzers bleiben stehen.
+- **Interop**: Ein `.exe` aus WSL heraus läuft unter Windows, mit den Variablen, die `WSLENV` mit `/w`
+  nennt. So startet die MCP-Brücke Nexa.exe selbst (`ELECTRON_RUN_AS_NODE=1`); ihr Skript geht base64 als
+  Argument (`-e 'eval(atob(process.argv[1]))' <base64>`), weil Interop die Kommandozeile für Windows neu
+  zusammensetzt und Anführungszeichen darin nicht sicher ankommen.
+- **Dateien (9P)**: `\\wsl.localhost\<Distro>\…`, älter `\\wsl$\<Distro>\…`; beide Schreibweisen gelten.
+  `fs.watch` wirft dort `EISDIR`. Die Dateien gehören dem Nutzer der Distribution (Git für Windows:
+  „dubious ownership“), und Windows meldet kein Ausführbar-Bit.
+- **Claude Code**: Eine Sitzung aus Linux trägt `pidDomain` mit Linux in `sessions/<pid>.json`; ihre PID
+  sagt unter Windows nichts.
+
 ## Nexa-MCP-Server
 
 Streamable HTTP auf `127.0.0.1:<port>/mcp`, Bearer-Token. Jeder Run bekommt ein eigenes Token, das seinen
@@ -1174,6 +1201,16 @@ Systemprompt.
 Ein `tools/call` mit `Accept: text/event-stream` wird als SSE beantwortet: bis das Ergebnis kommt, hält
 alle 20 s ein Kommentar (`: keepalive`) die Verbindung offen, dann folgt `event: message` mit der
 JSON-RPC-Antwort. Browser-Aktionen können lange dauern (Warten auf die Seite, Übernahme durch den Nutzer).
+
+Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
+stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,
+Codex `mcp_servers.nexa.command/args/env`, Antigravity CLI `{name, command, args, env: [{name, value}]}`
+in `mcpServers`. `command` ist Nexa.exe als Linux-Pfad (`/mnt/c/…`), `env` hat `ELECTRON_RUN_AS_NODE=1`,
+`NEXA_MCP_URL`, `NEXA_MCP_TOKEN` und `WSLENV` mit `/w` dafür. Die Brücke schickt jede Zeile von stdin als
+`POST` (`Accept: application/json, text/event-stream`, Bearer-Token) und schreibt die Antwort als eine
+Zeile: JSON wie es kommt, von SSE die `data:`-Zeilen, bei 202 und 204 nichts. Scheitert die Anfrage, bekommt
+eine Anfrage mit `id` einen JSON-RPC-Fehler `-32603`. Mit dem Ende von stdin ist sie fertig. Liegt Nexa
+nicht auf einem Laufwerk von Windows, bleibt der Server in WSL weg.
 
 ### Nachrichten zwischen Chats (`chat_*`)
 

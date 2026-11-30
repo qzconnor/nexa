@@ -6,6 +6,7 @@ import { parentFolder, shortenPath } from '@shared/folders'
 import { sectionIdOf } from '@shared/sections'
 import type { Project } from '@shared/types'
 import { searchTerms } from '@shared/utils'
+import { wslLocation } from '@shared/wsl'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useMatchHighlight } from '@/composables/useMatchHighlight'
@@ -18,7 +19,11 @@ import { useProjectsStore } from '@/stores/projects'
  * The project a new chat goes to, on the start page: a field that searches the projects by name and
  * folder, listed under their separators as in the sidebar, and a folder of the user's choice.
  */
-defineProps<{ project: Project | undefined }>()
+const props = defineProps<{
+  project: Project | undefined
+  /** Only these projects (the start page's environment: this computer or a WSL distribution). */
+  filter?: (project: Project) => boolean
+}>()
 const emit = defineEmits<{ select: [id: string]; pickFolder: [] }>()
 
 const app = useAppStore()
@@ -30,10 +35,20 @@ const open = ref(false)
 const query = ref('')
 const terms = computed(() => searchTerms(query.value))
 
-/** Where a project lies, short: `~` for the home folder. Its own name is shown apart. */
+/**
+ * Where a project lies, short: `~` for the home folder. Its own name is shown apart. A folder in WSL
+ * by its Linux path (the environment beside the picker says which distribution).
+ */
 function place(project: Project): string {
+  const wsl = wslLocation(project.path)
+  if (wsl) return posixParent(wsl.path)
   const parent = parentFolder(project.path)
   return parent ? shortenPath(parent, app.info?.homeDir) : project.path
+}
+
+function posixParent(path: string): string {
+  const cut = path.lastIndexOf('/')
+  return cut > 0 ? path.slice(0, cut) : '/'
 }
 
 /** The separators with their projects that match, in the sidebar's order. */
@@ -42,7 +57,7 @@ const groups = computed(() =>
     .map((section) => ({
       section,
       projects: projects.projects.filter(
-        (p) => sectionIdOf(p, projects.sections) === section.id && containsTerms(searchText(p.name, p.path), terms.value),
+        (p) => sectionIdOf(p, projects.sections) === section.id && (props.filter?.(p) ?? true) && containsTerms(searchText(p.name, p.path), terms.value),
       ),
     }))
     .filter((group) => group.projects.length),

@@ -25,6 +25,17 @@ function alive(pid: number): boolean {
   }
 }
 
+/**
+ * Whether the entry's pid is one of this system's. A Claude Code in WSL shares the account's folder
+ * (wsl/) and writes Linux pids there (`pidDomain`, a Linux `cwd`), which say nothing about Windows'
+ * processes: Nexa's own run in WSL would count as another one whose number Windows happens to use.
+ */
+export function sameHost(entry: Record<string, unknown>, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'win32') return true
+  if (typeof entry.pidDomain === 'string' && !entry.pidDomain.startsWith('win32')) return false
+  return !(typeof entry.cwd === 'string' && entry.cwd.startsWith('/'))
+}
+
 /** The programs Claude Code names as its entry point. */
 export function whereOpen(entrypoint: unknown): string {
   switch (entrypoint) {
@@ -52,6 +63,7 @@ export async function claudeOpenElsewhere(configDir: string, sessionId: string, 
       .then((text) => JSON.parse(text) as unknown)
       .catch(() => null)
     if (!isPlainObject(entry) || entry.sessionId !== sessionId || typeof entry.pid !== 'number') continue
+    if (!sameHost(entry)) continue
     if (entry.pid === own || !alive(entry.pid)) continue
     return { pid: entry.pid, where: whereOpen(entry.entrypoint) }
   }

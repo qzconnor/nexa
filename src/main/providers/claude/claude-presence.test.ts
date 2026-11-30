@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { claudeOpenElsewhere, whereOpen } from './claude-presence'
+import { claudeOpenElsewhere, sameHost, whereOpen } from './claude-presence'
 
 describe('claudeOpenElsewhere', () => {
   let dir: string
@@ -27,6 +27,13 @@ describe('claudeOpenElsewhere', () => {
     expect(await claudeOpenElsewhere(dir, 's1', process.pid)).toBeNull()
     expect(await claudeOpenElsewhere(dir, 's2')).toBeNull()
     expect(await claudeOpenElsewhere(join(dir, 'fehlt'), 's1')).toBeNull()
+  })
+
+  it('on Windows passes over entries of a Claude Code in WSL: their pids are Linux ones', () => {
+    expect(sameHost({ pidDomain: 'win32:pc', cwd: 'F:\\app' }, 'win32')).toBe(true)
+    expect(sameHost({ pidDomain: 'linux:pc', cwd: '/home/me/app' }, 'win32')).toBe(false)
+    expect(sameHost({ cwd: '/home/me/app' }, 'win32')).toBe(false)
+    expect(sameHost({ cwd: '/home/me/app' }, 'linux')).toBe(true)
   })
 
   it('says where in words', () => {

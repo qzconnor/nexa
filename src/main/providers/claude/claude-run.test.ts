@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, SessionRuntime } from '@shared/chat'
-import type { CliBinary } from '../cli-binary'
+import type { CliLaunch } from '../cli-binary'
 import type { JsonlProcessOptions } from '../jsonl-process'
 import type { RunOptions, RunSink } from '../provider'
 import { ClaudeRun } from './claude-run'
@@ -20,7 +20,7 @@ vi.mock('../jsonl-process', () => ({
 }))
 
 const options: RunOptions = { sessionId: 's', cwd: 'F:\\app', permissionMode: 'ask', account: { accountId: 'claude', set: {}, unset: [] }, instructions: '', extraArgs: [] }
-const binary = { command: (args: string[]) => ({ command: 'claude', args }) } as unknown as CliBinary
+const binary: CliLaunch = { file: 'claude', args: [], cwd: 'F:\\app', env: {} }
 
 describe('ClaudeRun prompts', () => {
   let taken: string[]

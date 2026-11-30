@@ -188,6 +188,10 @@ describe('claudeProjectKey', () => {
     expect(claudeProjectKey('/home/me/my.app')).toBe('-home-me-my-app')
   })
 
+  it('names a WSL folder by its Linux path, where Claude Code runs (wsl/)', () => {
+    expect(claudeProjectKey('\\\\wsl.localhost\\Ubuntu\\home\\me\\my.app')).toBe('-home-me-my-app')
+  })
+
   it('shortens long paths with a hash, like Claude Code', () => {
     const long = `F:\\${'a'.repeat(250)}`
     const key = claudeProjectKey(long)
