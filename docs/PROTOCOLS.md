@@ -382,6 +382,21 @@ lebt, zeigt erst `process.kill(pid, 0)` (EPERM heißt: lebt, unter anderem Benut
 eigenen Prozess des Chats aus und zeigt sonst „Auch in … offen“ (`claude-presence.ts`). Zwei Prozesse auf
 einer Sitzung schreiben beide ins Transkript, und jeder macht mit dem weiter, was er kennt.
 
+### Sessions von Claude Desktop (`<appData>/Claude`)
+
+Claude Desktop lässt Claude Code wie das Terminal in `~/.claude/projects` schreiben und führt daneben
+eine eigene Liste (nicht dokumentiert, nachgesehen an den Dateien vom Dezember 2026), nur gelesen von
+`claude-desktop.ts`:
+
+- `claude-code-sessions/<account>/<organisation>/local_<uuid>.json`, je Session eine Datei: `sessionId`
+  (`local_<uuid>`), `cliSessionId` (die Session von Claude Code), `cwd`, `originCwd`, `title` und
+  `titleSource`, `isArchived`, `model`, `effort` mit `effortInherited` (true: folgt der Vorgabe),
+  `permissionMode` (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`).
+- `archived-sessions.idx` im selben Ordner: `{"v":1,"archived":["local_<uuid>", …]}`, archiviert auch,
+  wenn `isArchived` in der Datei noch false ist.
+- `scratch-workspaces/<account>/<organisation>/scratch-<Datum>-<id>`: ein Ordner je Session, die ohne
+  Ordner des Nutzers begann; dort ist ihr `cwd`.
+
 ### Nachrichten zwischen Sitzungen (`SendMessage`, Peer-Protokoll 1)
 
 Abgelesen an 2.1.331 (nicht dokumentiert, Nexa nutzt es noch nicht; Nexas eigene Nachrichten zwischen

@@ -156,6 +156,8 @@ export interface CliImportPreview {
   known: number
   /** Sessions without a folder or that never got going. */
   skipped: number
+  /** Of the new sessions, those Claude Desktop shows: they keep its name, archive and settings. */
+  desktop: number
   /** What couldn't be read, one line each („Codex (Standard): …“). */
   failed: string[]
 }

@@ -37,7 +37,7 @@ async function transcript(id: string, cwd: string, prompt: string): Promise<void
   await writeFile(join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 }
 
-function setup(options: { known?: string[]; threads?: Record<string, CliSessionInfo[] | Error>; projects?: Project[] }) {
+function setup(options: { known?: string[]; threads?: Record<string, CliSessionInfo[] | Error>; projects?: Project[]; desktopDir?: string }) {
   const projects: Project[] = options.projects ?? []
   const adopted: Omit<SessionMeta, 'id'>[] = []
   const accounts = [
@@ -49,10 +49,10 @@ function setup(options: { known?: string[]; threads?: Record<string, CliSessionI
   const cli = new CliSessionImport(
     {
       list: () => projects,
-      create: vi.fn(async ({ path }: { path: string }) => {
+      create: vi.fn(async ({ path, name }: { path: string; name?: string }) => {
         const existing = projects.find((p) => p.path === path)
         if (existing) return existing
-        const project = { id: `p${projects.length + 1}`, name: path, path, createdAt: 0, updatedAt: 0 }
+        const project = { id: `p${projects.length + 1}`, name: name ?? path, path, createdAt: 0, updatedAt: 0 }
         projects.push(project)
         return project
       }),
@@ -76,6 +76,7 @@ function setup(options: { known?: string[]; threads?: Record<string, CliSessionI
       },
     } as never,
     () => settings,
+    options.desktopDir ?? null,
   )
   return { importer: cli, adopted, projects }
 }
@@ -169,5 +170,97 @@ describe('CliSessionImport.takeOver', () => {
     expect(projects.map((p) => p.path)).toEqual([other])
     expect(adopted[0]).toMatchObject({ provider: 'codex', accounts: { codex: 'codex-b' } })
     expect(await importer.takeOver('t-unknown')).toBeNull()
+  })
+})
+
+describe('CliSessionImport with Claude Desktop', () => {
+  let desktop: string
+  let scratchRoot: string
+  let list: string
+
+  beforeEach(async () => {
+    desktop = join(root, 'Claude')
+    scratchRoot = join(desktop, 'scratch-workspaces')
+    list = join(desktop, 'claude-code-sessions', 'account', 'organization')
+    await mkdir(list, { recursive: true })
+  })
+
+  /** Claude Desktop's file of one of its sessions. */
+  const desktopSession = (local: string, raw: Record<string, unknown>) => writeFile(join(list, `${local}.json`), JSON.stringify({ sessionId: local, ...raw }))
+
+  /** One of Claude Desktop's own folders, for a session without a folder of the user's. */
+  async function scratch(name: string): Promise<string> {
+    const dir = join(scratchRoot, 'account', 'organization', name)
+    await mkdir(dir, { recursive: true })
+    return dir
+  }
+
+  const chat = (adopted: Omit<SessionMeta, 'id'>[], id: string) => adopted.find((m) => m.cli.claude?.sessionId === id)
+
+  it('keeps name, archive and settings from there, and its own folders become one project', async () => {
+    const first = await scratch('scratch-2026-11-30-abc123')
+    const second = await scratch('scratch-2026-12-01-def456')
+    await transcript('c1', join(app, 'sub'), 'Baue den Export')
+    await transcript('c2', first, 'Kurze Frage')
+    await transcript('c3', second, 'Noch eine')
+    await transcript('c4', other, 'Aus dem Terminal')
+    await desktopSession('local_1', { cliSessionId: 'c1', title: 'Export bauen', model: 'claude-opus-5-5', effort: 'xhigh', permissionMode: 'acceptEdits' })
+    await desktopSession('local_2', { cliSessionId: 'c2', title: 'Kurze Frage', effort: 'high', effortInherited: true })
+    await desktopSession('local_3', { cliSessionId: 'c3' })
+    await writeFile(join(list, 'archived-sessions.idx'), JSON.stringify({ v: 1, archived: ['local_2'] }))
+    const { importer, adopted, projects } = setup({ desktopDir: desktop })
+
+    const preview = await importer.scan()
+
+    expect(preview.groups.map((g) => g.path).sort()).toEqual([join(app, 'sub'), other, scratchRoot].sort())
+    expect(preview.groups.find((g) => g.path === scratchRoot)).toMatchObject({ name: 'Claude Desktop', kind: 'folder', exists: true, sessions: 2, inSubfolders: 2 })
+    expect(preview).toMatchObject({ desktop: 3, known: 0, skipped: 0 })
+
+    expect(await importer.run({ groups: preview.groups.map((g) => g.path) })).toEqual({ projects: 3, sessions: 4 })
+    const project = projects.find((p) => p.path === scratchRoot)!
+    expect(project.name).toBe('Claude Desktop')
+    expect(chat(adopted, 'c1')).toMatchObject({ title: 'Export bauen', titleSource: 'user', model: 'claude-opus-5-5', effort: 'xhigh', permissionMode: 'edits' })
+    expect(chat(adopted, 'c1')).not.toHaveProperty('archived')
+    expect(chat(adopted, 'c2')).toMatchObject({
+      projectId: project.id,
+      cwd: first,
+      title: 'Kurze Frage',
+      archived: true,
+      effort: settings.claude.effort,
+      permissionMode: settings.defaults.permissionMode,
+    })
+    expect(chat(adopted, 'c3')).toMatchObject({ projectId: project.id, cwd: second, title: 'Noch eine', titleSource: 'auto' })
+    expect(chat(adopted, 'c4')).toMatchObject({ title: 'Aus dem Terminal', titleSource: 'auto' })
+  })
+
+  it('read again later, takes over only what is new, into the project from before', async () => {
+    const first = await scratch('scratch-a')
+    const second = await scratch('scratch-b')
+    await transcript('c2', first, 'Schon da')
+    await transcript('c5', second, 'Neu dazu')
+    await desktopSession('local_5', { cliSessionId: 'c5', title: 'Neue Frage' })
+    const { importer, adopted } = setup({
+      desktopDir: desktop,
+      known: ['c2'],
+      // Renamed by the user since: it keeps its name.
+      projects: [{ id: 'p9', name: 'Schnelle Fragen', path: scratchRoot, createdAt: 0, updatedAt: 0 }],
+    })
+
+    const preview = await importer.scan()
+
+    expect(preview).toMatchObject({ known: 1, desktop: 1, groups: [{ path: scratchRoot, name: 'Schnelle Fragen', kind: 'project', sessions: 1 }] })
+    expect(await importer.run({ groups: [scratchRoot] })).toEqual({ projects: 0, sessions: 1 })
+    expect(adopted).toMatchObject([{ projectId: 'p9', cwd: second, title: 'Neue Frage' }])
+  })
+
+  it('takes over one session of Claude Desktop by its id, as it is there', async () => {
+    const folder = await scratch('scratch-a')
+    await transcript('c6', folder, 'Einzeln')
+    await desktopSession('local_6', { cliSessionId: 'c6', title: 'Einzelstück', permissionMode: 'bypassPermissions', isArchived: true })
+    const { importer, adopted, projects } = setup({ desktopDir: desktop })
+
+    expect(await importer.takeOver('c6')).toBe('chat-1')
+    expect(projects).toMatchObject([{ path: scratchRoot, name: 'Claude Desktop' }])
+    expect(adopted).toMatchObject([{ cwd: folder, title: 'Einzelstück', permissionMode: 'full', archived: true }])
   })
 })

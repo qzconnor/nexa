@@ -55,6 +55,7 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `providers/claude/claude-context.ts` | `get_context_usage` von Claude Code → `ContextDetail` (Teile mit deutschen Namen, MCP-Server, Agents, Anweisungsdateien) |
 | `import/claude-manager.ts` | Übernahme aus dem Claude Manager: Workspaces → Trenner mit Projekten, Accounts mit denselben Ordnern, Sessions aus deren Transkripten, dazu Prompts, Themes, Namen und Pins (`cm-extras.ts`); Kanäle `import:*` in `import-ipc.ts` |
 | `import/cli-import.ts` | Übernahme der Sessions der CLIs selbst: Transkripte von Claude Code, Threads von Codex (`thread/list`) und Unterhaltungen von Antigravity CLI (`session/list`) aus allen Accounts, je Ordner ein Projekt; Kanäle `import:cli-*` |
+| `import/claude-desktop.ts` | Liste von Claude Desktop: Namen, Archiv und Einstellungen seiner Sessions, seine eigenen Ordner (`scratch-workspaces`) |
 | `import/import-plan.ts` | Was beide Übernahmen teilen: Sessions nach Ordnern auf Projekte verteilen (`planGroups`), Titel, `SessionMeta` einer übernommenen Session |
 | `import/claude-sessions.ts` | Transkripte eines Claude-Ordners auflisten, ein Transkript samt Subagents als Chat lesen, oder nur was seit einem Zeitpunkt dazukam |
 | `providers/claude/claude-presence.ts` | Ob eine Claude-Code-Sitzung gerade in einem anderen Prozess offen ist (`<config>/sessions/<pid>.json`) und wo |
@@ -382,7 +383,14 @@ Nur eingeschaltete, installierte CLIs zählen, Accounts mit demselben Ordner nur
 Nexa schon kennt (`knownCliSessions`), bleiben draußen; liegt dieselbe Session in mehreren Ordnern
 (nach einem Account-Wechsel), gilt die zuletzt geänderte Kopie. `planGroups` (`import-plan.ts`, auch für
 den Claude Manager) ordnet jede Session dem innersten Projekt über ihrem Ordner zu; ohne eines wird ihr
-Ordner ein neues Projekt unter „Projekte“. In der Vorschau wählt man die Gruppen aus.
+Ordner ein neues Projekt unter „Projekte“. In der Vorschau wählt man die Gruppen aus. Später noch
+einmal gelesen, bietet sie nur an, was seitdem dazukam; neue Sessions gehen in die Projekte von damals.
+
+Sessions aus Claude Desktop sind Transkripte wie die aus dem Terminal. `claude-desktop.ts` liest dazu
+dessen eigene Liste (Format in `docs/PROTOCOLS.md`) und gibt jedem dieser Chats Namen, Archiv, Modell,
+Aufwand und Modus von dort mit (`CliSession.extra`). Seine eigenen Ordner für Sessions ohne Ordner des
+Nutzers (`scratch-workspaces`) wären sonst je ein Projekt; `CliSessionImport.place` legt sie in ein
+Projekt „Claude Desktop“ über allen. Hat Nexa es schon (auch umbenannt), kommen neue dort hinein.
 
 Wie beim Claude Manager liest `SessionService` den Chat erst beim ersten Öffnen: Claude aus dem
 Transkript in `importedFrom`, Codex mit `thread/read` über den App-Server des Accounts in `cli.codex`

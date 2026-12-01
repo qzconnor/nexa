@@ -25,6 +25,7 @@ import { Checkpoints } from './files/checkpoints'
 import { GitService } from './files/git-service'
 import { ClaudeManagerImport } from './import/claude-manager'
 import { CliSessionImport } from './import/cli-import'
+import { claudeDesktopDir } from './import/claude-desktop'
 import { registerImportIpc } from './import/import-ipc'
 import { broadcast, forwardWindowState, handle, registerIpc } from './ipc'
 import { isLaunchRequest, readLaunchRequest, resolveLaunch, type LaunchRequest } from './launch'
@@ -421,7 +422,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
 
   // Taking over the Claude Manager's workspaces, accounts, sessions, prompts and themes, and the
   // sessions in the CLIs' own folders (first start, or later in the settings).
-  const cliImport = new CliSessionImport(projects, sessions, accounts, providers, () => settings.get())
+  const cliImport = new CliSessionImport(projects, sessions, accounts, providers, () => settings.get(), claudeDesktopDir(app.getPath('appData')))
   registerImportIpc(new ClaudeManagerImport(app.getPath('appData'), projects, sessions, accounts, themes, () => settings.get()), cliImport)
 
   // New versions from the GitHub releases: checked after the start and every 4 hours (installed app

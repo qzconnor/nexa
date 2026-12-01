@@ -175,6 +175,9 @@
       aus allen Accounts, nach Ordnern auf Projekte verteilt und auswählbar (Einrichtung, Einstellungen →
       Accounts, Befehlsliste). Der Verlauf kommt beim ersten Öffnen aus der CLI, der Chat geht in
       derselben Session weiter
+- [x] Sessions aus Claude Desktop mit ihrer Struktur übernehmen: Namen, Archiv, Modell, Aufwand und Modus
+      von dort, die Sessions ohne eigenen Ordner zusammen im Projekt „Claude Desktop“. Erneut gelesen
+      kommt nur Neues dazu, in die Projekte von damals
 - [x] „Plugins ›“ im „+“-Menü: die installierten Plugins der CLI für den Ordner mit Suche und Schalter, in
       den Einstellungen der CLI (Claude Code `claude plugin enable|disable`, laufende Chats laden mit
       `reload_plugins` neu; Codex `[plugins."<id>"] enabled`, ab dem nächsten Prompt). Unter „Konnektoren“
