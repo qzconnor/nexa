@@ -116,3 +116,11 @@ Zeile (Vorlage: `.github/pull_request_template.md`). Jede Zeile wird ein eigener
 zum Typ des Titels, `fix: …` landet unter „Fehlerbehebungen“. `release.config.mjs` teilt die Liste auf
 (`src/shared/release-notes.ts`). Ohne diese Liste wird der Titel zum Punkt, mehrere Änderungen darin trennt
 `; `. In der App zeigt „Details“ unter einer Version den Rest der Beschreibung.
+
+## Lizenz
+
+Nexa steht unter der [PolyForm Noncommercial License 1.0.0](LICENSE.md). Privat und für andere
+nicht-gewerbliche Zwecke darfst du Nexa nutzen, ändern und weitergeben, ebenso gemeinnützige Organisationen,
+Bildungs- und Forschungseinrichtungen und Behörden. Gewerbliche Nutzung ist nicht erlaubt und braucht eine
+eigene Erlaubnis von Connor Breuer. Wer Nexa weitergibt, gibt die Lizenz und die Zeile `Required Notice:` aus
+`LICENSE.md` mit.

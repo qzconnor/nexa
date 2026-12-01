@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Ein Chat für Coding-Agenten: Claude Code und Codex mit derselben Oberfläche, Projekten, Agents, Freigaben und Usage.",
   "author": "Connor Breuer",
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/qzconnor/nexa.git"
