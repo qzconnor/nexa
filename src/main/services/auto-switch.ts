@@ -43,7 +43,8 @@ export interface AutoSwitchDeps {
  * Manager). The account is left alone until its reset. With `chat.autoSwitch` the chat goes on with
  * the next free account of the same CLI, in the order of the accounts list; with none free it waits
  * for the first reset. „Am Reset fortsetzen“ waits for the reset of the chat's own account without
- * switching. Going on, the chat says `chat.continuePrompt`. Blocks and waits outlast a restart.
+ * switching; „Weiter mit …“ goes on at once with an account the user picks. Going on, the chat says
+ * `chat.continuePrompt`. Blocks and waits outlast a restart.
  */
 export class AutoSwitch {
   private readonly file: string
@@ -130,6 +131,23 @@ export class AutoSwitch {
     this.save()
     // An account free already (its reset passed while the chat stood) wakes the timer at once.
     this.reschedule()
+  }
+
+  /**
+   * „Weiter mit …“ at the limit banner: the chat at its limit goes on right now with `accountId`, an
+   * account of its CLI the user picked (an API key too, that is their call), with the continue prompt.
+   * A wait for the reset ends with it.
+   */
+  async continueWith(id: string, accountId: string): Promise<void> {
+    const state = await this.deps.sessions.limitState(id)
+    if (!state) throw new Error('Der Chat steht nicht an einem Limit.')
+    const account = this.account(accountId)
+    if (!account || account.provider !== state.provider) throw new Error('Diesen Account gibt es für die CLI des Chats nicht.')
+    this.resumed.delete(id)
+    this.stopWaiting(id)
+    this.reschedule()
+    if (state.accountId !== accountId) await this.deps.sessions.update(id, { account: accountId })
+    await this.deps.sessions.send(id, { text: this.continuePrompt() })
   }
 
   /** The accounts left at their limit, until when. */
@@ -274,14 +292,17 @@ export class AutoSwitch {
       const state = await this.deps.sessions.limitState(id)
       if (!state) return
       if (state.accountId !== accountId) await this.deps.sessions.update(id, { account: accountId })
-      const text = this.deps.settings.get().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT
-      await this.deps.sessions.send(id, { text })
+      await this.deps.sessions.send(id, { text: this.continuePrompt() })
     } catch (error) {
       this.resumed.delete(id)
       this.deps.sessions.setResume(id, null)
       const message = error instanceof Error ? error.message : String(error)
       this.deps.sessions.notice(id, 'Nach dem Limit nicht weitergemacht', message, 'warning')
     }
+  }
+
+  private continuePrompt(): string {
+    return this.deps.settings.get().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT
   }
 
   private stopWaiting(id: string): void {

@@ -453,6 +453,7 @@ export function registerIpc(ctx: AppContext): void {
   handle(IpcInvoke.sessionsStop, (_e, id: unknown) => sessions.stop(str(id, 'Die Session')))
   handle(IpcInvoke.sessionsRestart, (_e, id: unknown) => sessions.restart(str(id, 'Die Session')))
   handle(IpcInvoke.sessionsResumeAtReset, (_e, id: unknown, on: unknown) => ctx.autoSwitch.resumeAtReset(str(id, 'Die Session'), on === true))
+  handle(IpcInvoke.sessionsContinueWith, (_e, id: unknown, accountId: unknown) => ctx.autoSwitch.continueWith(str(id, 'Die Session'), str(accountId, 'Der Account')))
   handle(IpcInvoke.sessionsSearch, (_e, query: unknown) => sessions.search(typeof query === 'string' ? query.slice(0, 200) : ''))
   handle(IpcInvoke.sessionsEditedBy, (_e, path: unknown) => sessions.editedBy(str(path, 'Der Pfad')))
   handle(IpcInvoke.sessionsMove, (_e, id: unknown, target: unknown) => sessions.move(str(id, 'Die Session'), moveArg(target)))

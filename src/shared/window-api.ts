@@ -107,6 +107,7 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       stop: (id) => invoke(IpcInvoke.sessionsStop, id),
       restart: (id) => invoke(IpcInvoke.sessionsRestart, id),
       resumeAtReset: (id, on) => invoke(IpcInvoke.sessionsResumeAtReset, id, on),
+      continueWith: (id, accountId) => invoke(IpcInvoke.sessionsContinueWith, id, accountId),
       search: (query) => invoke(IpcInvoke.sessionsSearch, query),
       editedBy: (path) => invoke(IpcInvoke.sessionsEditedBy, path),
       move: (id, target) => invoke(IpcInvoke.sessionsMove, id, target),

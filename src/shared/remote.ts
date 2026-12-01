@@ -182,6 +182,8 @@ const CHANNELS: Record<string, ChannelRule> = {
   [IpcInvoke.sessionsStop]: 'prompt',
   [IpcInvoke.sessionsRestart]: 'prompt',
   [IpcInvoke.sessionsResumeAtReset]: 'prompt',
+  // Switches the chat's account, as `sessions:update` with `account` does.
+  [IpcInvoke.sessionsContinueWith]: 'full',
   [IpcInvoke.sessionsUpdate]: (args) => (Object.keys(record(args[1])).some((key) => AGENT_FIELDS.includes(key)) ? 'full' : 'prompt'),
   [IpcInvoke.sessionsRespond]: 'full',
   [IpcInvoke.sessionsRunShell]: 'full',

@@ -249,6 +249,11 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     await api.sessions.resumeAtReset(id, on)
   }
 
+  /** „Weiter mit …“ for a chat at its limit: on with another account and the continue prompt. */
+  async function continueWith(id: string, accountId: string): Promise<void> {
+    await api.sessions.continueWith(id, accountId)
+  }
+
   function close(): void {
     activeId.value = null
   }
@@ -366,6 +371,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     loadOlder,
     sync,
     resumeAtReset,
+    continueWith,
     close,
     create,
     fork,

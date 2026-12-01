@@ -22,6 +22,9 @@
       dem nächsten freien Account derselben CLI in der Reihenfolge der Accountliste weiter; der verlassene
       bleibt bis zu seinem Reset gesperrt; ohne freien Account wartet der Chat mit Countdown; „Am Reset
       fortsetzen“ auch ohne Wechsel; danach eine einstellbare Nachricht („Mach weiter“)
+  - [x] Am Limit die anderen Accounts der CLI zum Weitermachen mit einem Klick („Weiter mit …“: wechseln
+        und „Mach weiter“), auch API-Keys von Hand; ein aufgebrauchtes Budget eines API-Keys oder Gateways
+        (Requesty, OpenRouter, LiteLLM) zählt als Limit
 - [x] Dateien und Aktivität wie im Claude Manager: Dateibaum mit Git, angefasste Dateien, Diffs und
       Review-Kommentare als Panel neben dem Chat
 - [x] Aktivität als Live-Anzeige: nur, woran der Agent gerade ist (Gelesenes verschwindet nach einer Minute,

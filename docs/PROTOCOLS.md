@@ -273,6 +273,12 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   von Claude Code (`assistant` mit `error: "rate_limit"`, Text wie „You've hit your limit · resets …“)
   und ein `result` mit `is_error`. Nexa markiert den Turn dann mit `limit` (Benachrichtigung „Limit
   erreicht“, der Reset kommt aus den Usage-Fenstern des Accounts).
+- **Budget am Ende**: Ein API-Key ohne Guthaben kommt als `assistant` mit `error: "billing_error"`. Ein
+  Gateway vor der API (über `ANTHROPIC_BASE_URL`, z. B. Requesty) meldet sein Ausgabenlimit nur als
+  API-Fehler, etwa `API Error: 412 This API key, user or group has reached its monthly spend limit …`
+  (`model: "<synthetic>"`, kein eigenes Zeichen). Nexa erkennt das am Text des `result`
+  (`providers/spend-limit.ts`: „spend limit“, „credit balance is too low“, „insufficient credits“,
+  „budget exceeded“, „exceeded your quota“, „payment required“) und markiert den Turn ebenso mit `limit`.
 
 ### Artefakte (claude.ai)
 

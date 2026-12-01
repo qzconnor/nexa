@@ -28,6 +28,7 @@ import { JsonlProcess } from '../jsonl-process'
 import { claudeMcpServers, claudeToolUis, type McpToolUis } from '../mcp-servers'
 import { claudeAuthStart } from '../plugins'
 import type { AgentRun, McpServerState, RunInput, RunOptions, RunSink } from '../provider'
+import { isSpendLimit } from '../spend-limit'
 import { TITLE_TIMEOUT_MS, cleanTitle, titleDescription } from '../titles'
 import { contextDetailOf } from './claude-context'
 import { AGENT_TOOLS, ClaudeTasks, HIDDEN_TOOLS, TASK_TOOLS, changesFromResult, compactionOf, resultText, splitMcpName, todosOf, viewOfClaudeTool } from './claude-tools'
@@ -182,7 +183,7 @@ export class ClaudeRun implements AgentRun {
   /** The last count of what fills the context (`get_context_usage`). */
   private lastDetail: ContextDetail | null = null
   private interrupting = false
-  /** The turn ran into a usage limit (`rate_limit_event` rejected, or an answer with `error: rate_limit`). */
+  /** The turn ran into a usage limit (`rate_limit_event` rejected, or an answer with `error: rate_limit` or `billing_error`). */
   private limitHit = false
   private model: string | undefined
   private stopping = false
@@ -608,8 +609,9 @@ export class ClaudeRun implements AgentRun {
     const messageId = str(message.id) ?? randomUUID()
     const parentId = this.parentOf(m)
     this.ownTurn(parentId)
-    // Claude Code's own answer at a limit ("You've hit your limit · resets …").
-    if (m.error === 'rate_limit' && !parentId) this.limitHit = true
+    // Claude Code's own answer at a limit ("You've hit your limit · resets …"), or at the end of the
+    // credit an API key has (`billing_error`).
+    if ((m.error === 'rate_limit' || m.error === 'billing_error') && !parentId) this.limitHit = true
     if (typeof message.model === 'string' && !parentId) this.model = message.model
     if (!parentId && isPlainObject(message.usage)) {
       const used = contextOf(message.usage)
@@ -969,7 +971,8 @@ export class ClaudeRun implements AgentRun {
       outputTokens: output,
       model: this.model,
       error: errorText,
-      ...(status === 'error' && this.limitHit ? { limit: true } : {}),
+      // A gateway's budget comes as a plain API error (Requesty: 412), without a sign of its own.
+      ...(status === 'error' && (this.limitHit || isSpendLimit(errorText)) ? { limit: true } : {}),
     })
     this.turnStartedAt = null
     this.compactingSince = null
