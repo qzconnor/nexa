@@ -1,22 +1,33 @@
 import type { ProviderId } from '@shared/chat'
+import { chatRefText, nameKey } from '@shared/chat-refs'
 import type { CommandOption } from '@shared/types'
 import { baseName, foldersOf, parentPath } from './file-tree'
 
 /**
  * What the composer offers to complete at the cursor: a command at the start of the prompt (`/`), a
- * Codex skill anywhere (`$`), a file of the project anywhere (`@`). `from`–`to` is the text it replaces.
+ * Codex skill anywhere (`$`), a file of the project anywhere (`@`), another chat anywhere (`#`, while
+ * the agents have the chat tools). `from`–`to` is the text it replaces.
  */
 export interface SuggestTrigger {
-  kind: 'command' | 'skill' | 'file'
+  kind: 'command' | 'skill' | 'file' | 'chat'
   query: string
   from: number
   to: number
 }
 
-export type Suggestion = { type: 'command'; option: CommandOption } | { type: 'file'; path: string; dir: boolean }
+/** Another chat as the list offers it after `#`. */
+export interface ChatChoice {
+  id: string
+  title: string
+  provider: ProviderId
+  /** Its project's name. */
+  project?: string
+}
+
+export type Suggestion = { type: 'command'; option: CommandOption } | { type: 'file'; path: string; dir: boolean } | { type: 'chat'; chat: ChatChoice }
 
 /** The trigger at the cursor, or null; the word after the cursor belongs to it and is replaced too. */
-export function triggerAt(text: string, cursor: number, provider: ProviderId): SuggestTrigger | null {
+export function triggerAt(text: string, cursor: number, provider: ProviderId, options: { chats?: boolean } = {}): SuggestTrigger | null {
   const before = text.slice(0, cursor)
   const to = cursor + (/^\S*/.exec(text.slice(cursor))?.[0].length ?? 0)
   // Both CLIs take commands only as the prompt's first word.
@@ -31,6 +42,13 @@ export function triggerAt(text: string, cursor: number, provider: ProviderId): S
   if (quoted) return { kind: 'file', query: quoted[1]!, from: cursor - quoted[1]!.length - 2, to: closingQuote(text, cursor, to) }
   const file = /(?:^|\s)@([^\s"]*)$/.exec(before)
   if (file) return { kind: 'file', query: file[1]!, from: cursor - file[1]!.length - 1, to }
+  if (options.chats) {
+    // A title with spaces goes in quotes, as a path does.
+    const quotedChat = /(?:^|\s)#"([^"]*)$/.exec(before)
+    if (quotedChat) return { kind: 'chat', query: quotedChat[1]!, from: cursor - quotedChat[1]!.length - 2, to: closingQuote(text, cursor, to) }
+    const chat = /(?:^|\s)#([^\s"#]*)$/.exec(before)
+    if (chat) return { kind: 'chat', query: chat[1]!, from: cursor - chat[1]!.length - 1, to }
+  }
   return null
 }
 
@@ -65,6 +83,31 @@ export function filterCommands(list: readonly CommandOption[], query: string, ki
     .sort((a, b) => a.score - b.score || a.index - b.index)
     .slice(0, limit)
     .map((hit) => hit.c)
+}
+
+/**
+ * The chats that fit what follows `#`, by their title: the title itself, its start, the start of a
+ * word in it, anywhere in it, then the project. Without a query, and among equals, in the order of
+ * `chats` (the latest first).
+ */
+export function filterChats(chats: readonly ChatChoice[], query: string, limit = 60): ChatChoice[] {
+  const needle = nameKey(query)
+  if (!needle) return chats.slice(0, limit)
+  const score = (chat: ChatChoice): number | null => {
+    const title = nameKey(chat.title)
+    if (title === needle) return 0
+    if (title.startsWith(needle)) return 1
+    if (title.split(/[\s\-_./:›]+/).some((word) => word.startsWith(needle))) return 2
+    if (title.includes(needle)) return 3
+    if (chat.project && nameKey(chat.project).includes(needle)) return 4
+    return null
+  }
+  return chats
+    .map((chat, index) => ({ chat, index, score: score(chat) }))
+    .filter((hit): hit is { chat: ChatChoice; index: number; score: number } => hit.score !== null)
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .slice(0, limit)
+    .map((hit) => hit.chat)
 }
 
 const byFolderThenName = (a: { path: string; dir: boolean }, b: { path: string; dir: boolean }) =>
@@ -114,6 +157,7 @@ export function findPaths(paths: readonly string[], query: string, limit = 60): 
  */
 export function suggestionText(suggestion: Suggestion): string {
   if (suggestion.type === 'command') return `${suggestion.option.insert} `
+  if (suggestion.type === 'chat') return `${chatRefText(suggestion.chat.title)} `
   const path = suggestion.path.replace(/\\/g, '/')
   const spaced = /\s/.test(path)
   if (suggestion.dir) return spaced ? `@"${path}/` : `@${path}/`

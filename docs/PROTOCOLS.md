@@ -1265,6 +1265,14 @@ Nutzer ist, keine Freigaben ersetzt und mit `chat_send` an `chat-id` beantwortet
 (`RATE_LIMIT`), 10 Nachrichten zwischen Chats in Folge, ohne dass der Nutzer in einem davon schrieb
 (`MAX_CHAT_CHAIN`, `SessionState.chatChain`).
 
+**`#`-Verweise im Prompt** (`shared/chat-refs.ts`): `#Titel` bzw. `#"Titel mit Leerzeichen"` nennt einen
+anderen Chat des Geräts; der Systemprompt erklärt das. Beim Senden löst Nexa jeden Verweis auf, der genau
+einen Titel trifft (Groß-/Kleinschreibung und Akzente egal; bei gleichen Titeln der aktuelle, zuletzt aktive,
+nicht der eigene: `chatsByName`, dieselbe Regel wie die Markierung im Eingabefeld), und stellt dem Prompt
+`<nexa-chat-refs>` mit `- #Titel → id … (CLI, project …)` je Chat voran (`chatRefContext`). Der Agent gibt
+die ID an `chat_send`/`chat_read`, so stören gleiche Titel und spätere Umbenennungen nicht. Nur für Prompts
+des Nutzers und nur, wenn der Lauf Nexas MCP-Server mit den Chat-Werkzeugen hat.
+
 **Über Geräte hinweg** (`remote/remote-chats.ts`, `shared/remote-chats.ts`): Die Werkzeuge reichen auch in
 die Chats der gekoppelten, bestätigten Geräte (`LinkedDevice.trusted`), über Remote Control (`chats.*`, siehe
 „Remote Control“), Ende-zu-Ende verschlüsselt für die beiden Geräte.

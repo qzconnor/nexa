@@ -7,9 +7,11 @@ import { cn } from '@/lib/utils'
 
 /**
  * Markdown of an answer (raw HTML off, so it is safe for v-html). Code blocks are highlighted once
- * their language is loaded; while the text streams a caret blinks at its end.
+ * their language is loaded; while the text streams a caret blinks at its end. With `chatRef` (a
+ * prompt) the chats it names with `#` are marked, and a click on one asks to open it (`chat`).
  */
-const props = defineProps<{ text: string; streaming?: boolean; breaks?: boolean; class?: string }>()
+const props = defineProps<{ text: string; streaming?: boolean; breaks?: boolean; class?: string; chatRef?: (name: string) => string | null }>()
+const emit = defineEmits<{ chat: [id: string] }>()
 const { render } = useMarkdown(props.breaks ?? false)
 const { render: renderPlain } = useMarkdown(props.breaks ?? false, false)
 const openFile = useOpenFile()
@@ -47,7 +49,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 const html = computed(() => {
   void version.value
-  return props.streaming ? renderPlain(streamed.value) : render(props.text)
+  const env = props.chatRef ? { chatRef: props.chatRef } : undefined
+  return props.streaming ? renderPlain(streamed.value, env) : render(props.text, env)
 })
 
 let loading = false
@@ -87,11 +90,22 @@ function onClick(event: MouseEvent): void {
     sortTable(header)
     return
   }
+  const chat = target?.closest<HTMLElement>('[data-chat]')?.dataset.chat
+  if (chat) {
+    emit('chat', chat)
+    return
+  }
   handleMarkdownClick(event, openFile)
 }
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' && event.key !== ' ') return
+  const chat = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-chat]')?.dataset.chat
+  if (chat) {
+    event.preventDefault()
+    emit('chat', chat)
+    return
+  }
   const header = (event.target as HTMLElement | null)?.closest<HTMLTableCellElement>('.md-table th')
   if (!header) return
   event.preventDefault()

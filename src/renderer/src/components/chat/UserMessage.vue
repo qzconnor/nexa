@@ -7,6 +7,7 @@ import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatChanges } from '@/composables/useChatChanges'
+import { useChatRefs } from '@/composables/useChatRefs'
 import { attempt } from '@/lib/errors'
 import { fileImageUrl, type ImageSource } from '@/lib/tools'
 import { cn } from '@/lib/utils'
@@ -24,7 +25,8 @@ import MessageActions from './MessageActions.vue'
  * in the chat where it did, as any other. Its pictures open large in Nexa's viewer. An `editable` one
  * can be changed in place and sent anew: what came after it goes (`sessions.edit`), while the agent
  * works (`busy`) its answer too. A message from another chat's agent (`from`) is outlined instead of
- * filled and names that chat (with its device, if another one), which it opens. The first one waiting can go now (`sendNow`): that stops
+ * filled and names that chat (with its device, if another one), which it opens. Other chats the prompt
+ * names with `#` are marked and open with a click. The first one waiting can go now (`sendNow`): that stops
  * the turn, and the CLI takes the waiting prompts up at once (Claude Code as a turn of their own,
  * Antigravity CLI from Nexa's queue).
  */
@@ -76,6 +78,16 @@ function openSender(): void {
   if (!sender.value?.exists || !target) return
   ui.view = 'chat'
   void attempt(() => target.open(sender.value!.sessionId), 'Session ließ sich nicht öffnen')
+}
+
+const chatRefs = useChatRefs(() => props.sessionId)
+/** Only a prompt with a `#` looks the chats' names up: the others don't render again when they change. */
+const chatRef = computed(() => (chatRefs.enabled.value && props.item.text.includes('#') ? chatRefs.resolve : undefined))
+
+/** A chat the prompt names with `#`. */
+function openChat(id: string): void {
+  ui.view = 'chat'
+  void attempt(() => sessions.open(id), 'Session ließ sich nicht öffnen')
 }
 const viewing = ref<number | null>(null)
 const editing = ref(false)
@@ -190,7 +202,7 @@ function onKey(event: KeyboardEvent): void {
         )
       "
     >
-      <Markdown :text="item.text" breaks />
+      <Markdown :text="item.text" breaks :chat-ref="chatRef" @chat="openChat" />
       <!-- Left of the bubble, so that it takes no room under every prompt. -->
       <div
         v-if="!queued"

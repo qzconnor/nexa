@@ -9,10 +9,12 @@ import ImageViewer from '@/components/common/ImageViewer.vue'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
+import { findChatRefs } from '@shared/chat-refs'
+import { useChatRefs } from '@/composables/useChatRefs'
 import { useProjectPath } from '@/composables/useProjectPath'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import { appCommandOf, appCommandOptions, mergeCommands, type AppCommand } from '@/lib/chat-commands'
-import { applySuggestion, filterCommands, findPaths, triggerAt, type Suggestion, type SuggestTrigger } from '@/lib/composer-suggest'
+import { applySuggestion, filterChats, filterCommands, findPaths, triggerAt, type Suggestion, type SuggestTrigger } from '@/lib/composer-suggest'
 import { effortLabel, effortTone } from '@/lib/effort'
 import { attempt } from '@/lib/errors'
 import { isWindows } from '@/lib/platform'
@@ -38,7 +40,7 @@ import VoiceMeter from './VoiceMeter.vue'
 
 /**
  * Where prompts are written: text, pasted or dropped images (a click shows one large), commands,
- * skills and files completed as they are typed; below it the CLI and account, and by the send button
+ * skills, files and other chats (`#`, marked in the field) completed as they are typed; below it the CLI and account, and by the send button
  * the gear with model, effort, Ultracode and permission mode. While the agent works a prompt is sent
  * as any other and waits in the chat until the agent takes it up; with the field empty, the button
  * stops the turn. `!` at the start turns it into the shell mode, as in Claude Code: the line runs
@@ -103,6 +105,8 @@ const device = useDevice()
 const devices = useDevicesStore()
 const agentLocked = computed(() => !!props.sessionId && !devices.can(device, 'full'))
 const { relative, root: projectRoot } = useProjectPath()
+/** The other chats, named with `#` for the agent's chat tools. */
+const chatRefs = useChatRefs(() => props.sessionId)
 const text = ref('')
 const images = ref<string[]>([])
 const input = ref<HTMLTextAreaElement | null>(null)
@@ -292,6 +296,38 @@ function resize(): void {
   el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`
 }
 
+// ── Other chats named with `#`, marked behind the field's text ──
+
+const mirror = ref<HTMLElement | null>(null)
+
+/** The text split where it names another chat; null while it names none, so there is nothing to draw. */
+const marked = computed(() => {
+  const value = text.value
+  if (shellMode.value || !chatRefs.enabled.value || !value.includes('#')) return null
+  const spans = findChatRefs(value, chatRefs.resolve)
+  if (!spans.length) return null
+  const parts: { text: string; ref: boolean }[] = []
+  let at = 0
+  for (const span of spans) {
+    if (span.start > at) parts.push({ text: value.slice(at, span.start), ref: false })
+    parts.push({ text: value.slice(span.start, span.end), ref: true })
+    at = span.end
+  }
+  // A line break at the end is a line of its own in the field, but not in a block without text after it.
+  parts.push({ text: `${value.slice(at)}​`, ref: false })
+  return parts
+})
+
+/** The marks stay under their words: scrolled as the field, and as wide as its text (its scroll bar left out). */
+function syncMirror(): void {
+  const el = input.value
+  const back = mirror.value
+  if (!el || !back) return
+  back.style.paddingRight = `${parseFloat(getComputedStyle(el).paddingRight) + el.offsetWidth - el.clientWidth}px`
+  back.scrollTop = el.scrollTop
+}
+watch(marked, () => void nextTick(syncMirror))
+
 // ── Completing commands, skills and files at the cursor ──
 
 const trigger = ref<SuggestTrigger | null>(null)
@@ -309,6 +345,7 @@ const suggestions = computed<Suggestion[]>(() => {
   const t = trigger.value
   if (!t) return []
   if (t.kind === 'file') return findPaths(fileList.value, t.query).map((entry) => ({ type: 'file', ...entry }))
+  if (t.kind === 'chat') return filterChats(chatRefs.choices.value, t.query).map((chat) => ({ type: 'chat', chat }))
   return filterCommands(commandList.value, t.query, t.kind === 'skill' ? 'skill' : undefined).map((option) => ({ type: 'command', option }))
 })
 /** Open while something fits (or is still coming): with nothing to offer, Enter sends as always. */
@@ -322,7 +359,7 @@ function closeSuggest(): void {
 function updateSuggest(): void {
   const el = input.value
   if (!el || props.disabled || shellMode.value || el.selectionStart !== el.selectionEnd || document.activeElement !== el) return closeSuggest()
-  const next = triggerAt(text.value, el.selectionStart, props.provider)
+  const next = triggerAt(text.value, el.selectionStart, props.provider, { chats: chatRefs.enabled.value })
   if (next && dismissed?.kind === next.kind && dismissed.from === next.from) return closeSuggest()
   dismissed = null
   if (!next) return closeSuggest()
@@ -338,6 +375,11 @@ function updateSuggest(): void {
 
 async function loadSuggestions(kind: SuggestTrigger['kind']): Promise<void> {
   const token = ++loadToken
+  // The chats are in the store already.
+  if (kind === 'chat') {
+    suggestLoading.value = false
+    return
+  }
   suggestLoading.value = true
   try {
     if (kind === 'file') {
@@ -727,6 +769,15 @@ defineExpose({
       </div>
     </div>
     <div class="relative flex">
+      <!-- The same text, transparent, behind the field: only the marks of the chats named with `#` show. -->
+      <div
+        v-if="marked"
+        ref="mirror"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [word-spacing:0.15em] [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
+      >
+        <template v-for="(part, i) in marked" :key="i"><mark v-if="part.ref" class="chat-ref-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+      </div>
       <!-- The mode's mark where the `!` was typed; a click on it goes back to prompts. -->
       <button
         v-if="shellMode"
@@ -749,8 +800,10 @@ defineExpose({
         :spellcheck="!shellMode && !dictating"
         :class="
           cn(
-            'max-h-[40vh] min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted-foreground/70',
-            shellMode && 'pl-2 font-mono text-[0.9rem]',
+            'relative max-h-[40vh] min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted-foreground/70',
+            // Room for the marks of `#` chats (behind the text) to keep apart from the words around them;
+            // the field can't widen only the spaces next to them. Not for commands.
+            shellMode ? 'pl-2 font-mono text-[0.9rem]' : '[word-spacing:0.15em]',
             suggested && 'pr-24',
           )
         "
@@ -761,6 +814,7 @@ defineExpose({
         @focus="onFocus"
         @blur="closeSuggest"
         @paste="onPaste"
+        @scroll="syncMirror"
       />
       <!-- The guess is the placeholder; this says how to take it. -->
       <span v-if="suggested" class="pointer-events-none absolute top-3.5 right-4 flex h-[1.65em] items-center gap-1 text-[0.72rem] text-muted-foreground/80">

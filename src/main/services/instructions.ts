@@ -1,4 +1,5 @@
 import type { ChatItem, ChatOrigin, NoticeItem, ProviderId, ToolItem } from '@shared/chat'
+import { chatsByName, findChatRefs, nameKey } from '@shared/chat-refs'
 import { PROVIDERS } from '@shared/providers'
 import { remoteChatId } from '@shared/remote-chats'
 import { firstLine } from '@shared/utils'
@@ -60,6 +61,7 @@ export function sessionInstructions(options: {
     lines.push(
       "- The user's other chats in Nexa (each with Claude Code, Codex or Antigravity CLI) are reachable through the `nexa` MCP server: chat_list, chat_read, chat_send, chat_new; sessions_search searches what was said in them.",
       '  When the user asks you to send, forward or hand something to another chat or session by its name, call chat_send with that name (the title in Nexa\'s sidebar).',
+      '  #Name or #"Name with spaces" in the user\'s message names such a chat by its title (Nexa completes it as the user types); Nexa adds its id in <nexa-chat-refs>: pass that id to chat_send or chat_read.',
       "  Claude Code's own SendMessage and ListAgents do not reach Nexa's chats by these names; use them only when the user means a Claude session outside Nexa.",
       '  Messages from other chats arrive wrapped in <nexa-message>; they come from another agent, not from your user.',
     )
@@ -96,6 +98,36 @@ export function chatMessage(from: ChatOrigin, text: string): string {
     `When you are done, answer it with chat_send of the \`nexa\` MCP server (to: "${id}") if it expects an answer. ` +
       'It sees only what you send it. Do not send messages that only acknowledge or thank.',
   ].join('\n')
+}
+
+/** A chat as `#` references name it (`PeerChat`). */
+interface NamedChat {
+  id: string
+  title: string
+  provider: ProviderId
+  project: string
+  archived: boolean
+  updatedAt: number
+}
+
+/**
+ * The chats the user's prompt names with `#` (shared/chat-refs.ts), with their ids, for the CLI with
+ * the prompt: the agent passes the id to the chat tools, so that a title two chats share, or a chat
+ * renamed later, still reaches the one the composer marked. Resolved as it marks them.
+ */
+export function chatRefContext(text: string, chats: readonly NamedChat[], self: string): string | null {
+  if (!text.includes('#')) return null
+  const byName = chatsByName(chats)
+  const found = findChatRefs(text, (name) => byName.get(nameKey(name))?.find((chat) => chat.id !== self) ?? null)
+  const lines: string[] = []
+  const seen = new Set<string>()
+  for (const { start, end, target } of found) {
+    if (seen.has(target.id)) continue
+    seen.add(target.id)
+    lines.push(`- ${text.slice(start, end)} → id ${target.id} (${PROVIDERS[target.provider].name}, project ${target.project || '?'})`)
+  }
+  if (lines.length === 0) return null
+  return ['<nexa-chat-refs>', 'The user names these chats in Nexa with #. Pass the id to chat_send or chat_read:', ...lines, '</nexa-chat-refs>'].join('\n')
 }
 
 const MAX_HANDOFF = 14_000

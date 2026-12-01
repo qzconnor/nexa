@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it'
+import { chatRefAt } from '@shared/chat-refs'
 import { fenceLanguage, hasLanguage, highlightCode, loadLanguage } from '@/lib/syntax'
 
 function createRenderer(breaks: boolean, highlight: boolean) {
@@ -40,7 +41,33 @@ function createRenderer(breaks: boolean, highlight: boolean) {
     tokens[idx].attrSet('aria-sort', 'none')
     return self.renderToken(tokens, idx, options)
   }
+  // `#Name` of another chat (shared/chat-refs.ts), only where the text comes with chats to name and the
+  // name is one of them: a mark that opens the chat (Markdown.vue). Others stay text.
+  md.inline.ruler.before('emphasis', 'chat_ref', (state, silent) => {
+    const resolve = (state.env as MarkdownEnv | undefined)?.chatRef
+    if (!resolve) return false
+    const found = chatRefAt(state.src, state.pos, resolve)
+    if (!found) return false
+    if (!silent) {
+      const token = state.push('chat_ref', '', 0)
+      token.content = state.src.slice(state.pos, found.end)
+      token.meta = { chat: found.target }
+    }
+    state.pos = found.end
+    return true
+  })
+  md.renderer.rules.chat_ref = (tokens, idx) => {
+    const token = tokens[idx]
+    const chat = md.utils.escapeHtml(String((token.meta as { chat: string }).chat))
+    return `<span class="chat-ref" data-chat="${chat}" role="link" tabindex="0">${md.utils.escapeHtml(token.content)}</span>`
+  }
   return md
+}
+
+/** What a text brings to its rendering. */
+export interface MarkdownEnv {
+  /** The id of the chat a `#` reference names, or null: only a prompt has them. */
+  chatRef?: (name: string) => string | null
 }
 
 const instances = new Map<string, ReturnType<typeof createRenderer>>()
@@ -54,7 +81,8 @@ export function useMarkdown(breaks = false, highlight = true) {
   const key = `${breaks}:${highlight}`
   let md = instances.get(key)
   if (!md) instances.set(key, (md = createRenderer(breaks, highlight)))
-  return { render: (source: string) => md.render(source) }
+  // A fresh env each time: markdown-it keeps link references in it.
+  return { render: (source: string, env?: MarkdownEnv) => md.render(source, { ...env }) }
 }
 
 /** The languages of the code blocks in a markdown text, as highlight.js names them. */

@@ -1,4 +1,6 @@
 import { PROVIDER_IDS, type ChatItem, type ProviderId } from '@shared/chat'
+import { nameKey } from '@shared/chat-refs'
+export { nameKey }
 import { PROVIDERS } from '@shared/providers'
 import { MAX_REMOTE_MESSAGE, parseRemoteChatId, remoteChatId, type RemoteChat, type RemoteChatFound } from '@shared/remote-chats'
 import { foldText } from '@shared/search'
@@ -180,14 +182,6 @@ export const CHAT_INSTRUCTIONS =
 
 export function isChatTool(name: string): boolean {
   return CHAT_TOOL_NAMES.includes(name)
-}
-
-/** Strips what people write around a name („Review“, "Review") and folds case and accents. */
-export function nameKey(text: string): string {
-  return foldText(text)
-    .replace(/["'„“”‚‘’«»‹›`]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 /** `missing`: no chat fits at all (not several, not the caller's own), so another device's still may. */

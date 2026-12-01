@@ -16,6 +16,24 @@ describe('useMarkdown links', () => {
   })
 })
 
+describe('useMarkdown chat references', () => {
+  const { render } = useMarkdown(true)
+  const chatRef = (name: string) => (name.toLowerCase() === 'nexa-server' ? 'c1' : name === 'Code Review' ? 'c2' : null)
+
+  it('marks the chats a prompt names with #', () => {
+    const html = render('Frag #Nexa-Server und #"Code Review", nicht #Sonst.', { chatRef })
+    expect(html).toContain('<span class="chat-ref" data-chat="c1" role="link" tabindex="0">#Nexa-Server</span>')
+    expect(html).toContain('<span class="chat-ref" data-chat="c2" role="link" tabindex="0">#&quot;Code Review&quot;</span>,')
+    expect(html).toContain('nicht #Sonst.')
+  })
+
+  it('leaves # alone without chats, in code and in headings', () => {
+    expect(render('Frag #Nexa-Server')).not.toContain('chat-ref')
+    expect(render('`#Nexa-Server`', { chatRef })).not.toContain('chat-ref')
+    expect(render('# Nexa-Server', { chatRef })).toContain('<h1>Nexa-Server</h1>')
+  })
+})
+
 describe('linkedFile', () => {
   it('reads file URLs and absolute paths', () => {
     expect(linkedFile('file:///C:/Users/ada/notes%20neu.md')).toBe('C:/Users/ada/notes neu.md')

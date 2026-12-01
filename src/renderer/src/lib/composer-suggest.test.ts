@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CommandOption } from '@shared/types'
-import { applySuggestion, filterCommands, findPaths, suggestionText, triggerAt } from './composer-suggest'
+import { applySuggestion, filterChats, filterCommands, findPaths, suggestionText, triggerAt, type ChatChoice } from './composer-suggest'
 
 const cmd = (name: string, extra: Partial<CommandOption> = {}): CommandOption => ({ name, kind: 'command', insert: `/${name}`, ...extra })
 
@@ -108,5 +108,40 @@ describe('applySuggestion', () => {
     const text = 'lies @"My Docs/a" bitte'
     const trigger = triggerAt(text, 10, 'claude')!
     expect(applySuggestion(text, trigger, { type: 'file', path: 'My Docs/a.md', dir: false }).text).toBe('lies @"My Docs/a.md" bitte')
+  })
+})
+
+describe('chats after #', () => {
+  const chats: ChatChoice[] = [
+    { id: 'a', title: 'Server-Umbau', provider: 'claude', project: 'nexa' },
+    { id: 'b', title: 'Nexa-Server', provider: 'codex', project: 'nexa' },
+    { id: 'c', title: 'Code Review', provider: 'claude', project: 'tools' },
+  ]
+
+  it('triggers only while the agents have the chat tools', () => {
+    expect(triggerAt('frag #Nex', 9, 'claude', { chats: true })).toEqual({ kind: 'chat', query: 'Nex', from: 5, to: 9 })
+    expect(triggerAt('#', 1, 'codex', { chats: true })).toEqual({ kind: 'chat', query: '', from: 0, to: 1 })
+    expect(triggerAt('frag #Nex', 9, 'claude')).toBeNull()
+    expect(triggerAt('Ticket a#12', 11, 'claude', { chats: true })).toBeNull()
+    expect(triggerAt('# Titel', 7, 'claude', { chats: true })).toBeNull()
+  })
+
+  it('takes a quoted title up to its closing quote', () => {
+    const text = 'an #"Code Re" bitte'
+    expect(triggerAt(text, 12, 'claude', { chats: true })).toEqual({ kind: 'chat', query: 'Code Re', from: 3, to: 13 })
+  })
+
+  it('ranks the title, its start, a word in it, then the project', () => {
+    expect(filterChats(chats, '').map((c) => c.id)).toEqual(['a', 'b', 'c'])
+    expect(filterChats(chats, 'server').map((c) => c.id)).toEqual(['a', 'b'])
+    expect(filterChats(chats, 'nexa').map((c) => c.id)).toEqual(['b', 'a'])
+    expect(filterChats(chats, 'tools').map((c) => c.id)).toEqual(['c'])
+  })
+
+  it('writes the title, quoted when it has spaces', () => {
+    const text = 'frag #nex bitte'
+    const trigger = triggerAt(text, 9, 'claude', { chats: true })!
+    expect(applySuggestion(text, trigger, { type: 'chat', chat: chats[1]! })).toEqual({ text: 'frag #Nexa-Server bitte', cursor: 18 })
+    expect(suggestionText({ type: 'chat', chat: chats[2]! })).toBe('#"Code Review" ')
   })
 })

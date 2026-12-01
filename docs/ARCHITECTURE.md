@@ -63,7 +63,7 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/session-service.ts` | Sessions: Metadaten, Items, Runs starten/stoppen und ohne Prompt neu starten (`restart`: übernimmt Werkzeuge und Prompts, die eine CLI nur beim Start liest), Wechsel der CLI, Statistik |
 | `services/session-search.ts` | Suche in den Prompts und Antworten der Chats (für die Schnellsuche), Ausschnitt um den Treffer |
 | `services/transcript-store.ts` | Verlauf je Session als JSONL |
-| `services/instructions.ts` | Systemprompt-Zusatz, Übergabe-Kontext beim CLI-Wechsel, `<nexa-shell>` mit den `!`-Befehlen des Nutzers |
+| `services/instructions.ts` | Systemprompt-Zusatz, Übergabe-Kontext beim CLI-Wechsel, `<nexa-shell>` mit den `!`-Befehlen des Nutzers, `<nexa-chat-refs>` mit den IDs der `#`-Verweise |
 | `services/user-shells.ts` | Befehle aus dem Shell-Modus (`!`): welche Shell (`shellLaunch`: PowerShell 7/5.1 mit dem Befehl über stdin, weil `-EncodedCommand` Fehler als CLIXML schreibt; Git Bash, cmd; sonst `$SHELL`), Prozess je Befehl im Ordner des Chats, Ausgabe, Beenden samt Kindprozessen; Zeilen, die nicht UTF-8 sind (Windows-Konsolenprogramme ohne Konsole), liest es in der OEM-Codepage des Systems (`codePageDecoder` in `lib/text-encoding.ts`) |
 | `providers/provider.ts` | Schnittstellen `AgentProvider`, `AgentRun`, `RunSink` |
 | `providers/claude/*` | Claude Code: Prozess je Session, Stream-JSON, Werkzeug-Abbildung |
@@ -1015,7 +1015,12 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
 - **Eingabefeld** (`Composer`): `ComposerSuggest` vervollständigt an der Schreibmarke
   (`lib/composer-suggest.ts`): `/` am Anfang Befehle, Skills und MCP-Prompts der CLI
   (`providers.commands`; Main fragt Claude Code über `claude-probe.ts`, Codex über `skills/list`), `$` die
-  Skills von Codex, `@` Dateien und Ordner des Projekts (`composer.filesOf`, die Liste der Dateisuche).
+  Skills von Codex, `@` Dateien und Ordner des Projekts (`composer.filesOf`, die Liste der Dateisuche),
+  `#` die anderen Chats des Geräts, solange die Chat-Werkzeuge an sind (`useChatRefs`; eingesetzt als
+  `#Titel`, mit Leerzeichen `#"Titel"`, `shared/chat-refs.ts`). Verweise, die genau einen Titel treffen,
+  markiert ein transparenter Spiegel des Texts hinter dem Feld (`.chat-ref-mark`, gleiche Schrift,
+  mitgescrollt; das Feld hat etwas breitere Wortabstände, damit die Markierung Luft hat), in der
+  gesendeten Nachricht die Markdown-Regel `chat_ref` (`useMarkdown`, Klick öffnet den Chat).
   ↑ am Anfang des Felds holt die früheren Prompts des Chats zurück (die wartenden zuerst, ohne Übergaben
   und Nachrichten anderer Chats, `lib/prompt-history.ts`), ↓ geht wieder vor bis zum Entwurf; auf der
   Startseite die in diesem Fenster gesendeten (`composer.recentPrompts`). Den grauen Vorschlag der CLI

@@ -501,6 +501,32 @@
     text-underline-offset: 3px;
     cursor: pointer;
   }
+  /* Another chat named with `#` in a prompt, tinted as in the composer; a click opens it. */
+  .markdown .chat-ref {
+    color: var(--primary);
+    font-weight: 500;
+    border-radius: 0.3rem;
+    padding: 0.05em 0.4em;
+    margin: 0 0.1em;
+    background: color-mix(in oklab, var(--primary) 14%, transparent);
+    cursor: pointer;
+    outline: none;
+  }
+  .markdown .chat-ref:hover {
+    background: color-mix(in oklab, var(--primary) 24%, transparent);
+  }
+  .markdown .chat-ref:focus-visible {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  /* The same mark behind the composer's text. The letters there stay where the field puts them, so
+     the padding is taken back by a margin: the tint reaches into the (a bit wider) spaces around the name. */
+  .chat-ref-mark {
+    color: transparent;
+    border-radius: 0.3rem;
+    padding: 0.12em 3px;
+    margin: 0 -3px;
+    background: color-mix(in oklab, var(--primary) 20%, transparent);
+  }
   .markdown code {
     font-family: var(--code-font);
     font-feature-settings: var(--code-font-features);

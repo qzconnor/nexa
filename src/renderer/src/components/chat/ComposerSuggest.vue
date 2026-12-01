@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from 'vue'
+import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import type { Suggestion, SuggestTrigger } from '@/lib/composer-suggest'
@@ -7,7 +8,7 @@ import { baseName, parentPath } from '@/lib/file-tree'
 import { fileIcon } from '@/lib/file-icons'
 import { cn } from '@/lib/utils'
 
-/** The list over the composer that completes a command, a skill or a file at the cursor. */
+/** The list over the composer that completes a command, a skill, a file or another chat at the cursor. */
 const props = defineProps<{ kind: SuggestTrigger['kind']; items: Suggestion[]; active: number; loading?: boolean }>()
 const emit = defineEmits<{ pick: [index: number]; hover: [index: number] }>()
 
@@ -22,11 +23,17 @@ watch(
   },
 )
 
-const TITLES: Record<SuggestTrigger['kind'], string> = { command: 'Befehle', skill: 'Skills', file: 'Dateien' }
+const TITLES: Record<SuggestTrigger['kind'], string> = { command: 'Befehle', skill: 'Skills', file: 'Dateien', chat: 'Chats' }
 const EMPTY: Record<SuggestTrigger['kind'], string> = {
   command: 'Kein passender Befehl',
   skill: 'Kein passender Skill',
   file: 'Keine passende Datei',
+  chat: 'Kein passender Chat',
+}
+
+function keyOf(item: Suggestion): string {
+  if (item.type === 'command') return `${item.option.kind}:${item.option.name}`
+  return item.type === 'chat' ? `chat:${item.chat.id}` : item.path
 }
 
 const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
@@ -47,7 +54,7 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
       </div>
       <div
         v-for="(item, index) in items"
-        :key="item.type === 'command' ? `${item.option.kind}:${item.option.name}` : item.path"
+        :key="keyOf(item)"
         role="option"
         :aria-selected="index === active"
         :data-index="index"
@@ -66,6 +73,13 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
           <span class="min-w-0 flex-1 truncate text-[0.8rem] text-muted-foreground">{{ item.option.description }}</span>
           <span v-if="BADGES[item.option.kind]" class="shrink-0 rounded border px-1 text-[0.68rem] text-muted-foreground">
             {{ BADGES[item.option.kind] }}
+          </span>
+        </template>
+        <template v-else-if="item.type === 'chat'">
+          <ProviderIcon :provider="item.chat.provider" class="size-3.5 shrink-0" />
+          <span class="min-w-0 truncate">
+            <span class="font-medium">{{ item.chat.title }}</span>
+            <span v-if="item.chat.project" class="ml-2 text-[0.78rem] text-muted-foreground">{{ item.chat.project }}</span>
           </span>
         </template>
         <template v-else>
