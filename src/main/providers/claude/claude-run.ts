@@ -78,9 +78,18 @@ interface OpenInteraction {
   kind: 'tool' | 'elicitation'
 }
 
-/** The environment Claude Code runs with in a chat: as an SDK client that shows MCP Apps, with the account's login. */
+/**
+ * Claude Code leaves its Artifact tools out for SDK clients (`sdk-ts`: `sdk_default_off`) unless this says
+ * otherwise, as `claude` in a terminal has them. A value the user set (`0`: off) stays theirs; turned off
+ * in Claude Code's settings (`enableArtifact`), they stay off either way.
+ */
+export function claudeArtifactEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return env.CLAUDE_CODE_ARTIFACT === undefined ? { CLAUDE_CODE_ARTIFACT: '1' } : {}
+}
+
+/** The environment Claude Code runs with in a chat: as an SDK client that shows MCP Apps and publishes Artifacts, with the account's login. */
 export function claudeRunEnv(options: RunOptions): Record<string, string> {
-  return cliEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ...CLAUDE_MCP_APPS_ENV, ...options.account.set }, options.account.unset)
+  return cliEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ...CLAUDE_MCP_APPS_ENV, ...claudeArtifactEnv(), ...options.account.set }, options.account.unset)
 }
 
 /**

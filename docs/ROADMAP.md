@@ -323,6 +323,7 @@
 - [x] Frühere Prompts mit ↑ und ↓ im Eingabefeld; den Vorschlag der CLI nimmt auch →
 - [x] Agents und Shells im Hintergrund in der Seitenleiste (Kreisel am Chat, die Anzahl im Tooltip); die
       Farbe des Accounts als Punkt am Logo der CLI
+- [x] Behoben: Claude Code fand in Nexa-Chats seine Artifact-Werkzeuge nicht (für SDK-Starts ab Werk aus)
 - [x] Behoben: „Außerhalb von Nexa weitergeführt“ nach einem Turn, dessen letzte Antwort Claude Code erst
       nach dem Ende ins Transkript schrieb; ein Chat mit Agent im Hintergrund verlor dabei seine CLI und
       damit dessen Rückfragen

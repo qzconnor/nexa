@@ -273,6 +273,13 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 Was Claude Code mit seinem Werkzeug `Artifact` auf claude.ai veröffentlicht (Seiten und Dokumente), listet
 Nexa je Account auf der Seite „Artefakte“ (`main/artifacts/artifact-service.ts`, wie der Claude Manager).
 
+- **Werkzeuge im Chat** (geprüft mit 2.1.332): Mit `CLAUDE_CODE_ENTRYPOINT=sdk-ts` (wie Nexa startet) lässt
+  Claude Code `Artifact`, `ArtifactComments` und `ArtifactData` ab Werk weg (Grund `sdk_default_off`);
+  `ToolSearch` findet sie dann nicht. `CLAUDE_CODE_ARTIFACT=1` hebt das auf, Nexa setzt es, wenn der
+  Nutzer die Variable nicht selbst gesetzt hat (`claudeArtifactEnv`). Weiter gelten die Schalter von
+  Claude Code (`enableArtifact: false`, `CLAUDE_CODE_DISABLE_ARTIFACT`), sein Feature-Flag, die Richtlinie
+  der Organisation (`allow_cobalt_plinth`) und ein Login über claude.ai.
+
 - **Liste**: `GET https://api.anthropic.com/api/frame/artifacts?rel=all|shared&kind=page,document&sort=last_viewed&limit=200`
   (weitere Seiten mit `page_token` aus `next_page_token`), Kopfzeilen wie Claude Code: `Authorization:
   Bearer <accessToken>`, `anthropic-beta: oauth-2025-04-20`, `X-Frame-CP: go`, `X-Frame-Surface: code`,
