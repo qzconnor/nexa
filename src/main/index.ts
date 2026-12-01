@@ -486,7 +486,10 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   })
   pushes.init()
   void serverLink.init().catch((error: unknown) => console.warn('[nexa-server] init failed', error))
-  powerMonitor.on('resume', () => serverLink.retryNow())
+  // Asleep or locked, the network may have gone (Modern Standby keeps it only for a while): the
+  // connection is checked at once, not with the next heartbeat.
+  powerMonitor.on('resume', () => remote.resume())
+  powerMonitor.on('unlock-screen', () => remote.resume())
 
   // Which CLIs are installed and logged in, then their usage; the window shows it once known.
   const detected = providers.detect()

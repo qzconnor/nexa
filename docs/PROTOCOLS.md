@@ -1413,6 +1413,20 @@ Was der Server spricht (HTTP, WebSocket, Anmeldung, Relay, Schließcodes), steht
 steht, was die Geräte untereinander vereinbaren: Der Server reicht `body` nur weiter und gilt für Inhalte
 als nicht vertrauenswürdig.
 
+### Verbindung
+
+- **Herzschlag** (`ServerConnection`, auch in der PWA): Die Pings des Servers sieht ein Client nicht (Browser
+  und Node beantworten sie selbst), und ein Socket kann sterben, ohne sich zu schließen. Online schaut der
+  Client deshalb alle 20 Sekunden, ob seit dem letzten Mal etwas vom Server kam; wenn nicht, fragt er
+  `instances` (das kennt jeder Server). Kommt binnen 10 Sekunden nichts, gilt der Socket als tot: Er geht,
+  und sofort öffnet ein neuer. Der Server ersetzt den alten dann mit 4409; das trifft nur den alten Socket,
+  den der Client schon losgelassen hat. Steckt die Frage hinter etwas Großem, das noch hinausgeht (ein Bild
+  in Teilen über eine langsame Leitung), wartet der Client weiter, solange `bufferedAmount` sinkt.
+- **`retryNow`**: Nach dem Aufwachen (Desktop: `resume` und `unlock-screen` von `powerMonitor`; PWA: Seite
+  wieder sichtbar, Netz wieder da) versucht der Client es offline sofort, statt auf den nächsten Versuch
+  zu warten. Online fragt er gleich `instances` mit 6 Sekunden Zeit. Danach erneuert die Steuerung ihre
+  Beobachtungen (`RemoteClient.resume`), die beim Host inzwischen abgelaufen sein können.
+
 ### Kopplungscode
 
 `nexa1:` + base64url von `{ u, c, k, g }`: Adresse, Einladung, Schlüssel des Namespace (32 Byte) und
@@ -1574,6 +1588,19 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   30 Sekunden. `renewed: false` heißt, der Host kannte keine (Neustart, abgelaufen) oder das Gerät bat mit
   `fresh: true` um einen neuen Anfang: Was dazwischen geschah, kam nicht an, die Steuerung liest alles neu.
   Geht das Gerät offline oder sinkt seine Stufe unter `read`, endet die Beobachtung sofort.
+- **Nach einer neuen Verbindung** zum Server beginnt die Steuerung jede Beobachtung mit `fresh: true` neu
+  und liest alles neu; der Host beendet alle Beobachtungen und schickt jedem verbundenen Mitglied
+  `rc.info`. Eine Verbindung kann tot sein, ohne dass es jemand merkt (Ruhezustand, gesperrtes Handy,
+  anderes Netz): Der Server reicht bis zu seinem nächsten Ping Nachrichten an sie weiter, die nirgends
+  ankommen, und ersetzt er sie durch die neue desselben Geräts, erfahren die anderen weder `offline` noch
+  `online`. Ohne neuen Anfang bekäme die Steuerung `renewed: true` und machte mit der Lücke weiter.
+  Antworten auf Anfragen, die beim Abriss noch ausstanden, kommen nicht mehr: Sie scheitern sofort mit
+  `offline`, statt 30 Sekunden zu warten (`RemoteClient.onDisconnected`).
+- **`rc.info`** `{ name, enabled, level, version }` (Host → jedes verbundene Mitglied, ungefragt): was das
+  Gerät beim Host jetzt darf, sobald sich die Fernsteuerung oder eine Stufe ändert und nach jeder
+  Anmeldung des Hosts. Die Fenster übernehmen die Stufe sofort (auch von „Aus“ auf mehr, ohne dass das
+  Gerät dort etwas beobachtet); beobachtet die Steuerung den Host und darf sie lesen, erneuert sie die
+  Beobachtung gleich, damit eine verlorene neu gelesen wird.
 - **`rc.events`** `{ events }`: die Fenster-Ereignisse des Hosts, jedes als `{ ch, args }` (`REMOTE_EVENTS`):
   Einstellungen, CLIs, Nutzung, Konten, Projekte, Trenner, die Liste der Chats und `session:event`; davon
   `item`, `delta` und `truncated` nur für die beobachteten Chats, `runtime` für alle. Dazu die des
