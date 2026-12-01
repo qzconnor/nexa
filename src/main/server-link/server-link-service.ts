@@ -81,6 +81,8 @@ type Events = {
   deviceStatus: [id: string, online: boolean]
   /** This device logged in (again): what it asked of others before may need asking anew. */
   connected: []
+  /** The connection of this device went (lost, dead, or paused): no answer comes on it any more. */
+  disconnected: []
   /** Remote Control was turned on or off, or a device got another level. */
   remoteChanged: []
 }
@@ -404,7 +406,10 @@ export class ServerLinkService extends TypedEmitter<Events> {
     this.emit('remoteChanged')
   }
 
-  /** After the computer woke up: the connection is likely gone, and waiting for the next attempt helps nobody. */
+  /**
+   * After the computer woke up: the connection is likely gone, and waiting for the next attempt helps
+   * nobody; one that seems to have lasted is checked (`ServerConnection.retryNow`).
+   */
   retryNow(): void {
     this.active?.connection.retryNow()
   }
@@ -468,8 +473,14 @@ export class ServerLinkService extends TypedEmitter<Events> {
       clockTimer: null,
       limits: DEFAULT_SERVER_LIMITS,
     }
+    let wasOnline = false
     active.offs.push(
-      connection.on('status', () => this.changed()),
+      connection.on('status', (status) => {
+        const lost = wasOnline && status !== 'online'
+        wasOnline = status === 'online'
+        this.changed()
+        if (lost) this.emit('disconnected')
+      }),
       connection.on('ready', (ready) => {
         active.devices = new Map(ready.instances.map((d) => [d.id, d]))
         active.limits = ready.limits
@@ -542,7 +553,9 @@ export class ServerLinkService extends TypedEmitter<Events> {
     for (const off of active.offs) off()
     this.stopClockWatch(active)
     active.membership.dispose()
+    const wasOnline = active.connection.status === 'online'
     active.connection.stop('user')
+    if (wasOnline) this.emit('disconnected')
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
     this.forgetting = this.saving

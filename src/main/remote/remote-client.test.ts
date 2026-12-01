@@ -242,6 +242,63 @@ describe('RemoteClient', () => {
     ])
   })
 
+  it('starts its watches anew when this device logs in again, and reads anew', async () => {
+    const { client, sent, answer, resyncs } = await watching('desktop', ['c1'])
+    client.onConnected()
+    await vi.advanceTimersByTimeAsync(0)
+    // The host may still hold the watch from before, with events sent into the dead connection.
+    expect(sent.at(-1)).toMatchObject({ m: 'watch', to: 'desktop', p: { ids: ['c1'], fresh: true } })
+    answer('desktop', sent.at(-1)!.id, { ...info, renewed: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(resyncs).toEqual(['desktop'])
+  })
+
+  it('fails what waits for an answer as soon as the connection goes', async () => {
+    const { client } = setup()
+    const waiting = client.invoke('desktop', IpcInvoke.sessionsList, [])
+    waiting.catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(0)
+    client.onDisconnected()
+    await expect(waiting).rejects.toMatchObject({ body: { code: 'offline' } })
+  })
+
+  it('learns at once what a host lets it do now, and renews a watch the host may have dropped', async () => {
+    const { client, sent, answer, infos, resyncs } = await watching('desktop')
+    const tell = (from: string, data: unknown) => client.onDeviceMessage(from, RemoteKind.info, data)
+    const full: RemoteHostInfo = { ...info, level: 'full' }
+
+    tell('desktop', full)
+    expect(infos.at(-1)).toEqual({ instance: 'desktop', info: full })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent.at(-1)).toMatchObject({ m: 'watch', to: 'desktop', p: { ids: [] } })
+    answer('desktop', sent.at(-1)!.id, { ...full, renewed: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(resyncs).toEqual(['desktop'])
+
+    // Nothing more to watch there, nor at a device it doesn't watch: it only learns.
+    const count = sent.length
+    tell('desktop', { ...info, level: 'off' })
+    tell('desktop', { ...info, enabled: false })
+    tell('laptop', full)
+    tell('desktop', { level: 'root', enabled: true })
+    tell('desktop', null)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(count)
+    expect(infos.slice(-3)).toEqual([
+      { instance: 'desktop', info: { ...info, level: 'off' } },
+      { instance: 'desktop', info: { ...info, enabled: false } },
+      { instance: 'laptop', info: full },
+    ])
+  })
+
+  it('renews its watches at once when the device is back in front', async () => {
+    const { client, sent } = await watching('desktop', ['c1'])
+    client.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent.at(-1)).toMatchObject({ m: 'watch', to: 'desktop', p: { ids: ['c1'] } })
+    expect(sent.at(-1)!.p).not.toHaveProperty('fresh')
+  })
+
   it('passes on events only of devices it watches, and only what looks like events', async () => {
     const { events, got, client } = setup()
     const settings = { ch: IpcEvent.settingsChanged, args: [{ theme: 'dark' }] }

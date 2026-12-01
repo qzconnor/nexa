@@ -45,6 +45,8 @@ function setup(levels: Record<string, RemoteLevel> = { laptop: 'read' }, enabled
     refuseEarly: false,
     /** Not connected: nothing goes. */
     offline: false,
+    /** The other members connected now. */
+    members: ['laptop'],
   }
   const items = new Map<string, ChatItem[]>([['c1', [user('u1'), assistant('a1', 'Antwort')]]])
   const calls: { ch: string; args: unknown[] }[] = []
@@ -81,6 +83,7 @@ function setup(levels: Record<string, RemoteLevel> = { laptop: 'read' }, enabled
       revoke: async (id) => {
         state.levels[id] = 'off'
       },
+      members: () => state.members,
     },
     invoke: async (ch, args, from) => {
       calls.push({ ch, args })
@@ -455,6 +458,44 @@ describe('RemoteHost', () => {
     host.onRemoteChanged()
     expect(host.controllers()).toEqual([])
     expect(changes).toEqual([1, 0, 1, 0, 1, 0, 0, 1, 0, 0])
+  })
+
+  it('tells every connected member at once what it may do now', async () => {
+    const { host, state, sent } = setup({ laptop: 'read', tablet: 'prompt' })
+    state.members = ['laptop', 'tablet']
+    const told = () => sent.filter((s) => s.kind === RemoteKind.info).map((s) => ({ to: s.to, ...(s.data as object) }))
+
+    state.levels.laptop = 'full'
+    host.onRemoteChanged()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(told()).toEqual([
+      { to: 'laptop', name: 'Desktop', enabled: true, level: 'full', version: '1.2.3' },
+      { to: 'tablet', name: 'Desktop', enabled: true, level: 'prompt', version: '1.2.3' },
+    ])
+
+    state.enabled = false
+    host.onRemoteChanged()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(told().slice(2)).toMatchObject([
+      { to: 'laptop', enabled: false, level: 'off' },
+      { to: 'tablet', enabled: false, level: 'off' },
+    ])
+  })
+
+  it('ends every watch when it logged in again, and tells the devices so they read anew', async () => {
+    const { ask, host, sent } = setup()
+    const changes: number[] = []
+    host.on('changed', (list) => changes.push(list.length))
+    await ask('watch', { ids: ['c1'] })
+    expect(changes).toEqual([1])
+
+    // Bundles sent before may have gone into a dead connection: nothing of the watch is trusted.
+    host.onConnected()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(host.controllers()).toEqual([])
+    expect(changes).toEqual([1, 0])
+    expect(sent.at(-1)).toMatchObject({ to: 'laptop', kind: RemoteKind.info, data: { level: 'read' } })
+    expect(await ask('watch', { ids: ['c1'] })).toMatchObject({ r: { renewed: false } })
   })
 
   it('takes a device’s level away with „Trennen“', async () => {

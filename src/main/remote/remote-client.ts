@@ -2,7 +2,9 @@
 // (../server-link/pwa-copies.test.ts).
 import {
   applyDiff,
+  levelAllows,
   parseRemoteEvents,
+  parseRemoteHostInfo,
   parseRemoteResponse,
   remoteErrorText,
   RemoteKind,
@@ -123,6 +125,13 @@ export class RemoteClient extends TypedEmitter<{
     } else if (kind === RemoteKind.events && this.watching.has(from)) {
       const events = parseRemoteEvents(data)
       if (events?.length) this.receive(from, events)
+    } else if (kind === RemoteKind.info) {
+      const info = parseRemoteHostInfo(data)
+      if (!info) return
+      this.emit('info', from, info)
+      // The host may have dropped the watch (it logged in again, or this device couldn't read there a
+      // moment ago): renewing tells, and a lost watch is read anew.
+      if (this.watching.has(from) && info.enabled && levelAllows(info.level, 'read')) this.renew(from, 'renew')
     }
   }
 
@@ -191,8 +200,28 @@ export class RemoteClient extends TypedEmitter<{
     }
   }
 
-  /** This device logged in again: the watches may have run out meanwhile. */
+  /**
+   * This device logged in again. Its watches begin anew: while the connection was gone, or dead without
+   * anyone noticing yet, events for it went nowhere, and a host whose watch lived on wouldn't know.
+   */
   onConnected(): void {
+    for (const instance of this.watching.keys()) this.renew(instance, 'restart')
+  }
+
+  /** The connection is gone: no answer reaches this device any more, so what waits for one fails now. */
+  onDisconnected(): void {
+    this.early.clear()
+    for (const [id, pending] of this.pending) {
+      this.settle(id, pending)
+      pending.reject(RemoteError.of('offline'))
+    }
+  }
+
+  /**
+   * The device is back in front (a phone unlocked, a computer woken up) on a connection that lasted:
+   * the watches may have run out at the hosts meanwhile, so they are renewed now, not at the next turn.
+   */
+  resume(): void {
     this.renewAll()
   }
 

@@ -48,6 +48,8 @@ export interface RemoteHostDeps {
     enabled(): boolean
     /** „Trennen“: the device may do nothing here until the user lets it again. */
     revoke(id: string): Promise<void>
+    /** The other members connected now, who learn at once what they may do here (`rc.info`). */
+    members(): string[]
     /** What the server takes, as it said at login. */
     limits(): ServerLimits
   }
@@ -187,10 +189,34 @@ export class RemoteHost extends TypedEmitter<{
     if (!online) this.unwatch(id)
   }
 
-  /** Remote Control turned off, or a level lowered: who may no longer read stops getting events. */
+  /**
+   * Remote Control turned on or off, or a level changed: who may no longer read stops getting events,
+   * and every device learns at once what it may do now, not only with its next renewal.
+   */
   onRemoteChanged(): void {
     for (const id of [...this.watchers.keys()]) if (!this.deps.link.enabled() || !levelAllows(this.deps.link.level(id), 'read')) this.unwatch(id)
     this.emit('changed', this.controllers())
+    this.announce()
+  }
+
+  /**
+   * This device logged in again. Bundles sent on the connection before may have gone nowhere (one dead
+   * without anyone noticing yet), and nothing would tell the devices: their watches end, and the news
+   * makes them renew at once and read anew.
+   */
+  onConnected(): void {
+    if (this.watchers.size) {
+      for (const id of [...this.watchers.keys()]) this.unwatch(id, false)
+      this.emit('changed', this.controllers())
+    }
+    this.announce()
+  }
+
+  /** Tells every member connected now what it may do here (`rc.info`). */
+  private announce(): void {
+    for (const id of this.deps.link.members()) {
+      this.deps.link.sendToDevice(id, RemoteKind.info, this.info(id)).catch((error: unknown) => this.deps.log?.(`remote: info for ${id} not sent: ${String(error)}`))
+    }
   }
 
   dispose(): void {

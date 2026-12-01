@@ -36,7 +36,7 @@ export const RemoteIpcEvent = {
   events: 'event:remote-events',
   /** A device lost what this one watched there (it restarted, the watch ran out): read it anew. */
   resync: 'event:remote-resync',
-  /** What a device says of itself and of this one's level, with each renewal of the watch. */
+  /** What a device says of itself and of this one's level: with each renewal of the watch, and at once when it changed there (`rc.info`). */
   info: 'event:remote-info',
   controllers: 'event:remote-controllers',
 } as const

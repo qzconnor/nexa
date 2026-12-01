@@ -22,6 +22,11 @@ export const RemoteKind = {
   response: 'rc.response',
   /** Host → controller: `{ events }`, while the controller watches (`watch`). */
   events: 'rc.events',
+  /**
+   * Host → controller: its `RemoteHostInfo` for that device, unasked, as soon as it changed (Remote
+   * Control turned on or off, the device's level) or the host logged in again (the watches there ended).
+   */
+  info: 'rc.info',
 } as const
 
 /** What a host lets another device do; each level includes the ones before it. */
@@ -416,6 +421,13 @@ export function parseInteractionResponse(value: unknown): InteractionResponse | 
     default:
       return null
   }
+}
+
+/** An `rc.info`; null when it isn't one. */
+export function parseRemoteHostInfo(data: unknown): RemoteHostInfo | null {
+  if (!isRecord(data) || typeof data.enabled !== 'boolean' || !isRemoteLevel(data.level)) return null
+  const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : '')
+  return { name: text(data.name, 64), enabled: data.enabled, level: data.level, version: text(data.version, 64) }
 }
 
 export function parseRemoteResponse(data: unknown): RemoteResponse | null {

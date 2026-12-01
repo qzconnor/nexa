@@ -96,15 +96,17 @@ export class FakeServer {
       const info = this.instances.get(msg.instance)
       void (info ? verifyAuth(info.signKey, socket.nonce, msg.sig) : Promise.resolve(false)).then((ok) => {
         if (!ok || !info) return socket.drop(CloseCode.AuthFailed)
-        // A newer connection of the same instance takes over.
-        this.connected(info.id)?.drop(CloseCode.Replaced)
+        // A newer connection of the same instance takes over; as with the real one, the others hear
+        // of neither (the instance stays online).
+        const previous = this.connected(info.id)
         socket.instance = info.id
+        previous?.drop(CloseCode.Replaced)
         info.online = true
         // Like the real one, which stamps the login before `ready`.
         info.lastSeen = this.now()
         const ready = { t: 'ready', instance: info.id, namespace: 'test', instances: [...this.instances.values()] }
         socket.deliver((this.limits ? { ...ready, limits: this.limits } : ready) as ServerMessage)
-        this.broadcast({ t: 'instance', event: 'online', instance: info }, info.id)
+        if (!previous) this.broadcast({ t: 'instance', event: 'online', instance: info }, info.id)
       })
       return
     }
@@ -165,6 +167,13 @@ export class FakeSocket implements SocketLike {
   onclose: SocketLike['onclose'] = null
   onerror: SocketLike['onerror'] = null
   open = true
+  /**
+   * Dead without a close, as after sleep or on a locked phone: the server still counts it as connected,
+   * but nothing gets through either way.
+   */
+  stalled = false
+  /** What the client still has to send, as a test sets it (a large upload over a slow line). */
+  bufferedAmount = 0
   instance: string | null = null
   readonly nonce = `nonce${Math.random().toString(36).slice(2)}`
 
@@ -176,7 +185,7 @@ export class FakeSocket implements SocketLike {
 
   /** What was sent before a close still arrives, in order: the server answers `remove` before it closes. */
   deliver(msg: ServerMessage): void {
-    if (this.open) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(msg) }))
+    if (this.open && !this.stalled) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(msg) }))
   }
 
   /** Closed by the server. */
@@ -184,16 +193,20 @@ export class FakeSocket implements SocketLike {
     if (!this.open) return
     this.open = false
     this.server.closed(this)
-    queueMicrotask(() => this.onclose?.({ code, reason: '' }))
+    if (!this.stalled) queueMicrotask(() => this.onclose?.({ code, reason: '' }))
   }
 
   send(data: string): void {
-    if (this.open) this.server.handle(this, data)
+    if (this.open && !this.stalled) this.server.handle(this, data)
   }
 
-  /** Closed by the client. */
+  /** Closed by the client; a stalled socket's close doesn't reach the server, which keeps it. */
   close(code = 1000): void {
     if (!this.open) return
+    if (this.stalled) {
+      queueMicrotask(() => this.onclose?.({ code: 1006, reason: '' }))
+      return
+    }
     this.open = false
     this.server.closed(this)
     queueMicrotask(() => this.onclose?.({ code, reason: '' }))

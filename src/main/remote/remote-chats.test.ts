@@ -82,6 +82,7 @@ function receiver(options: { level?: RemoteLevel; enabled?: boolean; chatTools?:
       level: () => (state.enabled ? state.level : 'off'),
       enabled: () => state.enabled,
       revoke: async () => undefined,
+      members: () => [],
       limits: () => ({ maxMessageBytes: 1024 * 1024, rateLimit: 100 }),
     },
     invoke: async () => {

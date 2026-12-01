@@ -6,7 +6,7 @@ import { RemoteHost, type RemoteHostDeps } from './remote-host'
 /** What Remote Control needs of the server link (tests hand in the real one, with a fake server). */
 export type RemoteLink = Pick<
   ServerLinkService,
-  'on' | 'sendToDevice' | 'self' | 'device' | 'remoteLevel' | 'remoteEnabled' | 'setRemoteLevel' | 'getState' | 'limits'
+  'on' | 'sendToDevice' | 'self' | 'device' | 'remoteLevel' | 'remoteEnabled' | 'setRemoteLevel' | 'getState' | 'limits' | 'retryNow'
 >
 
 export interface RemoteDeps {
@@ -24,6 +24,8 @@ export interface RemoteDeps {
 export interface Remote {
   host: RemoteHost
   client: RemoteClient
+  /** The computer woke up: the connection is checked, and the watches renewed should it have lasted. */
+  resume(): void
   dispose(): void
 }
 
@@ -41,6 +43,7 @@ export function createRemote(deps: RemoteDeps): Remote {
       level: (id) => link.remoteLevel(id),
       enabled: () => link.remoteEnabled(),
       revoke: (id) => link.setRemoteLevel(id, 'off'),
+      members: () => link.getState().devices.flatMap((d) => (!d.self && d.trusted && d.online ? [d.id] : [])),
       limits: () => link.limits(),
     },
     invoke: deps.invoke,
@@ -69,7 +72,11 @@ export function createRemote(deps: RemoteDeps): Remote {
       host.onDeviceStatus(id, online)
       client.onDeviceStatus(id, online)
     }),
-    link.on('connected', () => client.onConnected()),
+    link.on('connected', () => {
+      host.onConnected()
+      client.onConnected()
+    }),
+    link.on('disconnected', () => client.onDisconnected()),
     link.on('remoteChanged', () => host.onRemoteChanged()),
     deps.onBroadcast((channel, args) => host.onBroadcast(channel, args)),
   ]
@@ -77,6 +84,10 @@ export function createRemote(deps: RemoteDeps): Remote {
   return {
     host,
     client,
+    resume() {
+      link.retryNow()
+      client.resume()
+    },
     dispose() {
       for (const off of offs) off()
       host.dispose()

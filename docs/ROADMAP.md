@@ -540,6 +540,10 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
             entscheidet das empfangende Gerät nach seiner Einstellung „Nachrichten zwischen Chats“ und der
             Stufe, die es dem Absender gibt. Die Grenze von zehn Nachrichten ohne den Nutzer gilt auch über
             Geräte hinweg. Ist das Gerät nicht verbunden, sagt das Werkzeug es dem Agent.
+      - [x] Stabile Verbindung: Herzschlag gegen stumm tote Sockets (Ruhezustand, gesperrtes Handy,
+            Netzwechsel), Prüfung gleich nach dem Aufwachen, nach jeder neuen Verbindung neu gelesen statt mit
+            Lücke weiter; geänderte Stufen kommen sofort beim anderen Gerät an (`rc.info`), ohne Neuladen.
+            App-Seite fertig, die PWA übernimmt sie über ihre Kopien (Chat „Nexa-Server“).
     - [ ] Phase 3: PWA als Steuerung, mit Web Push und QR-Code zum Koppeln (`NEXA-SERVER.md`, „PWA“).
       - [x] PWA im Repo `nexa-server`, unter `/app`, schaltbar mit `NEXA_PWA`: Koppeln, Inbox mit direkt
             beantwortbaren Rückfragen, Chats, Prompts.
