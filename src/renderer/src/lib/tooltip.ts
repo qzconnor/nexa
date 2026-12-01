@@ -55,6 +55,35 @@ export function hideTooltip(el?: HTMLElement): void {
   closedAt = Date.now()
 }
 
+let freeTimer: number | undefined
+let freeEl: HTMLElement | null = null
+
+/**
+ * The tooltip for an element the pointer can't reach (a mark behind a text field, hit by its position):
+ * after the usual delay, as with `v-tooltip`; null closes it.
+ */
+export function tooltipAt(el: HTMLElement | null, text = ''): void {
+  // Still the same: shown or on its way. Closed meanwhile (a scroll, the window left), it comes again.
+  if (el && el === freeEl && (tooltip.el === el || freeTimer !== undefined)) {
+    if (tooltip.el === el) tooltip.text = text
+    return
+  }
+  window.clearTimeout(freeTimer)
+  freeTimer = undefined
+  if (freeEl && freeEl !== el) hideTooltip(freeEl)
+  freeEl = el
+  if (!el || !text || suppressed) return
+  const now = () => {
+    freeTimer = undefined
+    tooltip.animated = tooltip.el === null
+    tooltip.el = el
+    tooltip.text = text
+    tooltip.side = 'top'
+  }
+  if (tooltip.el || Date.now() - closedAt < SKIP_DELAY_MS) now()
+  else freeTimer = window.setTimeout(now, DELAY_MS)
+}
+
 /** The nearest element from `from` up that has a tooltip and holds `target`. */
 function outer(from: HTMLElement, target: Element): HTMLElement | null {
   for (let node: HTMLElement | null = from; node; node = node.parentElement) {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { MapIcon } from '@lucide/vue'
+import { computed } from 'vue'
 import type { AssistantItem } from '@shared/chat'
+import { useChatRefs } from '@/composables/useChatRefs'
 import { cn } from '@/lib/utils'
 import Markdown from './Markdown.vue'
 import MessageActions from './MessageActions.vue'
@@ -8,9 +10,14 @@ import MessageActions from './MessageActions.vue'
 /**
  * An answer of the agent; a note between its steps (`commentary`) smaller, a proposed plan (Codex's
  * plan mode) framed. Its own component, so that only it follows the streaming text, not the whole
- * timeline. Once complete, hovering shows when it came and copies it.
+ * timeline. Once complete, hovering shows when it came and copies it. Chats it names (`#Name`,
+ * `[Titel](nexa-chat:ID)`) are marked and open with a click.
  */
-defineProps<{ item: AssistantItem }>()
+const props = defineProps<{ item: AssistantItem; sessionId?: string }>()
+
+const chatRefs = useChatRefs(() => props.sessionId)
+/** Only an answer that may name a chat looks them up: the others don't render again when they change. */
+const chats = computed(() => (chatRefs.enabled.value && /#|nexa-chat:/i.test(props.item.text) ? chatRefs.links : undefined))
 </script>
 
 <template>
@@ -27,7 +34,7 @@ defineProps<{ item: AssistantItem }>()
       <MapIcon class="size-3.5" />
       Plan
     </div>
-    <Markdown :text="item.text" :streaming="item.streaming" />
+    <Markdown :text="item.text" :streaming="item.streaming" :chats="chats" @chat="chatRefs.open" />
     <!-- Over the top edge, where it takes no room from the answer. -->
     <MessageActions
       v-if="!item.streaming && item.text.trim()"

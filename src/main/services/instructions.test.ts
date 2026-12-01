@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolItem } from '@shared/chat'
-import { chatMessage, handoffContext, mcpAppContext, sessionInstructions, userShellContext } from './instructions'
+import { chatMessage, chatRefContext, handoffContext, mcpAppContext, sessionInstructions, userShellContext } from './instructions'
 
 function command(detail: string, patch: Partial<ToolItem> = {}): ToolItem {
   return { kind: 'tool', id: detail, ts: 1, provider: 'claude', tool: 'bash', name: 'NexaShell', title: 'PowerShell 7', detail, status: 'done', exitCode: 0, byUser: true, startedAt: 1, ...patch }
@@ -90,6 +90,31 @@ describe('messages between chats', () => {
     const base = { renderTools: false, browserTools: false, projectName: 'nexa' }
     expect(sessionInstructions(base)).not.toContain('chat_send')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('call chat_send with that name')
+    expect(sessionInstructions({ ...base, chatTools: true })).toContain('#Name or #"Name with spaces"')
+    expect(sessionInstructions({ ...base, chatTools: true })).toContain('[its title](nexa-chat:ID)')
+  })
+})
+
+describe('chatRefContext', () => {
+  const chat = (id: string, title: string, updatedAt: number, archived = false) => ({ id, title, provider: 'claude' as const, project: 'nexa', archived, updatedAt })
+  const chats = [chat('old', 'Test', 1), chat('new', 'Test', 5), chat('gone', 'Test', 9, true), chat('srv', 'Nexa-Server', 3), chat('me', 'Code Review', 4)]
+
+  it('gives the id of each chat the prompt names, the latest current one of a shared title', () => {
+    expect(chatRefContext('Frag #Test und #nexa-server, dann nochmal #Test.', chats, 'me')).toBe(
+      [
+        '<nexa-chat-refs>',
+        'The user names these chats in Nexa with #. Pass the id to chat_send or chat_read:',
+        '- #Test → id new (Claude Code, project nexa)',
+        '- #nexa-server → id srv (Claude Code, project nexa)',
+        '</nexa-chat-refs>',
+      ].join('\n'),
+    )
+  })
+
+  it('has nothing for unknown names and the own chat', () => {
+    expect(chatRefContext('Frag #Unbekannt', chats, 'me')).toBeNull()
+    expect(chatRefContext('Hier in #"Code Review"', chats, 'me')).toBeNull()
+    expect(chatRefContext('Ohne Verweis', chats, 'me')).toBeNull()
   })
 })
 

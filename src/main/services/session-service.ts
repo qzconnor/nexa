@@ -84,7 +84,7 @@ import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
 import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
 import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
-import { chatMessage, handoffContext, mcpAppContext, rewindContext, sessionInstructions, userShellContext } from './instructions'
+import { chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
 import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
@@ -1436,9 +1436,12 @@ export class SessionService extends TypedEmitter<Events> {
     }
     try {
       const message = from ? chatMessage(from.origin, text) : text
+      // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
+      const chatTools = !from && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
+      const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
       // Not before the checkpoint: the agent would change files before they are kept.
       await checkpoint
-      await run.send({ id: user.id, text: [context, shellContext, rewound, appContext, message].filter(Boolean).join('\n\n'), images: input.images })
+      await run.send({ id: user.id, text: [context, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'), images: input.images })
       // Only what went: a page that said something new meanwhile keeps it for the next prompt.
       for (const [itemId, page] of pages) if (s.appContexts?.get(itemId) === page) s.appContexts.delete(itemId)
     } catch (error) {

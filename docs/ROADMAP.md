@@ -57,6 +57,11 @@
 - [x] Lange Chats öffnen schnell: ältere Nachrichten kommen erst beim Hochscrollen
 - [x] Vervollständigung in der Eingabe: Befehle, Skills und MCP-Prompts der CLIs (`/`, bei Codex auch `$`),
       Dateien und Ordner des Projekts (`@`)
+- [x] Andere Chats mit `#` nennen (`#Nexa-Server`, mit Leerzeichen `#"Code Review"`), solange die
+      Chat-Werkzeuge an sind: vervollständigt wie `@`, im Eingabefeld und in der Nachricht markiert, ein Klick
+      darauf öffnet den Chat (im Eingabefeld Strg+Klick); Nexa gibt dem Agenten dazu die ID des Chats mit, die
+      er an `chat_send` und `chat_read` übergibt (gleiche Titel und spätere Umbenennungen stören nicht).
+      Der Agent nennt Chats als Link `[Titel](nexa-chat:ID)`, in seiner Antwort ebenso markiert und klickbar
 - [x] Modell, Denkaufwand (Schieberegler wie in der CLI), Ultracode und Freigaben hinter einem Zahnrad
 - [x] Derselbe Login nur einmal: die Übernahme aus dem Claude Manager legt ihn nicht doppelt an, doppelte
       Accounts lassen sich in den Einstellungen zusammenführen
