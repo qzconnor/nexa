@@ -80,6 +80,17 @@ export const PERMISSION_MODES: Record<PermissionMode, { label: string; descripti
   full: { label: 'Volle Rechte', description: 'Alles ohne Nachfrage – nur in vertrauten Ordnern' },
 }
 
+/**
+ * The mode a chat of the CLI starts with when `mode` was chosen for any CLI. Codex has no classifier:
+ * its own default „Auto“ edits in the folder and asks before anything else, as `edits` does there.
+ * A mode the CLI doesn't know otherwise asks.
+ */
+export function supportedMode(provider: ProviderId, mode: PermissionMode): PermissionMode {
+  const modes = PROVIDERS[provider].permissionModes
+  if (modes.includes(mode)) return mode
+  return mode === 'auto' && modes.includes('edits') ? 'edits' : 'ask'
+}
+
 export function providerName(id: ProviderId): string {
   return PROVIDERS[id].name
 }

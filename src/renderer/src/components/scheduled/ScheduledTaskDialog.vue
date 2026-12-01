@@ -111,7 +111,7 @@ function blankInput(): ScheduledTaskInput {
     model: '',
     effort: '',
     permissionMode: taskPermissionMode(provider, settings.settings.defaults.permissionMode),
-    projectId: ui.homeProjectId ?? sessions.active?.projectId ?? projects.projects[0]?.id ?? '',
+    projectId: ui.homeProjectId ?? sessions.active?.projectId ?? projects.get(settings.settings.defaults.projectId)?.id ?? projects.projects[0]?.id ?? '',
     reuseChat: false,
     catchUp: true,
   }

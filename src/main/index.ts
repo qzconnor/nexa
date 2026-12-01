@@ -4,6 +4,7 @@ import { PROVIDER_IDS } from '@shared/chat'
 import { ChatWindowsEvent, type MainWindowRequest } from '@shared/chat-windows'
 import { PUSH_AWAY_MINUTES } from '@shared/defaults'
 import { IpcEvent, IpcInvoke } from '@shared/ipc'
+import { nexaToolOn } from '@shared/nexa-tools'
 import { enabledProviders, PROVIDERS } from '@shared/providers'
 import { hasChats } from '@shared/server-link'
 import { findTheme } from '@shared/themes/builtin'
@@ -38,8 +39,13 @@ import { NexaMcpServer } from './mcp/mcp-server'
 import { ChatTools } from './mcp/chat-tools'
 import { AskTool } from './mcp/ask-tool'
 import { LimitsTool } from './mcp/limits-tool'
+import { ManageTools } from './mcp/manage-tools'
 import { grantFor, nexaServerSpec } from './mcp/nexa-tools'
 import { NotifyTool } from './mcp/notify-tool'
+import { ReloadTool } from './mcp/reload-tool'
+import type { CliFolders } from './accounts/project-relocate'
+import { closeProgram, listPrograms } from './lib/programs'
+import { ManageOps } from './services/manage-ops'
 import { keepCliCacheIn } from './providers/cli-cache'
 import { registerScheduledIpc } from './scheduled/scheduled-ipc'
 import { ScheduledTasks } from './scheduled/scheduled-tasks'
@@ -121,7 +127,19 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   let limitsTool: LimitsTool | null = null
   let askTool: AskTool | null = null
   let notifyTool: NotifyTool | null = null
-  const mcp = new NexaMcpServer((caller) => nexaServerSpec(caller, settings.get().tools, browserTools, chatTools, limitsTool, askTool, notifyTool))
+  let manageTools: ManageTools | null = null
+  let reloadTool: ReloadTool | null = null
+  const mcp = new NexaMcpServer((caller) =>
+    nexaServerSpec(caller, settings.get().tools, {
+      browser: browserTools,
+      chats: chatTools,
+      limits: limitsTool,
+      ask: askTool,
+      notify: notifyTool,
+      manage: manageTools,
+      reload: reloadTool,
+    }),
+  )
   await mcp.start().catch((error) => console.error('[mcp] server could not start', error))
 
   const git = new GitService()
@@ -274,6 +292,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   })
   // Forms of the agents for the user (`ask_user`), shown in the calling chat.
   askTool = new AskTool({ ask: (id, request, signal) => sessions.ask(id, request, signal) })
+  // „Neu laden“ for the agent itself (`nexa_reload`): what the user switched on reaches its CLI.
+  reloadTool = new ReloadTool({ reloadAfterTurn: (id, prompt) => sessions.reloadAfterTurn(id, prompt) })
 
   const api = new ApiServer({ userDataDir, version: app.getVersion(), settings, accounts, providers, projects, sessions, show })
   // The `nx` command on the user PATH, (un)registered on the settings page.
@@ -349,6 +369,34 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
 
   // The file panel beside the chat: the project's tree with git's view, and what the agents do to files.
   const files = new FileTreeService((path) => shell.trashItem(path))
+  // The agents put Nexa in order (Einstellungen › Nexa-Werkzeuge › „Ordnen“); what can't be undone simply,
+  // Nexa asks in the calling chat first.
+  const cliFolders = (): CliFolders => {
+    const paths = <T>(provider: 'claude' | 'codex', of: (id: string) => T): T[] =>
+      accounts.list().flatMap((account) => {
+        if (account.provider !== provider) return []
+        try {
+          return [of(account.id)]
+        } catch {
+          return []
+        }
+      })
+    return { claude: paths('claude', (id) => accounts.claudePaths(id)), codex: paths('codex', (id) => accounts.codexPaths(id)) }
+  }
+  const manageOps = new ManageOps({
+    projects,
+    sessions,
+    settings,
+    cliFolders,
+    trash: (path) => shell.trashItem(path),
+    releaseTrees: (folder) => files.release(folder),
+    programs: { list: listPrograms, close: closeProgram },
+  })
+  manageTools = new ManageTools({
+    run: (caller, tool, args, confirmed) => manageOps.run(caller, tool, args, confirmed),
+    ask: (id, request, signal) => sessions.ask(id, request, signal),
+    title: (id) => sessions.peerChats().find((chat) => chat.id === id)?.title ?? 'Chat',
+  })
   const fileActivity = new FileActivityTracker(files)
   sessions.on('tool', (sessionId, item, cwd) => fileActivity.tool(sessionId, item, cwd))
   sessions.on('turnEnded', (sessionId) => fileActivity.turnEnded(sessionId))
@@ -399,6 +447,11 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
       },
     },
     maxChain: MAX_CHAT_CHAIN,
+    manage: {
+      enabled: () => settings.get().tools.manageTools,
+      run: async (caller, tool, args, confirmed) =>
+        nexaToolOn(settings.get().tools, tool) ? manageOps.run(caller, tool, args, confirmed) : { text: `${tool} is switched off on that device.`, isError: true },
+    },
   })
   const remote = registerRemote({
     link: serverLink,
@@ -409,15 +462,19 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   // Pictures of another device's chats come from there; it gives out only those of the chat's prompts.
   setRemoteImages((device, sessionId, path) => remote.client.invoke(device, IpcInvoke.sessionsImage, [sessionId, path]) as Promise<RemoteImage | null>)
   registerRemoteMcpAppsIpc(mcpAppViews, (device, channel, args) => remote.client.invoke(device, channel, args))
-  chatTools.setDevices(
-    new DeviceChats({
-      request: (device, m, p) => remote.client.request(device, m, p),
-      devices: () => serverLink.getState().devices.flatMap((d) => (!d.self && d.trusted && hasChats(d) ? [{ id: d.id, name: d.name, online: d.online }] : [])),
-      selfName: () => serverLink.self()?.name ?? null,
-      outgoing: (from) => sessions.chatOrigin(from),
-      projectOf: (from) => sessions.peerChats().find((chat) => chat.id === from)?.project ?? null,
-    }),
-  )
+  const deviceChats = new DeviceChats({
+    request: (device, m, p) => remote.client.request(device, m, p),
+    devices: () => serverLink.getState().devices.flatMap((d) => (!d.self && d.trusted && hasChats(d) ? [{ id: d.id, name: d.name, online: d.online }] : [])),
+    selfName: () => serverLink.self()?.name ?? null,
+    outgoing: (from) => sessions.chatOrigin(from),
+    projectOf: (from) => sessions.peerChats().find((chat) => chat.id === from)?.project ?? null,
+    sender: (from) => {
+      const chat = sessions.peerChats().find((c) => c.id === from)
+      return { sessionId: from, title: chat?.title ?? 'Chat', provider: chat?.provider ?? 'claude' }
+    },
+  })
+  chatTools.setDevices(deviceChats)
+  manageTools.setDevices(deviceChats)
   // The notifications of chats also to the phones with the web app, while one isn't at this computer.
   const pushes = new PushNotifier({
     sessions,

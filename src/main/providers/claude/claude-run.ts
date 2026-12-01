@@ -83,6 +83,12 @@ export function claudeRunEnv(options: RunOptions): Record<string, string> {
   return cliEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ...CLAUDE_MCP_APPS_ENV, ...options.account.set }, options.account.unset)
 }
 
+/**
+ * How long Claude Code waits for a tool of Nexa's server (`timeout` of the server, ms): a day. Forms
+ * (`ask_user`), confirmations and the browser wait on the user, who may be away for hours.
+ */
+export const MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000
+
 /** The arguments Claude Code is started with (stream-json both ways, Nexa answers its questions). */
 export function claudeArgs(options: RunOptions): string[] {
   const args = [
@@ -116,11 +122,14 @@ export function claudeArgs(options: RunOptions): string[] {
   if (options.instructions) args.push('--append-system-prompt', options.instructions)
   if (options.mcp) {
     const { bridge } = options.mcp
+    // Without it Claude Code gives up on a call after 5 min without progress (stdio: 30 min), a form
+    // the user hasn't got to yet with it.
+    const timeout = MCP_TOOL_TIMEOUT_MS
     const config = {
       mcpServers: {
         nexa: bridge
-          ? { type: 'stdio', command: bridge.command, args: bridge.args, env: bridge.env }
-          : { type: 'http', url: options.mcp.url, headers: { Authorization: `Bearer ${options.mcp.token}` } },
+          ? { type: 'stdio', command: bridge.command, args: bridge.args, env: bridge.env, timeout }
+          : { type: 'http', url: options.mcp.url, headers: { Authorization: `Bearer ${options.mcp.token}` }, timeout },
       },
     }
     args.push('--mcp-config', JSON.stringify(config))

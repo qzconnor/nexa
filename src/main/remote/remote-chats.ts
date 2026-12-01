@@ -1,4 +1,5 @@
 import type { ChatItem, ChatOrigin, ProviderId } from '@shared/chat'
+import type { ManageAnswer, ManageCaller, ManageConfirmed } from '@shared/manage'
 import {
   MAX_REMOTE_CHATS,
   MAX_REMOTE_FOUND,
@@ -49,6 +50,11 @@ export interface RemoteChatsHostDeps {
   }
   /** Messages between chats in a row without the user (`MAX_CHAT_CHAIN`). */
   maxChain: number
+  /** The manage tools here (`ManageOps`), for other devices' agents while „Ordnen“ is on here. */
+  manage?: {
+    enabled(): boolean
+    run(caller: ManageCaller, tool: string, args: Record<string, unknown>, confirmed: ManageConfirmed | null): Promise<ManageAnswer>
+  }
   now?: () => number
 }
 
@@ -74,6 +80,12 @@ export class RemoteChatsHost {
 
   async handle(from: string, request: RemoteChatRequest): Promise<unknown> {
     if (!this.deps.link.trusted(from)) throw new Refused({ code: 'forbidden', message: 'it does not know this device as a confirmed one.' })
+    if (request.m === 'manage.run') {
+      const manage = this.deps.manage
+      if (!manage?.enabled()) throw new Refused({ code: 'forbidden', message: 'the tools that put Nexa in order are turned off there (Einstellungen › Nexa-Werkzeuge).' })
+      const caller: ManageCaller = { ...request.p.from, device: { id: from, name: this.deps.link.deviceName(from) ?? from } }
+      return manage.run(caller, request.p.tool, request.p.args, request.p.confirmed ?? null)
+    }
     if (!this.deps.enabled()) throw new Refused({ code: 'forbidden', message: 'messages between chats are turned off there (Einstellungen › Chat).' })
     const { chats } = this.deps
     switch (request.m) {
@@ -184,6 +196,8 @@ export interface DeviceChatsDeps {
   outgoing(from: string): { origin: ChatOrigin; chain: number }
   /** The name of the chat's project: a new chat on another device goes into the one called alike. */
   projectOf(from: string): string | null
+  /** The chat a manage call comes from, as the other device learns it. */
+  sender?(from: string): RemoteChatSender
   lookTimeoutMs?: number
 }
 
@@ -234,6 +248,12 @@ export class DeviceChats implements DeviceChatPeers {
     })
   }
 
+  /** One of the manage tools at `device` (`manage.run`); the form it may answer with, this device asks. */
+  manage(device: ChatDevice, from: string, tool: string, args: Record<string, unknown>, confirmed: ManageConfirmed | null): Promise<ManageAnswer> {
+    const sender = this.deps.sender?.(from) ?? senderOf(this.deps.outgoing(from).origin)
+    return this.ask(device, 'manage.run', { from: sender, tool, args, ...(confirmed ? { confirmed } : {}) })
+  }
+
   private lookMs(): number {
     return this.deps.lookTimeoutMs ?? LOOK_TIMEOUT_MS
   }
@@ -274,7 +294,7 @@ function explain(device: ChatDevice, m: RemoteChatMethod, error: unknown): strin
   const name = `"${device.name}"`
   if (!(error instanceof RemoteError)) return `The device ${name} couldn't be asked: ${error instanceof Error ? error.message : String(error)}`
   const { code, message } = error.body
-  const writes = m === 'chats.send' || m === 'chats.new'
+  const writes = m === 'chats.send' || m === 'chats.new' || m === 'manage.run'
   switch (code) {
     case 'offline':
       return "This device is not connected to its server right now, so it reaches none of the user's other devices."
@@ -282,6 +302,7 @@ function explain(device: ChatDevice, m: RemoteChatMethod, error: unknown): strin
     case 'gone':
       return notConnected(device)
     case 'timeout':
+      if (m === 'manage.run') return `The device ${name} did not answer in time; what you asked for may still be under way there. project_list with device shows how things stand.`
       return writes
         ? `The device ${name} did not answer in time; the message may or may not have arrived. chat_read shows whether it did.`
         : `The device ${name} did not answer in time; it may be asleep or its connection slow.`
@@ -292,7 +313,7 @@ function explain(device: ChatDevice, m: RemoteChatMethod, error: unknown): strin
     case 'forbidden': {
       const level = /^needs level (\w+)$/.exec(message)?.[1]
       if (level) {
-        const what = level === 'read' ? 'read its chats' : 'write to its chats or start new ones'
+        const what = level === 'read' ? 'read its chats' : level === 'full' ? 'put its projects and chats in order' : 'write to its chats or start new ones'
         return `The device ${name} doesn't let this device ${what}; the user can allow it there under Einstellungen › Geräte › Fernsteuerung.`
       }
       return `The device ${name} refused: ${message}`

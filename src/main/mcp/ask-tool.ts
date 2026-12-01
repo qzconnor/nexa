@@ -8,16 +8,20 @@ import type { McpTool, McpToolResult } from './mcp-protocol'
  * text. It only asks, so it comes with Nexa's MCP server whenever that is there, without asking first.
  */
 
-const FIELD_TYPES = ['text', 'textarea', 'number', 'boolean', 'select', 'multiselect', 'path'] as const
+const FIELD_TYPES = ['text', 'textarea', 'number', 'boolean', 'select', 'multiselect', 'checklist', 'path'] as const
 const MAX_FIELDS = 20
+/** Rows of one checklist (or choices of one multiselect): enough to approve a long list of candidates at once. */
+export const MAX_OPTIONS = 2000
+const MAX_OPTION_LENGTH = 1000
 
 export const ASK_TOOL_DEF: McpTool = {
   name: 'ask_user',
   title: 'Rückfrage',
   description:
-    'Shows the user a form in the chat and waits until they fill it in or decline. Returns the values as JSON, or that the user declined. ' +
+    'Shows the user a form in the chat and waits until they fill it in or decline, however long that takes (also on their phone or another computer). Returns the values as JSON, or that the user declined. ' +
     'Use it when you need decisions or values from the user before you can go on (choices, names, numbers, paths, switches), instead of ending your turn with a question in prose. ' +
-    'Ask for everything you need in one form. Field types: text, textarea, number, boolean, select and multiselect (with options), path (a file or folder the user picks).',
+    'Ask for everything you need in one form. Field types: text, textarea, number, boolean, select and multiselect (with options), path (a file or folder the user picks), ' +
+    'checklist (any number of rows the user ticks off, e.g. a hundred files to approve for deletion: rows in items, each with an optional detail line and checked state; the answer lists the ticked values).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -35,6 +39,16 @@ export const ASK_TOOL_DEF: McpTool = {
             type: { type: 'string', enum: [...FIELD_TYPES] },
             description: { type: 'string' },
             options: { type: 'array', items: { type: 'string' }, description: 'For select and multiselect.' },
+            items: {
+              type: 'array',
+              maxItems: MAX_OPTIONS,
+              description: 'For checklist: the rows, each a value (shown, and returned when ticked), an optional detail line and whether it starts ticked (default: ticked).',
+              items: {
+                type: 'object',
+                properties: { value: { type: 'string' }, detail: { type: 'string' }, checked: { type: 'boolean' } },
+                required: ['value'],
+              },
+            },
             default: { description: 'Prefilled value: a string, number, boolean, or a list of options for multiselect.' },
             required: { type: 'boolean' },
           },
@@ -49,7 +63,8 @@ export const ASK_TOOL_DEF: McpTool = {
 }
 
 export const ASK_INSTRUCTIONS =
-  'ask_user shows the user a form in the chat and waits for their answer; use it when you need decisions or values from the user before you can go on, rather than ending your turn with a question.'
+  'ask_user shows the user a form in the chat and waits for their answer, as long as it takes; use it when you need decisions or values from the user before you can go on, rather than ending your turn with a question. ' +
+  'For a long list to approve or pick from (files, chats, candidates), use one checklist field instead of many questions.'
 
 export function isAskTool(name: string): boolean {
   return name === ASK_TOOL_DEF.name
@@ -72,8 +87,10 @@ export function formRequest(args: Record<string, unknown>): FormRequest {
     keys.add(key)
     const type = FIELD_TYPES.find((t) => t === raw.type)
     if (!type) throw new Error(`Field "${key}" has the type ${JSON.stringify(raw.type)}; use one of ${FIELD_TYPES.join(', ')}.`)
+    if (type === 'checklist') return checklistField(key, raw)
     const options = Array.isArray(raw.options) ? [...new Set(raw.options.filter((o): o is string => typeof o === 'string' && !!o.trim()))] : []
     if ((type === 'select' || type === 'multiselect') && !options.length) throw new Error(`Field "${key}" (${type}) needs options.`)
+    if (options.length > MAX_OPTIONS) throw new Error(`Field "${key}" has ${options.length} options; at most ${MAX_OPTIONS}.`)
     return {
       key,
       label: text(raw.label) ?? key,
@@ -90,6 +107,40 @@ export function formRequest(args: Record<string, unknown>): FormRequest {
     ...(text(args.description) ? { description: text(args.description) } : {}),
     fields,
     ...(text(args.submitLabel) ? { submitLabel: text(args.submitLabel) } : {}),
+  }
+}
+
+/**
+ * A checklist as the chat keeps it: a `multiselect` with a detail line per row and `checklist`, so that
+ * a window or web app that knows only multiselects still shows it. The rows that start ticked are its
+ * default; rows given as plain strings start ticked, as a list to approve does.
+ */
+export function checklistField(key: string, raw: Record<string, unknown>): FormField {
+  const rows = Array.isArray(raw.items) ? raw.items : Array.isArray(raw.options) ? raw.options : []
+  const options: string[] = []
+  const details: string[] = []
+  const ticked: string[] = []
+  for (const row of rows) {
+    const entry = typeof row === 'string' ? { value: row } : isPlainObject(row) ? row : null
+    const value = entry && typeof entry.value === 'string' ? entry.value.trim() : ''
+    if (!value || options.includes(value)) continue
+    if (value.length > MAX_OPTION_LENGTH) throw new Error(`A row of "${key}" is longer than ${MAX_OPTION_LENGTH} characters.`)
+    options.push(value)
+    details.push(typeof entry?.detail === 'string' ? entry.detail.trim().slice(0, MAX_OPTION_LENGTH) : '')
+    if (entry?.checked !== false) ticked.push(value)
+  }
+  if (!options.length) throw new Error(`Field "${key}" (checklist) needs items.`)
+  if (options.length > MAX_OPTIONS) throw new Error(`Field "${key}" has ${options.length} rows; at most ${MAX_OPTIONS}, split them into several fields.`)
+  return {
+    key,
+    label: text(raw.label) ?? key,
+    type: 'multiselect',
+    checklist: true,
+    ...(text(raw.description) ? { description: text(raw.description) } : {}),
+    options,
+    ...(details.some(Boolean) ? { details } : {}),
+    default: ticked,
+    ...(raw.required === true ? { required: true } : {}),
   }
 }
 

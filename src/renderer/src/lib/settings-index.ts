@@ -268,6 +268,7 @@ const TREE = [
         fields: [
           { id: 'providers.provider', label: 'CLI', keywords: 'Claude Code Codex Antigravity agy Anbieter Standard' },
           { id: 'providers.permissionMode', label: 'Freigaben', keywords: 'Berechtigungen Rechte nachfragen erlauben automatisch Modus Plan' },
+          { id: 'providers.projectId', label: 'Projekt', keywords: 'Standardprojekt Standard neue Chats Temp Ordner' },
         ],
       },
       { id: 'claude', title: 'Claude Code', keywords: 'Anthropic Claude Version Anmeldung Login Konto', fields: cliFields('claude') },
@@ -415,9 +416,15 @@ const TREE = [
         fields: toolFields('chat'),
       },
       {
+        id: 'tools.manage',
+        title: 'Nexa ordnen',
+        keywords: 'Projekte Trenner Sections verschieben umziehen Umzug archivieren löschen Papierkorb Programme schließen anhalten Standardprojekt MCP',
+        fields: toolFields('manage'),
+      },
+      {
         id: 'tools.app',
-        title: 'Rückfragen, Benachrichtigungen und Limits',
-        keywords: 'Formular Frage notify Usage Verbrauch MCP',
+        title: 'Rückfragen, Benachrichtigungen, Limits und Neu laden',
+        keywords: 'Formular Frage notify Usage Verbrauch neu starten reload MCP',
         fields: toolFields('app'),
       },
     ],

@@ -151,6 +151,12 @@ export interface ToolSettings {
    */
   chatTools: boolean
   /**
+   * The agents put Nexa itself in order (`project_*`, `section_*`, `chat_move` … of Nexa's MCP server):
+   * projects and separators, moving, archiving and deleting chats, moving a project's folder with
+   * everything the CLIs keep of it, pausing the other chats. What can't be undone asks the user first.
+   */
+  manageTools: boolean
+  /**
    * Tools of Nexa's MCP server the user switched off one by one (`browser_evaluate`), whatever their
    * category's switch says (shared/nexa-tools.ts). A list of what is off, so tools a newer Nexa brings are on.
    */
@@ -248,6 +254,11 @@ export interface AppSettings {
     accounts: Record<ProviderId, string>
     /** Folder new projects are created in. */
     projectsFolder: string
+    /**
+     * The project new chats go into unless one is picked (the start page, `nx` without a folder);
+     * empty or gone: the first one in the sidebar. A project of this device, so it isn't exported.
+     */
+    projectId: string
   }
   claude: ProviderSettings
   codex: ProviderSettings

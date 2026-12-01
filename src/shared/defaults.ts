@@ -61,9 +61,11 @@ export function defaultSettings(): AppSettings {
     },
     defaults: {
       provider: 'claude',
-      permissionMode: 'ask',
+      // As the CLIs start by default: Claude Code's classifier, Codex' "Auto" (supportedMode).
+      permissionMode: 'auto',
       accounts: { claude: systemAccountId('claude'), codex: systemAccountId('codex'), antigravity: systemAccountId('antigravity') },
       projectsFolder: '',
+      projectId: '',
     },
     claude: provider(),
     codex: provider(),
@@ -95,6 +97,8 @@ export function defaultSettings(): AppSettings {
       noClaudeInChrome: true,
       // One chat's agent acting in another reaches past what the user set up for each: they turn it on.
       chatTools: false,
+      // An agent rearranging projects and chats reaches past the chat it runs in: the user turns it on.
+      manageTools: false,
       disabled: [],
     },
     notifications: {

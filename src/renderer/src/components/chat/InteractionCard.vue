@@ -2,7 +2,7 @@
 import { CheckIcon, CircleHelpIcon, ClipboardListIcon, MapIcon, PlugIcon, ShieldQuestionIcon, XIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import type { InteractionItem, InteractionResponse, PermissionMode } from '@shared/chat'
-import { PERMISSION_MODES } from '@shared/providers'
+import { PERMISSION_MODES, PROVIDERS, supportedMode } from '@shared/providers'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -29,7 +29,9 @@ const busy = ref(false)
 const denyText = ref('')
 const showDeny = ref(false)
 const feedback = ref('')
-const planMode = ref<PermissionMode>('edits')
+/** How the agent goes on after the plan: as the CLIs do by default (`supportedMode`), Auto where there is one. */
+const planModes = computed(() => (['auto', 'edits', 'ask', 'full'] as PermissionMode[]).filter((mode) => PROVIDERS[props.item.provider].permissionModes.includes(mode)))
+const planMode = ref<PermissionMode>(supportedMode(props.item.provider, 'auto'))
 
 const pending = computed(() => props.item.state === 'pending')
 const request = computed(() => props.item.request)
@@ -65,7 +67,10 @@ const formAnswers = computed(() => {
   if (request.value.type !== 'form' || r?.type !== 'form' || r.action !== 'submit') return []
   return request.value.fields.map((field) => {
     const value = r.values?.[field.key]
-    const text = Array.isArray(value) ? value.join(', ') : typeof value === 'boolean' ? (value ? 'Ja' : 'Nein') : String(value ?? '')
+    // A checklist of a hundred files reads better as a count than as all of them in a row.
+    const many = Array.isArray(value) && (field.checklist || value.length > 12)
+    const list = Array.isArray(value) ? (many ? `${value.length} von ${field.options?.length ?? value.length} abgehakt` : value.join(', ')) : ''
+    const text = Array.isArray(value) ? list : typeof value === 'boolean' ? (value ? 'Ja' : 'Nein') : String(value ?? '')
     return { key: field.key, label: field.label, text }
   })
 })
@@ -205,7 +210,7 @@ const heading = computed(() => {
           <Select v-model="planMode">
             <SelectTrigger size="sm" class="bg-background/60 text-[0.8rem]" aria-label="Danach arbeiten mit"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem v-for="mode in (['edits', 'ask', 'auto', 'full'] as PermissionMode[])" :key="mode" :value="mode">
+              <SelectItem v-for="mode in planModes" :key="mode" :value="mode">
                 danach: {{ PERMISSION_MODES[mode].label }}
               </SelectItem>
             </SelectContent>

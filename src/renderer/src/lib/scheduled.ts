@@ -1,5 +1,5 @@
 import type { PermissionMode, ProviderId } from '@shared/chat'
-import { PROVIDERS } from '@shared/providers'
+import { PROVIDERS, supportedMode } from '@shared/providers'
 import {
   USAGE_WINDOW_KINDS,
   waitUntil,
@@ -109,8 +109,7 @@ export const SCHEDULE_KINDS: { value: TaskScheduleKind; label: string }[] = [
  * has one (Claude Code, Antigravity CLI), else the user's default for chats.
  */
 export function taskPermissionMode(provider: ProviderId, fallback: PermissionMode): PermissionMode {
-  const modes = PROVIDERS[provider].permissionModes
-  return modes.includes('auto') ? 'auto' : modes.includes(fallback) ? fallback : 'ask'
+  return PROVIDERS[provider].permissionModes.includes('auto') ? 'auto' : supportedMode(provider, fallback)
 }
 
 /** What the permissions mean for a run nobody watches, for the box under the instructions. */

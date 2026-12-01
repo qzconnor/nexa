@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultSettings } from '@shared/defaults'
+import { DEFAULT_CONTINUE_PROMPT, defaultSettings } from '@shared/defaults'
 import type { AppSettings, SessionMeta } from '@shared/types'
 import { isUnread, type ChatItem, type SessionEvent, type SessionRuntime, type ToolItem } from '@shared/chat'
 import type { WorktreeOptions } from '@shared/files'
@@ -611,6 +611,41 @@ describe('SessionService with a session taken over from Codex', () => {
     readHistory = async () => []
     const sessions = await start([imported()])
     expect((await sessions.history('chat'))!.items).toMatchObject([{ kind: 'notice', level: 'warning' }])
+  })
+})
+
+describe('SessionService with what came to its Claude Code transcript outside Nexa', () => {
+  const SYNCED = 1_700_000_000_000
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const transcript = () => join(claudeA, 'projects', claudeProjectKey(CWD), `${GONE}.jsonl`)
+  const chat = () => meta('chat', { cli: { claude: { sessionId: GONE, seenItems: 2, accountId: 'claude-a', configDir: claudeA, synced: SYNCED } } })
+  const line = (entry: object) => `${JSON.stringify({ sessionId: GONE, cwd: CWD, ...entry })}\n`
+  const assistant = (id: string, ts: number, text: string) =>
+    line({ type: 'assistant', uuid: `${id}-${ts}`, timestamp: iso(ts), message: { id, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } })
+
+  it('takes its own turn, whose last line Claude Code wrote after the turn ended, for nothing from outside', async () => {
+    const items: ChatItem[] = [
+      { kind: 'user', id: 'nexa-u1', ts: SYNCED - 5000, provider: 'claude', text: 'Frage' },
+      { kind: 'assistant', id: 'm1:0', ts: SYNCED - 100, provider: 'claude', text: 'Antwort' },
+    ]
+    await put(join(dataDir, 'sessions', 'chat.jsonl'), items.map((item) => `${JSON.stringify(item)}\n`).join(''))
+    await put(transcript(), line({ type: 'user', uuid: 'u1', timestamp: iso(SYNCED - 5000), message: { role: 'user', content: 'Frage' } }) + assistant('m1', SYNCED + 50, 'Antwort'))
+    await utimes(transcript(), new Date(), new Date(SYNCED + 60))
+    const sessions = await start([chat()])
+
+    const detail = await sessions.open('chat')
+    expect(detail.items.map((i) => i.id)).toEqual(['nexa-u1', 'm1:0'])
+    expect(sessions.list()[0]!.cli.claude!.synced).toBe(SYNCED + 50)
+  })
+
+  it('takes in an answer that came outside Nexa', async () => {
+    await put(join(dataDir, 'sessions', 'chat.jsonl'), `${JSON.stringify({ kind: 'assistant', id: 'm1:0', ts: SYNCED - 100, provider: 'claude', text: 'Antwort' })}\n`)
+    await put(transcript(), assistant('m1', SYNCED - 100, 'Antwort') + assistant('m2', SYNCED + 5000, 'Von dort'))
+    await utimes(transcript(), new Date(), new Date(SYNCED + 6000))
+    const sessions = await start([chat()])
+
+    const detail = await sessions.open('chat')
+    expect(detail.items).toMatchObject([{ id: 'm1:0' }, { kind: 'notice', text: 'Außerhalb von Nexa weitergeführt' }, { id: 'm2:0', text: 'Von dort' }, { kind: 'turn' }])
   })
 })
 
@@ -1484,5 +1519,80 @@ describe('SessionService.restart', () => {
 
     expect(switched).toEqual([['claude-a', CWD, 'docs', false]])
     expect(stopped).toBe(1)
+  })
+})
+
+describe('SessionService with work for after a turn and paused chats', () => {
+  /** Chats a and b; each start of a CLI is recorded with what it was sent and whether it was stopped. */
+  async function chats() {
+    const runs: { alive: boolean; sent: string[]; stopped: number; sink: RunSink }[] = []
+    const sessions = await start([meta('a', { title: 'Aufräumer' }), meta('b', {})], {
+      start: async (_options, sink) => {
+        const run = {
+          alive: true,
+          sent: [] as string[],
+          stopped: 0,
+          sink,
+          send: async (input: RunInput) => void run.sent.push(input.text),
+          stop: async () => {
+            run.stopped++
+            run.alive = false
+          },
+        }
+        runs.push(run)
+        return run as unknown as AgentRun
+      },
+    })
+    const working = async (id: string, text: string) => {
+      await sessions.send(id, { text })
+      const run = runs.at(-1)!
+      run.sink.cliSession(id === 'a' ? GONE : STAYS)
+      run.sink.runtime({ status: 'running' })
+      return run
+    }
+    const notices = async (id: string) => ((await sessions.history(id))!.items as ChatItem[]).filter((i) => i.kind === 'notice').map((i) => (i as { text: string }).text)
+    return { sessions, runs, working, notices }
+  }
+
+  it('runs the work once the turn is over and the CLI has let go', async () => {
+    const { sessions, working } = await chats()
+    const run = await working('a', 'zieh das Projekt um')
+    const seen: boolean[] = []
+    sessions.afterTurn('a', 'Projekt umziehen', async () => void seen.push(run.alive))
+
+    run.sink.item({ kind: 'turn', id: 'r1', ts: 2, provider: 'claude', status: 'done' })
+
+    await vi.waitFor(() => expect(seen).toEqual([false]))
+    expect(run.stopped).toBe(1)
+  })
+
+  it('drops the work of a turn the user stopped, saying so', async () => {
+    const { sessions, working, notices } = await chats()
+    const run = await working('a', 'zieh das Projekt um')
+    const task = vi.fn(async () => undefined)
+    sessions.afterTurn('a', 'Projekt umziehen', task)
+
+    run.sink.item({ kind: 'turn', id: 'r1', ts: 2, provider: 'claude', status: 'interrupted' })
+
+    await vi.waitFor(async () => expect(await notices('a')).toContain('Nicht ausgeführt: Projekt umziehen'))
+    expect(task).not.toHaveBeenCalled()
+  })
+
+  it('holds the other chats until the holder’s turn ends, then lets those cut off go on', async () => {
+    const { sessions, runs, working } = await chats()
+    const b = await working('b', 'baue')
+    const a = await working('a', 'räum auf')
+
+    expect(await sessions.pauseOthers('a', false)).toEqual({ stopped: [], working: ['b'], interrupted: [] })
+    expect(await sessions.pauseOthers('a', true)).toEqual({ stopped: [], working: [], interrupted: ['b'] })
+    expect(b.stopped).toBe(1)
+    expect(sessions.pausedBy()).toMatchObject({ by: 'a', title: 'Aufräumer' })
+    await expect(sessions.send('b', { text: 'weiter' })).rejects.toThrow(/hält die Chats gerade an/)
+
+    a.sink.item({ kind: 'turn', id: 'r1', ts: 2, provider: 'claude', status: 'done' })
+
+    await vi.waitFor(() => expect(runs).toHaveLength(3))
+    expect(sessions.pausedBy()).toBeNull()
+    expect(runs[2]!.sent).toEqual([settings.chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT])
   })
 })

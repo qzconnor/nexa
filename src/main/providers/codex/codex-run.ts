@@ -20,8 +20,11 @@ export const CODEX_POLICY: Record<PermissionMode, { approvalPolicy: string; sand
   full: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 }
 
-/** Browser tools may wait long (the user has the browser, a page loads); Codex gives up on MCP tools after 60 s by default. */
-const MCP_TOOL_TIMEOUT_SEC = 900
+/**
+ * Browser tools may wait long (the user has the browser, a page loads), forms and confirmations as long
+ * as the user is away; Codex gives up on MCP tools after 60 s by default. A day, as for Claude Code.
+ */
+const MCP_TOOL_TIMEOUT_SEC = 24 * 60 * 60
 
 /**
  * Nexa's MCP server in a thread's config (dotted keys over the account's config.toml). One app-server

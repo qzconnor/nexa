@@ -32,7 +32,7 @@ const MAX_TEXT = 4000
  * Settings of this installation: an export leaves them out, an import never changes them. The folder
  * for new projects has no row in the settings; its default is in the user's home here.
  */
-export const LOCAL_SETTINGS: readonly string[] = ['setup.done', 'defaults.projectsFolder']
+export const LOCAL_SETTINGS: readonly string[] = ['setup.done', 'defaults.projectsFolder', 'defaults.projectId']
 
 /** A theme of the file: the id it had there, so the theme setting can point to it. */
 export interface SettingsFileTheme {
@@ -282,6 +282,9 @@ export function settingChanges(current: AppSettings, next: AppSettings): Setting
   return changes
 }
 
+/** The categories of Nexa's tools that reach past the chat they run in. */
+const REACHING: readonly string[] = ['chat', 'manage']
+
 /** The permission modes from the one that lets the agent do the least to the one that lets it do all. */
 const PERMISSION_ORDER = ['plan', 'ask', 'edits', 'auto', 'full']
 
@@ -299,11 +302,12 @@ function isSensitive(path: string, from: unknown, to: unknown): boolean {
     case 'defaults.permissionMode':
       return PERMISSION_ORDER.indexOf(String(to)) > PERMISSION_ORDER.indexOf(String(from))
     case 'tools.chatTools':
+    case 'tools.manageTools':
     case 'api.enabled':
       return to === true
-    // Switching a chat tool back on, as the switch of all of them does.
+    // Switching a tool of the chats or of ordering Nexa back on, as the switch of all of them does.
     case 'tools.disabled':
-      return Array.isArray(from) && from.some((name) => nexaToolCategory(String(name))?.id === 'chat' && !(Array.isArray(to) && to.includes(name)))
+      return Array.isArray(from) && from.some((name) => REACHING.includes(nexaToolCategory(String(name))?.id ?? '') && !(Array.isArray(to) && to.includes(name)))
     default:
       return false
   }

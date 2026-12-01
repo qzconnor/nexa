@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { inFolder } from '@shared/folders'
+import { inFolder, movedPath } from '@shared/folders'
 import type { ProjectCreateInput, SectionCreateInput, SectionUpdateInput } from '@shared/ipc'
 import {
   applyLayout,
@@ -236,13 +236,48 @@ export class ProjectService extends TypedEmitter<{ changed: [Project[]]; section
     return section
   }
 
-  async updateSection(id: string, patch: SectionUpdateInput): Promise<ProjectSection> {
+  /** `path`: the folder it stands for from now on; null: none any more. */
+  async updateSection(id: string, patch: SectionUpdateInput & { path?: string | null }): Promise<ProjectSection> {
     const section = this.section(id)
     if (!section) throw new Error('Den Trenner gibt es nicht mehr.')
+    if (patch.path !== undefined && id === DEFAULT_SECTION_ID) throw new Error(`„${DEFAULT_SECTION_NAME}“ steht für keinen Ordner.`)
+    if (patch.path) {
+      const path = resolve(patch.path)
+      const other = this.sectionByPath(path)
+      if (other && other.id !== id) throw new Error(`Für „${path}“ gibt es schon den Trenner „${other.name}“.`)
+      section.path = path
+    } else if (patch.path === null) {
+      delete section.path
+    }
     if (patch.name !== undefined && patch.name.trim()) section.name = patch.name.trim()
     if (patch.collapsed !== undefined) section.collapsed = patch.collapsed
     await this.save()
     return section
+  }
+
+  /**
+   * After the folder `from` moved to `to`: projects and separators in it have their folders as they are
+   * now. Returns which projects changed and how to put them back.
+   */
+  async remapFolders(from: string, to: string): Promise<{ projects: string[]; undo: () => Promise<void> }> {
+    const before = new Map<string, string>()
+    for (const owner of [...this.projects, ...this.sectionList]) {
+      const moved = owner.path ? movedPath(owner.path, from, to) : null
+      if (!moved) continue
+      before.set(owner.id, owner.path!)
+      owner.path = moved
+    }
+    if (before.size) await this.save()
+    return {
+      projects: this.projects.filter((p) => before.has(p.id)).map((p) => p.id),
+      undo: async () => {
+        for (const owner of [...this.projects, ...this.sectionList]) {
+          const old = before.get(owner.id)
+          if (old) owner.path = old
+        }
+        if (before.size) await this.save()
+      },
+    }
   }
 
   /** Removes a separator; its projects go to the default one, after those there. */

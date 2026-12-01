@@ -6,7 +6,9 @@
  * receiver checks both itself (main/remote/remote-chats.ts).
  */
 
-import { PROVIDER_IDS, type ProviderId, type SessionStatus } from './chat'
+import { PROVIDER_IDS, type FormField, type ProviderId, type SessionStatus } from './chat'
+import type { ManageAnswer, ManageConfirmed } from './manage'
+import { nexaToolCategory } from './nexa-tools'
 import type { RemoteLevel } from './remote'
 import type { SessionSearchHit } from './types'
 
@@ -61,6 +63,12 @@ export interface RemoteChatMethods {
     params: { from: RemoteChatSender; chain: number; provider: ProviderId; text: string; title?: string; project?: string; near?: string }
     result: { id: string; title: string; project: string }
   }
+  /**
+   * One of the manage tools at the host (main/mcp/manage-tools.ts), for the chat `from` here: the host
+   * answers with its result, or with what the user has to confirm, which this device asks in the
+   * calling chat; then the same call comes again with the user's answer (`confirmed`).
+   */
+  'manage.run': { params: { from: RemoteChatSender; tool: string; args: Record<string, unknown>; confirmed?: ManageConfirmed }; result: ManageAnswer }
 }
 
 export type RemoteChatMethod = keyof RemoteChatMethods
@@ -74,6 +82,8 @@ export const CHAT_METHOD_LEVEL: Record<RemoteChatMethod, RemoteLevel> = {
   'chats.search': 'read',
   'chats.send': 'prompt',
   'chats.new': 'prompt',
+  // Moves and deletes at the host: as far as only its own windows go.
+  'manage.run': 'full',
 }
 
 /** Chats `chats.list` gives at most: the newest; enough to find one by name. */
@@ -86,6 +96,8 @@ export const MAX_REMOTE_READ = 30
 export const MAX_REMOTE_MESSAGE = 100_000
 const MAX_QUERY = 500
 const MAX_NAME = 300
+/** The arguments of a manage call and the user's answer, as JSON: a checklist of a few thousand rows. */
+const MAX_MANAGE_JSON = 1_000_000
 
 // --- Ids of other devices' chats ----------------------------------------------------------------------
 
@@ -163,6 +175,13 @@ export function parseChatRequest(m: string, p: Record<string, unknown>): RemoteC
       if (!from || !isChain(p.chain) || !isProvider(p.provider) || text === null || title === null || project === null || near === null) return null
       return { m, p: { from, chain: p.chain, provider: p.provider, text, ...(title ? { title } : {}), ...(project ? { project } : {}), ...(near ? { near } : {}) } }
     }
+    case 'manage.run': {
+      const from = parseSender(p.from)
+      const tool = typeof p.tool === 'string' && nexaToolCategory(p.tool)?.id === 'manage' ? p.tool : null
+      if (!from || !tool || !isRecord(p.args) || (p.confirmed !== undefined && !isRecord(p.confirmed))) return null
+      if (JSON.stringify([p.args, p.confirmed ?? null]).length > MAX_MANAGE_JSON) return null
+      return { m, p: { from, tool, args: p.args, ...(p.confirmed ? { confirmed: p.confirmed as ManageConfirmed } : {}) } }
+    }
     default:
       return null
   }
@@ -190,6 +209,14 @@ export function parseRemoteChat(value: unknown): RemoteChat | null {
 function parseHit(value: unknown): SessionSearchHit | undefined {
   if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.snippet !== 'string' || !isProvider(value.provider)) return undefined
   return { sessionId: value.sessionId, role: value.role === 'user' ? 'user' : 'assistant', provider: value.provider, snippet: value.snippet.slice(0, 1000) }
+}
+
+const FIELD_TYPES: readonly string[] = ['text', 'textarea', 'number', 'boolean', 'select', 'multiselect', 'path']
+
+function isFormField(value: unknown): value is FormField {
+  if (!isRecord(value) || typeof value.key !== 'string' || typeof value.label !== 'string' || !FIELD_TYPES.includes(value.type as string)) return false
+  const texts = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === 'string'))
+  return texts(value.options) && texts(value.details)
 }
 
 /** The answers to the requests, checked; null when an answer isn't one. */
@@ -222,5 +249,14 @@ export const parseChatResult = {
   'chats.new'(value: unknown): RemoteChatMethods['chats.new']['result'] | null {
     if (!isRecord(value) || !isSessionId(value.id) || typeof value.title !== 'string') return null
     return { id: value.id, title: value.title.slice(0, MAX_NAME), project: typeof value.project === 'string' ? value.project.slice(0, MAX_NAME) : '' }
+  },
+  'manage.run'(value: unknown): RemoteChatMethods['manage.run']['result'] | null {
+    if (!isRecord(value)) return null
+    if (typeof value.text === 'string') return { text: value.text, ...(value.isError === true ? { isError: true } : {}) }
+    const confirm = value.confirm
+    if (!isRecord(confirm) || typeof confirm.title !== 'string' || typeof confirm.description !== 'string' || typeof confirm.submitLabel !== 'string') return null
+    // The form shows in a chat here: only fields this device knows how to show.
+    const fields = Array.isArray(confirm.fields) ? confirm.fields.filter(isFormField) : undefined
+    return { confirm: { title: confirm.title.slice(0, MAX_NAME), description: confirm.description.slice(0, 20_000), submitLabel: confirm.submitLabel.slice(0, 60), ...(fields ? { fields } : {}) } }
   },
 } satisfies { [M in RemoteChatMethod]: (value: unknown) => RemoteChatMethods[M]['result'] | null }
