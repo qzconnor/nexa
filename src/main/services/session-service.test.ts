@@ -1632,3 +1632,51 @@ describe('SessionService with work for after a turn and paused chats', () => {
     expect(runs[2]!.sent).toEqual([settings.chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT])
   })
 })
+
+describe('SessionService after a folder moved', () => {
+  const old = () => join(root, 'alt')
+  const projectsOf = (folder: string) => join(claudeA, 'projects', claudeProjectKey(folder))
+  const chat = () => meta('chat', { cli: { claude: { sessionId: GONE, seenItems: 0, accountId: 'claude-a', configDir: claudeA } } })
+
+  beforeEach(async () => {
+    projectPath = join(root, 'neu')
+    await mkdir(projectPath, { recursive: true })
+  })
+
+  it('finds a transcript left behind in the old place, and brings it where Claude Code looks on repair', async () => {
+    const left = join(projectsOf(old()), `${GONE}.jsonl`)
+    await put(left, `${JSON.stringify({ type: 'user', sessionId: GONE, cwd: old() })}\n`)
+    const sessions = await start([chat()])
+    const expected = join(projectsOf(projectPath), `${GONE}.jsonl`)
+
+    expect(await sessions.checkChats()).toEqual([{ id: 'chat', title: 'chat', archived: false, folder: projectPath, folderExists: true, transcript: { expected, found: left } }])
+    const [repaired] = await sessions.checkChats(projectPath, true)
+    expect(repaired?.transcript).toMatchObject({ expected, found: left, repaired: true })
+    expect(await readFile(expected, 'utf8')).toContain('"relocated"')
+    expect((await sessions.checkChats())[0]?.transcript).toEqual({ expected })
+  })
+
+  it('tells of a folder that is gone, and leaves out the chats of other folders', async () => {
+    await rm(projectPath, { recursive: true })
+    const sessions = await start([chat()])
+    expect(await sessions.checkChats()).toMatchObject([{ folderExists: false, transcript: { found: null } }])
+    expect(await sessions.checkChats(join(root, 'anderswo'))).toEqual([])
+  })
+
+  it('takes the memory of the old folder along, never over a file there', async () => {
+    await put(join(projectsOf(old()), 'memory', 'MEMORY.md'), '- [A](a.md) — von früher\n')
+    await put(join(projectsOf(old()), 'memory', 'a.md'), 'a')
+    await put(join(projectsOf(old()), 'memory', 'b.md'), 'alt')
+    await put(join(projectsOf(projectPath), 'memory', 'MEMORY.md'), '- [B](b.md) — von hier\n')
+    await put(join(projectsOf(projectPath), 'memory', 'b.md'), 'neu')
+    const sessions = await start([chat()])
+
+    expect(await sessions.takeMemory('chat', old(), 'copy')).toEqual({ files: 2, conflicts: ['b.md'] })
+    expect(await readFile(join(projectsOf(projectPath), 'memory', 'MEMORY.md'), 'utf8')).toBe('- [B](b.md) — von hier\n- [A](a.md) — von früher\n')
+    expect(await readFile(join(projectsOf(projectPath), 'memory', 'b.md'), 'utf8')).toBe('neu')
+    expect(await exists(join(projectsOf(old()), 'memory', 'a.md'))).toBe(true)
+    // Nothing to take: none there, or the same folder.
+    expect(await sessions.takeMemory('chat', join(root, 'leer'), 'move')).toBeNull()
+    expect(await sessions.takeMemory('chat', projectPath, 'move')).toBeNull()
+  })
+})

@@ -152,7 +152,7 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
           { name: 'project_create', label: 'Projekte anlegen', description: 'Ein Projekt für einen Ordner, auch unter einem Trenner.' },
           { name: 'project_update', label: 'Projekte ändern', description: 'Umbenennen, unter einen anderen Trenner stellen, als Standardprojekt für neue Chats festlegen.' },
           { name: 'project_remove', label: 'Projekte entfernen', description: 'Nimmt ein Projekt aus Nexa, seine Chats mit. Der Ordner bleibt.', confirms: true },
-          { name: 'section_create', label: 'Trenner anlegen', description: 'Ein Trenner, auch für einen Ordner wie ein Workspace.' },
+          { name: 'section_create', label: 'Trenner anlegen', description: 'Ein Trenner, auch für einen Ordner wie ein Workspace, den er auf Wunsch anlegt.' },
           { name: 'section_update', label: 'Trenner ändern', description: 'Umbenennen oder einem anderen Ordner zuordnen.' },
           { name: 'section_remove', label: 'Trenner entfernen', description: 'Seine Projekte kommen unter „Projekte“.' },
         ],
@@ -161,7 +161,11 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
         id: 'chats',
         label: 'Chats ordnen',
         tools: [
-          { name: 'chat_move', label: 'Chats verschieben', description: 'In ein anderes Projekt oder einen anderen Ordner, mit der Unterhaltung von Claude Code.' },
+          {
+            name: 'chat_move',
+            label: 'Chats verschieben',
+            description: 'In ein anderes Projekt oder einen anderen Ordner, mit der Unterhaltung von Claude Code und auf Wunsch seiner Memory.',
+          },
           { name: 'chat_archive', label: 'Chats archivieren', description: 'Archiviert Chats oder holt sie zurück.', confirms: true },
           { name: 'chat_delete', label: 'Chats löschen', description: 'Löscht Chats samt den Transkripten der CLIs in den Papierkorb.', confirms: true },
         ],
@@ -174,8 +178,13 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
             name: 'project_relocate',
             label: 'Projekt umziehen',
             description:
-              'Verschiebt den Ordner eines Projekts oder ändert nur seinen Pfad und passt alles an: Chats, Ordner und Memory von Claude Code, .claude.json, Codex. Mit Probelauf und Rückbau.',
+              'Verschiebt den Ordner eines Projekts oder ändert nur seinen Pfad und passt alles an: Chats, Ordner und Memory von Claude Code, .claude.json mit MCP-Servern, Codex, Git-Worktrees und Git-Konfiguration. Beendet Terminals, die den Ordner halten, und nennt, wer ihn sonst sperrt. Mit Probelauf, Rückbau und Prüfung.',
             confirms: true,
+          },
+          {
+            name: 'project_check',
+            label: 'Chats und Repos prüfen',
+            description: 'Prüft nach einem Umzug, ob jeder Chat seinen Ordner und seinen Verlauf von Claude Code findet, holt verirrte Verläufe zurück und zeigt den Zustand der Git-Repos.',
           },
           { name: 'chats_pause', label: 'Andere Chats anhalten', description: 'Beendet die CLIs der anderen Chats, damit sie keine Dateien sperren.' },
           { name: 'chats_resume', label: 'Chats fortsetzen', description: 'Hebt das Anhalten auf; was mitten im Turn war, macht weiter.' },
@@ -186,7 +195,12 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
         label: 'Dateien und Programme',
         tools: [
           { name: 'files_trash', label: 'In den Papierkorb', description: 'Legt Dateien und Ordner in den Papierkorb, nachdem du sie abgehakt hast.', confirms: true },
-          { name: 'programs_close', label: 'Programme schließen', description: 'Schließt Programme, die du abgehakt hast, etwa die einen Ordner sperren.', confirms: true },
+          {
+            name: 'programs_close',
+            label: 'Programme schließen',
+            description: 'Schließt Programme, die du abgehakt hast, etwa die einen Ordner sperren, auch Terminals und MCP-Server, die Nexa gestartet hat.',
+            confirms: true,
+          },
         ],
       },
     ],

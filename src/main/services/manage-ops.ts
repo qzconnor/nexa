@@ -1,26 +1,51 @@
-import { execFile } from 'node:child_process'
-import { mkdir, readdir, readFile, rmdir, stat } from 'node:fs/promises'
-import { dirname, join, parse, resolve } from 'node:path'
-import { promisify } from 'node:util'
-import { folderKey, inFolder, movedPath } from '@shared/folders'
+import { mkdir, readdir, rmdir, stat } from 'node:fs/promises'
+import { basename, dirname, join, parse, resolve } from 'node:path'
+import { folderKey, inFolder } from '@shared/folders'
+import type { FormField } from '@shared/chat'
 import type { ManageAnswer, ManageCaller, ManageConfirmed } from '@shared/manage'
 import { DEFAULT_SECTION_ID, sectionIdOf } from '@shared/sections'
 import type { AppSettings, Project, ProjectSection, SessionMeta, SessionMoveInput, SessionRemoveResult } from '@shared/types'
 import { moveFolder, planCliRelocation, type CliFolders } from '../accounts/project-relocate'
+import type { FolderLocker } from '../lib/folder-lockers'
+import { findRepos, repairWorktreesAfterMove, repoState } from '../lib/git-repos'
+import { trueCase } from '../lib/path-spelling'
 import type { ProgramInfo } from '../lib/programs'
-import { pickPrograms } from '../lib/programs'
+import { ownProcesses, pickPrograms } from '../lib/programs'
 import { checklistField } from '../mcp/ask-tool'
 import { nameKey, resolveChat } from '../mcp/chat-tools'
-import type { PeerChat } from './session-service'
-
-const run = promisify(execFile)
+import type { ChatCheck, PeerChat } from './session-service'
 
 /**
  * What Nexa's manage tools do on this device (main/mcp/manage-tools.ts decides where a call goes and
  * asks the user). Each answers in words for the agent, or with what the user has to confirm first:
  * the second call, with the user's answer, acts. Projects, separators and chats change as they do in
- * the sidebar; moving a project's folder takes the CLIs' files along (accounts/project-relocate.ts).
+ * the sidebar; moving a project's folder takes the CLIs' files along (accounts/project-relocate.ts),
+ * ends Nexa's own terminals and processes that hold it once the user ticked them, names who else holds
+ * it, mends git's worktrees and checks the chats afterwards.
  */
+
+/** A terminal of Nexa's beside a chat, with its shell's process. */
+interface TerminalProcess {
+  id: string
+  sessionId: string
+  pid: number
+  cwd: string
+}
+
+/** What holds a folder, as far as Nexa can tell. */
+interface Holders {
+  terminals: TerminalProcess[]
+  /** What Nexa started besides (MCP servers of a CLI, `!` commands); `sessionId`: the chat whose CLI it runs under. */
+  nexa: { pid: number; name: string; path: string; sessionId: string | null }[]
+  /** Programs outside of Nexa. */
+  others: { pid: number; name: string; path: string }[]
+}
+
+/** What the user ticked to end before the move. */
+interface Ends {
+  terminals: TerminalProcess[]
+  processes: Holders['nexa']
+}
 
 export interface ManageDeps {
   projects: {
@@ -53,6 +78,11 @@ export interface ManageDeps {
     resumeOthers(by: string | null): Promise<{ by: string; continued: string[] } | null>
     afterTurn(id: string, label: string, task: () => Promise<void>): void
     send(id: string, input: { text: string }): Promise<void>
+    stop(id: string): Promise<void>
+    /** The process of each chat's CLI that runs. */
+    runPids(): { sessionId: string; pid: number }[]
+    checkChats(folder?: string, repair?: boolean): Promise<ChatCheck[]>
+    takeMemory(id: string, from: string, mode: 'copy' | 'move'): Promise<{ files: number; conflicts: string[] } | null>
   }
   settings: { get(): AppSettings; update(patch: { defaults: { projectId: string } }): Promise<unknown> }
   /** The config folders of the CLIs' accounts, whose files a folder that moves takes along. */
@@ -61,6 +91,10 @@ export interface ManageDeps {
   /** The file trees let go of a folder about to move (FileTreeService.release). */
   releaseTrees(folder: string): void
   programs: { list(): Promise<ProgramInfo[]>; close(pid: number, force: boolean): Promise<void> }
+  /** Nexa's terminals beside the chats. */
+  terminals: { processes(): TerminalProcess[]; kill(id: string): void }
+  /** Who holds a folder open (lib/folder-lockers.ts). */
+  lockers(folder: string): Promise<FolderLocker[]>
 }
 
 type Args = Record<string, unknown>
@@ -121,35 +155,19 @@ function rows<T>(items: readonly T[], label: (item: T) => string, detail: (item:
   })
 }
 
-/** The rows the user left ticked in the confirmed form. */
-function ticked<T>(list: readonly Row<T>[], confirmed: ManageConfirmed): T[] {
-  const values = Array.isArray(confirmed.items) ? new Set(confirmed.items.filter((v): v is string => typeof v === 'string')) : new Set<string>()
+/** The rows the user left ticked in the confirmed form (in the field `key`). */
+function ticked<T>(list: readonly Row<T>[], confirmed: ManageConfirmed, key = 'items'): T[] {
+  const raw = confirmed[key]
+  const values = Array.isArray(raw) ? new Set(raw.filter((v): v is string => typeof v === 'string')) : new Set<string>()
   return list.filter((row) => values.has(row.value)).map((row) => row.item)
 }
 
-function checklist<T>(label: string, list: readonly Row<T>[]) {
-  return checklistField('items', { label, items: list.map((row) => ({ value: row.value, detail: row.detail })) })
+function checklist<T>(label: string, list: readonly Row<T>[], key = 'items'): FormField {
+  return checklistField(key, { label, items: list.map((row) => ({ value: row.value, detail: row.detail })) })
 }
 
-/** The repositories' worktrees elsewhere know their main folder by its path, and it theirs: `git worktree repair` mends both. */
-async function repairWorktrees(repo: string, from: string, to: string): Promise<string | null> {
-  const dir = join(repo, '.git', 'worktrees')
-  const names = await readdir(dir).catch(() => null)
-  if (!names?.length) return null
-  const paths: string[] = []
-  for (const name of names) {
-    const gitdir = await readFile(join(dir, name, 'gitdir'), 'utf8').catch(() => null)
-    if (!gitdir) continue
-    const worktree = gitdir.trim().replace(/[\\/]\.git$/, '')
-    paths.push(movedPath(worktree, from, to) ?? worktree)
-  }
-  try {
-    await run('git', ['-C', repo, 'worktree', 'repair', ...paths], { timeout: 30_000, windowsHide: true })
-    return `git worktree repair in \`${repo}\`: ${count(paths.length, 'Worktree', 'Worktrees')}`
-  } catch (error) {
-    return `git worktree repair in \`${repo}\` schlug fehl: ${message(error)}`
-  }
-}
+/** Windows' codes for a folder something holds open. */
+const LOCKED = /\b(EBUSY|EPERM|EACCES|ENOTEMPTY)\b/
 
 export class ManageOps {
   constructor(private readonly deps: ManageDeps) {}
@@ -192,6 +210,8 @@ export class ManageOps {
         return this.chatDelete(args, own, confirmed)
       case 'project_relocate':
         return this.relocate(args, own, confirmed)
+      case 'project_check':
+        return this.check(args)
       case 'chats_pause':
         return this.pause(args, caller)
       case 'chats_resume':
@@ -387,7 +407,10 @@ export class ManageOps {
   private async sectionCreate(args: Args): Promise<ManageAnswer> {
     const after = str(args, 'after') ? this.section(str(args, 'after')) : undefined
     const path = str(args, 'path')
-    if (path && !(await isDirectory(resolve(path)))) return fail(`There is no folder ${path}.`)
+    if (path && !(await isDirectory(resolve(path)))) {
+      if (args.createFolder !== true) return fail(`There is no folder ${path}; createFolder: true makes it.`)
+      await mkdir(resolve(path), { recursive: true })
+    }
     const section = await this.deps.projects.createSection({
       ...(str(args, 'name') ? { name: str(args, 'name') } : {}),
       ...(path ? { path } : {}),
@@ -423,22 +446,45 @@ export class ManageOps {
 
   private async chatMove(args: Args, own: string | null): Promise<ManageAnswer> {
     const projectRef = str(args, 'project')
-    const folder = str(args, 'folder') ? resolve(str(args, 'folder')) : ''
+    // As the disk spells it: Windows takes `…\Vogelperspektive` for `…\vogelperspektive`, the CLIs don't.
+    const folder = str(args, 'folder') ? await trueCase(resolve(str(args, 'folder'))) : ''
     if (!projectRef && !folder) return fail('chat_move needs the project or the folder to move the chats to.')
+    const memory = args.memory === 'copy' || args.memory === 'move' ? args.memory : null
     const project = projectRef ? this.project(projectRef) : null
     if (folder && !(await isDirectory(folder))) return fail(`There is no folder ${folder}.`)
     if (project && folder && !inFolder(folder, project.path)) return fail(`${folder} doesn't lie in the project "${project.name}" (${project.path}).`)
+    const lines: string[] = []
+    const holder = project ?? this.innermostProject(folder)
+    if (holder) {
+      const real = await trueCase(holder.path)
+      if (real !== holder.path && folderKey(real) === folderKey(holder.path)) {
+        await this.deps.projects.remapFolders(holder.path, real)
+        this.deps.sessions.remapFolders(holder.path, real)
+        lines.push(`- The project "${holder.name}" is spelled as on disk now: ${real}`)
+      }
+    }
     const target: SessionMoveInput = project ? { projectId: project.id, ...(folder ? { cwd: folder } : {}) } : { folder }
-    const after = folder || project!.path
+    const after = folder || (await trueCase(project!.path))
     const { chats, errors } = this.chats(strings(args, 'chats'), own)
-    const lines = errors.map((e) => `- ${e}`)
+    lines.push(...errors.map((e) => `- ${e}`))
+    const takeMemory = async (id: string, before: string): Promise<string> => {
+      if (!memory) return ''
+      const took = await this.deps.sessions.takeMemory(id, before, memory).catch((error: unknown) => ({ files: 0, conflicts: [], error: message(error) }))
+      if (!took) return ''
+      if ('error' in took) return `; its memory stayed: ${took.error}`
+      return `; memory ${memory === 'copy' ? 'copied' : 'moved'} (${count(took.files, 'file', 'files')}${took.conflicts.length ? `; left where it was, as the new folder has them differently: ${took.conflicts.join(', ')}` : ''})`
+    }
     for (const chat of chats) {
+      // Written otherwise only: still the same folder, the CLI notices nothing.
       const sameFolder = folderKey(chat.folder) === folderKey(after)
       try {
         if (chat.id === own && !sameFolder) {
           // Its own CLI works in the folder it leaves: after the turn, once that has ended.
-          this.deps.sessions.afterTurn(own, `„${chat.title}“ verschieben`, async () => void (await this.deps.sessions.move(own, target)))
-          lines.push(`- "${chat.title}" (this chat): moves to ${after} as soon as your turn ends`)
+          this.deps.sessions.afterTurn(own, `„${chat.title}“ verschieben`, async () => {
+            await this.deps.sessions.move(own, target)
+            await takeMemory(own, chat.folder)
+          })
+          lines.push(`- "${chat.title}" (this chat): moves to ${after} as soon as your turn ends${memory ? `, its memory along (${memory})` : ''}`)
           continue
         }
         if (this.deps.sessions.isBusy(chat.id) && !sameFolder) {
@@ -447,12 +493,22 @@ export class ManageOps {
         }
         const meta = await this.deps.sessions.move(chat.id, target, { whileWorking: sameFolder })
         const now = this.deps.projects.get(meta.projectId)
-        lines.push(`- "${chat.title}": now in "${now?.name ?? '?'}"${meta.cwd ? `, folder ${meta.cwd}` : ''}`)
+        const memoryNote = sameFolder ? '' : await takeMemory(chat.id, chat.folder)
+        lines.push(`- "${chat.title}": now in "${now?.name ?? '?'}"${meta.cwd ? `, folder ${meta.cwd}` : ''}${memoryNote}`)
       } catch (error) {
         lines.push(`- "${chat.title}": ${message(error)}`)
       }
     }
     return ok(lines.join('\n'))
+  }
+
+  /** The project a folder lies in, the innermost when projects lie in one another. */
+  private innermostProject(folder: string): Project | null {
+    if (!folder) return null
+    return this.deps.projects
+      .list()
+      .filter((p) => inFolder(folder, p.path))
+      .sort((a, b) => b.path.length - a.path.length)[0] ?? null
   }
 
   private async chatArchive(args: Args, own: string | null, confirmed: ManageConfirmed | null): Promise<ManageAnswer> {
@@ -526,23 +582,29 @@ export class ManageOps {
   private async relocate(args: Args, own: string | null, confirmed: ManageConfirmed | null): Promise<ManageAnswer> {
     const toRef = str(args, 'to')
     if (!toRef) return fail('project_relocate needs the new place (to).')
-    const to = resolve(toRef)
+    const moveIt = args.moveFolder !== false
+    // Spelled as the disk does (Claude Code names its folder after the path as written): a folder that
+    // is there already fully, a new one up to the name it gets.
+    const wanted = resolve(toRef)
+    const to = moveIt ? join(await trueCase(dirname(wanted)), basename(wanted)) : await trueCase(wanted)
     const project = str(args, 'project') ? this.project(str(args, 'project')) : null
     const from = project ? project.path : str(args, 'from') ? resolve(str(args, 'from')) : ''
     if (!from) return fail('Name the project (project) or the folder (from) to move.')
-    const moveIt = args.moveFolder !== false
-    if (folderKey(from) === folderKey(to)) return fail('That is where the folder is.')
-    if (inFolder(to, from)) return fail('The new place lies inside the folder itself.')
+    // Only the case changes (Windows): the same folder, renamed.
+    const caseOnly = folderKey(from) === folderKey(to)
+    if (from === to) return fail('That is where the folder is.')
+    if (!caseOnly && inFolder(to, from)) return fail('The new place lies inside the folder itself.')
     if (moveIt) {
       if (!(await isDirectory(from))) return fail(`There is no folder ${from}. If it is at its new place already, call again with moveFolder: false.`)
-      if ((await exists(to)) && !(await isEmptyDir(to))) return fail(`${to} is there already and not empty. Pick another place, or moveFolder: false if the folder is there already.`)
+      if (!caseOnly && (await exists(to)) && !(await isEmptyDir(to))) return fail(`${to} is there already and not empty. Pick another place, or moveFolder: false if the folder is there already.`)
     } else if (!(await isDirectory(to))) {
       return fail(`There is no folder ${to}; with moveFolder: false the folder has to be there already.`)
     }
     const chats = this.deps.sessions.chatsIn(from)
     const mine = own && chats.includes(own) ? own : null
     const working = chats.filter((id) => id !== mine && this.deps.sessions.isBusy(id))
-    const plan = await this.planText(from, to, moveIt, chats.length)
+    const holders = moveIt ? await this.holders(from, chats) : { terminals: [], nexa: [], others: [] }
+    const plan = `${await this.planText(from, to, moveIt, chats.length)}${this.holdersText(holders)}`
     if (working.length) {
       return fail(`These chats are working in the folder: ${this.titles(working)}. Wait for them, or pause them with chats_pause (interrupt: true), then call again.\n\nThe plan:\n${plan}`)
     }
@@ -551,26 +613,39 @@ export class ManageOps {
         `Dry run, nothing changed. The relocation would do this:\n${plan}${mine ? '\n\nThe chat you are in works in the folder: the move would happen after your turn ends.' : ''}`,
       )
     }
+    const terminalRows = rows(holders.terminals, (t) => `Terminal von „${this.title(t.sessionId)}“ (PID ${t.pid})`, (t) => t.cwd)
+    const processRows = rows(
+      holders.nexa,
+      (p) => `${p.name} (PID ${p.pid})`,
+      (p) => `${p.sessionId ? `unter der CLI von „${this.title(p.sessionId)}“ · ` : ''}${p.path}`,
+    )
     if (!confirmed) {
+      const fields = [
+        ...(terminalRows.length ? [checklist('Terminals in Nexa, die im Ordner laufen: beenden', terminalRows, 'terminals')] : []),
+        ...(processRows.length ? [checklist('Von Nexa gestartet (MCP-Server, Befehle), hält den Ordner: beenden', processRows, 'processes')] : []),
+      ]
       return {
         confirm: {
           title: project ? `Projekt „${project.name}“ umziehen?` : 'Ordner umziehen?',
           description: `${plan}\n\nGeht ein Schritt schief, baut Nexa alles davor zurück.${mine ? '\n\nDieser Chat arbeitet in dem Ordner: der Umzug läuft, sobald sein Turn endet.' : ''}`,
+          ...(fields.length ? { fields } : {}),
           submitLabel: 'Umziehen',
         },
       }
     }
-    const execute = () => this.executeRelocation(from, to, moveIt)
+    const ends: Ends = { terminals: ticked(terminalRows, confirmed, 'terminals'), processes: ticked(processRows, confirmed, 'processes') }
+    const execute = (caller: string | null) => this.executeRelocation(from, to, moveIt, ends, caller)
     if (mine) {
       this.deps.sessions.afterTurn(mine, 'Projekt umziehen', async () => {
-        const result = await execute().catch((error: unknown) => `Der Umzug ist fehlgeschlagen: ${message(error)}`)
+        // Its CLI ended for the move: its MCP servers start anew with the next prompt anyway.
+        const result = await execute(null).catch((error: unknown) => `Der Umzug ist fehlgeschlagen: ${message(error)}`)
         await this.deps.sessions.send(mine, { text: `${result}\n\nMach weiter.` })
       })
       return ok(
         'The relocation runs as soon as your turn ends: your own CLI works in the folder and has to end first. End your turn now, in a sentence; the result comes to you as the next prompt.',
       )
     }
-    return ok(await execute())
+    return ok(await execute(own))
   }
 
   /** The plan in words, as the dry run and the form show it. */
@@ -584,24 +659,102 @@ export class ManageOps {
         : `Pfad \`${from}\` → \`${to}\` (der Ordner ist schon dort)`,
       `Nexa: ${count(projects, 'Projekt', 'Projekte')}${sections ? `, ${count(sections, 'Trenner', 'Trenner')}` : ''}, ${count(chats, 'Chat', 'Chats')}`,
       ...cli.lines,
+      'Danach: git worktree repair für die Repos im Ordner und ihre Worktrees, und eine Prüfung der Chats',
     ]
-    return [...lines.map((line) => `- ${line}`), ...(cli.skipped.length ? ['', 'Bleibt, wie es ist:', ...cli.skipped.map((line) => `- ${line}`)] : [])].join('\n')
+    return [
+      ...lines.map((line) => `- ${line}`),
+      ...(cli.skipped.length ? ['', 'Bleibt, wie es ist:', ...cli.skipped.map((line) => `- ${line}`)] : []),
+      ...(cli.notes.length ? ['', ...cli.notes.map((line) => `- ${line}`)] : []),
+    ].join('\n')
   }
 
-  /** The move itself; each step undone again, last first, when a later one fails. */
-  private async executeRelocation(from: string, to: string, moveIt: boolean): Promise<string> {
+  /**
+   * What holds `folder` open: Nexa's terminals in it, what Nexa started that holds it (an MCP server
+   * running from it, a `!` command), and programs outside of Nexa. The CLIs of the chats in it
+   * (`chats`) and what runs under them are left out: they end before the move anyway.
+   */
+  private async holders(folder: string, chats: readonly string[]): Promise<Holders> {
+    const [programs, lockers] = await Promise.all([
+      this.deps.programs.list().catch(() => [] as ProgramInfo[]),
+      this.deps.lockers(folder).catch(() => [] as FolderLocker[]),
+    ])
+    const byPid = new Map(programs.map((p) => [p.pid, p]))
+    const own = ownProcesses(programs)
+    const terminals = this.deps.terminals.processes()
+    const runs = this.deps.sessions.runPids()
+    const runPids = new Set(runs.map((r) => r.pid))
+    const result: Holders = { terminals: terminals.filter((t) => inFolder(t.cwd, folder)), nexa: [], others: [] }
+    const held = new Map<number, string>(lockers.map((l) => [l.pid, l.path]))
+    for (const p of pickPrograms(programs, { folder, nexaChildren: { except: runPids } })) {
+      if (!held.has(p.pid)) held.set(p.pid, p.path && inFolder(p.path, folder) ? p.path : (p.commandLine ?? folder))
+    }
+    const chain = (pid: number) => {
+      const pids: number[] = []
+      for (let at = byPid.get(pid), i = 0; at && i < 64; at = at.parentPid !== null ? byPid.get(at.parentPid) : undefined, i++) pids.push(at.pid)
+      return pids.length ? pids : [pid]
+    }
+    for (const [pid, path] of held) {
+      if (pid === process.pid || runPids.has(pid)) continue
+      const above = chain(pid)
+      const terminal = terminals.find((t) => above.includes(t.pid))
+      if (terminal) {
+        if (!result.terminals.includes(terminal)) result.terminals.push(terminal)
+        continue
+      }
+      const info = byPid.get(pid)
+      const name = info?.name ?? lockers.find((l) => l.pid === pid)?.name ?? '?'
+      if (!own.has(pid)) {
+        result.others.push({ pid, name, path })
+        continue
+      }
+      // Nexa's own processes (windows, GPU): its file trees let go before the move.
+      if (info?.path && folderKey(info.path) === folderKey(process.execPath)) continue
+      const run = runs.find((r) => above.includes(r.pid))
+      if (run && chats.includes(run.sessionId)) continue
+      result.nexa.push({ pid, name, path, sessionId: run?.sessionId ?? null })
+    }
+    return result
+  }
+
+  private holdersText(holders: Holders): string {
+    const lines = [
+      ...holders.terminals.map((t) => `- Terminal von Nexa im Chat „${this.title(t.sessionId)}“ (PID ${t.pid}) in \`${t.cwd}\``),
+      ...holders.nexa.map((p) => `- ${p.name} (PID ${p.pid}), von Nexa gestartet${p.sessionId ? ` unter der CLI von „${this.title(p.sessionId)}“ (MCP-Server oder Befehl)` : ''}: \`${p.path}\``),
+      ...holders.others.map((p) => `- ${p.name} (PID ${p.pid}) außerhalb von Nexa: \`${p.path}\``),
+    ]
+    if (!lines.length) return ''
+    const hint = [
+      ...(holders.terminals.length || holders.nexa.length ? ['Was von Nexa ist, beendet der Umzug, wenn es angehakt bleibt.'] : []),
+      ...(holders.others.length ? ['Programme außerhalb von Nexa vorher schließen (programs_close), sonst scheitert der Umzug.'] : []),
+    ]
+    return `\n\nDen Ordner halten offen:\n${lines.join('\n')}\n${hint.join(' ')}`
+  }
+
+  /** The move itself; each step undone again, last first, when a later one fails. `caller`: the chat that asked, still in its turn. */
+  private async executeRelocation(from: string, to: string, moveIt: boolean, ends: Ends, caller: string | null): Promise<string> {
     const { sessions, projects } = this.deps
+    const caseOnly = folderKey(from) === folderKey(to)
     const working = await sessions.releaseFolder(from)
     if (working.length) throw new Error(`Inzwischen arbeiten Chats in dem Ordner: ${this.titles(working)}.`)
     this.deps.releaseTrees(from)
+    const done: string[] = []
+    for (const terminal of ends.terminals) {
+      this.deps.terminals.kill(terminal.id)
+      done.push(`Terminal von „${this.title(terminal.sessionId)}“ (PID ${terminal.pid}) beendet`)
+    }
+    for (const proc of ends.processes) {
+      await this.deps.programs.close(proc.pid, true).then(
+        () => done.push(`${proc.name} (PID ${proc.pid}) beendet`),
+        (error: unknown) => done.push(`${proc.name} (PID ${proc.pid}) ließ sich nicht beenden: ${message(error)}`),
+      )
+    }
     // Planned anew: what the CLIs have may have changed since the user confirmed.
     const plan = await planCliRelocation(this.deps.cliFolders(), from, to)
     const undo: (() => Promise<void>)[] = []
-    const done: string[] = []
     try {
       let copied = false
       if (moveIt) {
-        if (await isEmptyDir(to)) await rmdir(to)
+        if (!caseOnly && (await isEmptyDir(to))) await rmdir(to)
         await mkdir(dirname(to), { recursive: true })
         const folder = await moveFolder(from, to)
         undo.push(() => folder.undo())
@@ -616,11 +769,6 @@ export class ManageOps {
       const chats = sessions.remapFolders(from, to, plan.movedFile)
       undo.push(async () => chats.undo())
       done.push(`Nexa: ${count(moved.projects.length, 'Projekt', 'Projekte')} und ${count(chats.ids.length, 'Chat', 'Chats')} angepasst`)
-      for (const id of moved.projects) {
-        const path = projects.get(id)?.path
-        const note = path ? await repairWorktrees(path, from, to) : null
-        if (note) done.push(note)
-      }
       if (copied) {
         await this.deps.trash(from).then(
           () => done.push(`Alter Ordner \`${from}\` im Papierkorb`),
@@ -630,10 +778,90 @@ export class ManageOps {
     } catch (error) {
       const failed: string[] = []
       for (const step of undo.reverse()) await step().catch((e: unknown) => failed.push(message(e)))
-      throw new Error(`${message(error)}\n${failed.length ? `Nicht alles ließ sich zurückbauen: ${failed.join('; ')}` : 'Alles ist zurückgebaut.'}`)
+      const code = (error as NodeJS.ErrnoException).code ?? ''
+      const locked = LOCKED.test(code) || LOCKED.test(message(error)) ? await this.lockedText(from) : ''
+      throw new Error(`${message(error)}\n${failed.length ? `Nicht alles ließ sich zurückbauen: ${failed.join('; ')}` : 'Alles ist zurückgebaut.'}${locked}`)
     }
+    done.push(...(await repairWorktreesAfterMove(to, from)))
     if (plan.skipped.length) done.push(...plan.skipped.map((line) => `Blieb: ${line}`))
-    return `Umgezogen:\n${done.map((line) => `- ${line}`).join('\n')}\n\nZurück geht es mit project_relocate von \`${to}\` nach \`${from}\`${moveIt ? '' : ' und moveFolder: false'}.`
+    const notes = [...plan.notes]
+    // MCP servers ended for the move: a chat gets them back with its CLI's next start.
+    for (const id of new Set(ends.processes.flatMap((p) => (p.sessionId ? [p.sessionId] : [])))) {
+      if (id === caller) {
+        notes.push('Deine MCP-Server aus dem Ordner sind beendet: Ruf nexa_reload auf, dann starten sie aus dem neuen Ordner.')
+      } else {
+        await sessions.stop(id).catch(() => undefined)
+        notes.push(`„${this.title(id)}“ startet seine CLI mit dem nächsten Prompt neu, mit seinen MCP-Servern aus dem neuen Ordner.`)
+      }
+    }
+    const check = await this.checkLines(to, false, true)
+    return [
+      `Umgezogen:\n${done.map((line) => `- ${line}`).join('\n')}`,
+      ...(notes.length ? [notes.map((line) => `- ${line}`).join('\n')] : []),
+      `Prüfung:\n${check.join('\n')}`,
+      `Zurück geht es mit project_relocate von \`${to}\` nach \`${from}\`${moveIt ? '' : ' und moveFolder: false'}.`,
+    ].join('\n\n')
+  }
+
+  /** Who holds the folder, for a move that failed on it. */
+  private async lockedText(folder: string): Promise<string> {
+    const holders = await this.holders(folder, []).catch(() => null)
+    const text = holders ? this.holdersText(holders) : ''
+    return text
+      ? `${text}\nDanach noch einmal versuchen; Terminals und Prozesse von Nexa bietet project_relocate selbst zum Beenden an.`
+      : '\n\nWer den Ordner hält, ließ sich nicht feststellen; oft ist es ein Virenscanner oder die Windows-Suche für einen Moment. Versuch es gleich noch einmal.'
+  }
+
+  // Checking chats and repositories ----------------------------------------------------------------
+
+  private async check(args: Args): Promise<ManageAnswer> {
+    const folder = str(args, 'project') ? this.project(str(args, 'project')).path : str(args, 'folder') ? resolve(str(args, 'folder')) : null
+    const lines = await this.checkLines(folder, args.repair === true, args.all !== true)
+    return ok(lines.join('\n'))
+  }
+
+  /**
+   * The check in lines: each chat in `folder` (null: all) whose folder is gone or whose conversation
+   * with Claude Code lies elsewhere than where Claude Code looks (`onlyProblems`: only those), with
+   * `repair` moved there; then the git repositories there with their state and broken worktrees.
+   */
+  private async checkLines(folder: string | null, repair: boolean, onlyProblems: boolean): Promise<string[]> {
+    const chats = await this.deps.sessions.checkChats(folder ?? undefined, repair)
+    const lines: string[] = []
+    let fine = 0
+    let misplaced = 0
+    for (const chat of chats) {
+      const issues: string[] = []
+      if (!chat.folderExists) issues.push(`sein Ordner \`${chat.folder}\` fehlt`)
+      const t = chat.transcript
+      if (t && t.found !== undefined) {
+        if (!t.found) issues.push(`sein Verlauf von Claude Code fehlt (gesucht: \`${t.expected}\`)`)
+        else if (t.repaired) issues.push(`sein Verlauf lag in \`${dirname(t.found)}\` und ist jetzt in \`${dirname(t.expected)}\``)
+        else {
+          misplaced++
+          issues.push(`sein Verlauf liegt in \`${dirname(t.found)}\` statt in \`${dirname(t.expected)}\`${t.error ? ` (verschieben schlug fehl: ${t.error})` : ''}`)
+        }
+      }
+      if (issues.length) lines.push(`- „${chat.title}“${chat.archived ? ' (archiviert)' : ''}: ${issues.join('; ')}`)
+      else {
+        fine++
+        if (!onlyProblems) lines.push(`- „${chat.title}“: passt`)
+      }
+    }
+    if (onlyProblems) lines.unshift(`- ${count(fine, 'Chat passt', 'Chats passen')}: Ordner da, Verlauf von Claude Code dort, wo er hingehört`)
+    if (misplaced && !repair) lines.push('- project_check mit repair: true holt die Verläufe dorthin, wo Claude Code sie sucht.')
+    const roots = folder ? [folder] : [...new Set(this.deps.projects.list().map((p) => p.path))]
+    const repos = new Map<string, string>()
+    for (const root of roots) {
+      if (!(await isDirectory(root))) continue
+      for (const repo of await findRepos(root, folder ? 4 : 1)) if (!repos.has(folderKey(repo.path))) repos.set(folderKey(repo.path), repo.path)
+      if (repos.size >= 60) break
+    }
+    for (const repo of repos.values()) {
+      const state = await repoState(repo)
+      if (!onlyProblems || /nicht findet|schlug fehl/.test(state)) lines.push(`- Repo \`${repo}\`: ${state}`)
+    }
+    return lines
   }
 
   // Pausing the other chats ------------------------------------------------------------------------
@@ -714,12 +942,29 @@ export class ManageOps {
     const pids = Array.isArray(args.pids) ? args.pids.filter((n): n is number => Number.isSafeInteger(n)) : []
     const folder = str(args, 'folder') ? resolve(str(args, 'folder')) : undefined
     if (!names.length && !pids.length && !folder) return fail('Name the programs (names, pids) or the folder they hold (folder).')
-    const found = pickPrograms(await this.deps.programs.list(), { names, pids, folder })
-    if (!found.length) return ok('No program fits (Nexa and what it started are left out: chats_pause ends those).')
+    const [programs, holders] = await Promise.all([this.deps.programs.list(), folder ? this.deps.lockers(folder).catch(() => [] as FolderLocker[]) : Promise.resolve([])])
+    const runs = this.deps.sessions.runPids()
+    // Nexa's terminals and what its CLIs started may go too; the CLIs themselves end with chats_pause.
+    const found = pickPrograms(programs, { names, pids, folder, holders: holders.map((h) => h.pid), nexaChildren: { except: new Set(runs.map((r) => r.pid)) } })
+    if (!found.length) return ok('No program fits (Nexa itself and the CLIs of its chats are left out: chats_pause ends those).')
+    const own = ownProcesses(programs)
+    const byPid = new Map(programs.map((p) => [p.pid, p]))
+    const terminals = this.deps.terminals.processes()
+    /** Who in Nexa started it: a terminal of a chat, or a chat's CLI. */
+    const startedBy = (pid: number): string => {
+      if (!own.has(pid)) return ''
+      for (let at = byPid.get(pid), i = 0; at && i < 64; at = at.parentPid !== null ? byPid.get(at.parentPid) : undefined, i++) {
+        const terminal = terminals.find((t) => t.pid === at!.pid)
+        if (terminal) return `von Nexa: im Terminal von „${this.title(terminal.sessionId)}“ · `
+        const run = runs.find((r) => r.pid === at!.pid)
+        if (run) return `von Nexa: unter der CLI von „${this.title(run.sessionId)}“ · `
+      }
+      return 'von Nexa gestartet · '
+    }
     const table = rows(
       found,
       (p) => `${p.name} (PID ${p.pid})`,
-      (p) => (p.commandLine ?? p.path ?? '').slice(0, 300),
+      (p) => `${startedBy(p.pid)}${holders.find((h) => h.pid === p.pid)?.path ?? p.commandLine ?? p.path ?? ''}`.slice(0, 300),
     )
     const force = args.force === true
     if (!confirmed) {

@@ -63,7 +63,8 @@ import type {
 } from '@shared/types'
 import { firstLine, searchTerms } from '@shared/utils'
 import type { AccountService } from '../accounts/account-service'
-import { claudePaths, codexPaths } from '../accounts/cli-files'
+import { emptyMergeLog, mergeFolder } from '../accounts/claude-merge'
+import { claudePaths, claudeProjectKey, codexPaths } from '../accounts/cli-files'
 import { claudeSessionFiles, codexRollouts, codexThreadFiles, diskSize, antigravityResumable, antigravitySessionFiles } from '../accounts/conversation-files'
 import { relocateClaudeSession } from '../accounts/session-move'
 import { copyClaudeSession, copyCodexThread, ensureClaudeSession, ensureCodexThread, findClaudeTranscript, findCodexRollout } from '../accounts/session-transfer'
@@ -129,6 +130,20 @@ interface SessionState {
 }
 
 /** A chat as the agents of other chats see it (Nexa's chat tools, mcp/chat-tools.ts). */
+/** A chat as `checkChats` found it. */
+export interface ChatCheck {
+  id: string
+  title: string
+  archived: boolean
+  folder: string
+  folderExists: boolean
+  /**
+   * Claude Code's transcript: where Claude Code looks for it, and, when it isn't there, where it lies
+   * (null: nowhere); `repaired` once it moved there, `error` when that failed.
+   */
+  transcript?: { expected: string; found?: string | null; repaired?: boolean; error?: string }
+}
+
 export interface PeerChat {
   id: string
   title: string
@@ -754,7 +769,7 @@ export class SessionService extends TypedEmitter<Events> {
       delete meta.cli.claude
       return
     }
-    const paths = link.configDir ? claudePaths(link.configDir, true) : this.accounts.claudePaths(this.accountFor(meta, 'claude'))
+    const paths = this.claudePathsOf(meta)
     const transcript = await findClaudeTranscript(paths.projectsDir, link.sessionId, from)
     if (transcript && !(await relocateClaudeSession(paths.projectsDir, transcript, link.sessionId, to))) {
       console.warn('[sessions] a copy of the conversation lies in the new folder already, Claude Code resumes that one', meta.id)
@@ -828,6 +843,89 @@ export class SessionService extends TypedEmitter<Events> {
       if ([own, ...(s.meta.dirs ?? []), s.meta.worktree?.path].some((dir) => dir && inFolder(dir, folder))) ids.push(s.meta.id)
     }
     return ids
+  }
+
+  /** The process of each chat's CLI that runs: what it started (MCP servers, shells) runs below it. */
+  runPids(): { sessionId: string; pid: number }[] {
+    return [...this.sessions.values()].flatMap((s) => (s.run?.alive && s.run.pid ? [{ sessionId: s.meta.id, pid: s.run.pid }] : []))
+  }
+
+  /** The Claude Code folders of the chat's account. */
+  private claudePathsOf(meta: SessionMeta) {
+    const link = meta.cli.claude
+    return link?.configDir ? claudePaths(link.configDir, true) : this.accounts.claudePaths(this.accountFor(meta, 'claude'))
+  }
+
+  /**
+   * For the chats in `folder` (all without one): whether their folder is there, and whether Claude
+   * Code's transcript lies where Claude Code looks for it (the project folder of the working directory),
+   * else where it lies. After folders moved, a chat whose transcript stayed behind starts anew.
+   * `repair`: such a transcript moves to where it belongs (as `move` does), unless the chat is at work.
+   */
+  async checkChats(folder?: string, repair = false): Promise<ChatCheck[]> {
+    const wanted = folder ? new Set(this.chatsIn(folder)) : null
+    const checks: ChatCheck[] = []
+    for (const s of this.sessions.values()) {
+      const meta = s.meta
+      const project = this.projects.get(meta.projectId)
+      if (!project || (wanted && !wanted.has(meta.id))) continue
+      const cwd = this.cwdOf(meta, project)
+      const check: ChatCheck = {
+        id: meta.id,
+        title: meta.title,
+        archived: !!meta.archived,
+        folder: cwd,
+        folderExists: await stat(cwd).then(
+          (st) => st.isDirectory(),
+          () => false,
+        ),
+      }
+      const link = meta.cli.claude
+      // A fork reads the other chat's transcript; one in WSL lies in the distribution.
+      if (link && !link.fork && !wslLocation(cwd)) {
+        const { projectsDir } = this.claudePathsOf(meta)
+        const expected = join(projectsDir, claudeProjectKey(cwd), `${link.sessionId}.jsonl`)
+        const there = await stat(expected).then(
+          (st) => st.isFile(),
+          () => false,
+        )
+        check.transcript = there ? { expected } : { expected, found: await findClaudeTranscript(projectsDir, link.sessionId, cwd) }
+        const found = check.transcript.found
+        if (repair && found && !this.isBusy(meta.id)) {
+          try {
+            // Its CLI has the transcript open where it was.
+            if (s.run) await this.stop(meta.id)
+            await relocateClaudeSession(projectsDir, found, link.sessionId, cwd)
+            check.transcript.repaired = true
+          } catch (error) {
+            check.transcript.error = error instanceof Error ? error.message : String(error)
+          }
+        }
+      }
+      checks.push(check)
+    }
+    return checks
+  }
+
+  /**
+   * Claude Code's memory of the folder `from` into that of the folder the chat works in now (after it
+   * moved): copied, or moved; never over a memory file there (claude-merge.ts). Null when there was none.
+   */
+  async takeMemory(id: string, from: string, mode: 'copy' | 'move'): Promise<{ files: number; conflicts: string[] } | null> {
+    const meta = (await this.loaded(id)).meta
+    const project = this.projects.get(meta.projectId)
+    if (!project || (meta.provider !== 'claude' && !meta.cli.claude)) return null
+    const { projectsDir } = this.claudePathsOf(meta)
+    const source = join(projectsDir, claudeProjectKey(from), 'memory')
+    const target = join(projectsDir, claudeProjectKey(this.cwdOf(meta, project)), 'memory')
+    const isDirectory = await stat(source).then(
+      (st) => st.isDirectory(),
+      () => false,
+    )
+    if (folderKey(source) === folderKey(target) || !isDirectory) return null
+    const log = emptyMergeLog()
+    await mergeFolder(source, target, log, { copy: mode === 'copy' })
+    return { files: log.moved.length + log.copied.length + log.appended.length, conflicts: log.conflicts }
   }
 
   /**

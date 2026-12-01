@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { PROVIDER_IDS } from '@shared/chat'
@@ -45,6 +46,7 @@ import { grantFor, nexaServerSpec } from './mcp/nexa-tools'
 import { NotifyTool } from './mcp/notify-tool'
 import { ReloadTool } from './mcp/reload-tool'
 import type { CliFolders } from './accounts/project-relocate'
+import { findFolderLockers } from './lib/folder-lockers'
 import { closeProgram, listPrograms } from './lib/programs'
 import { ManageOps } from './services/manage-ops'
 import { keepCliCacheIn } from './providers/cli-cache'
@@ -386,7 +388,14 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
           return []
         }
       })
-    return { claude: paths('claude', (id) => accounts.claudePaths(id)), codex: paths('codex', (id) => accounts.codexPaths(id)) }
+    const home = homedir()
+    return {
+      claude: paths('claude', (id) => accounts.claudePaths(id)),
+      codex: paths('codex', (id) => accounts.codexPaths(id)),
+      // Git's global config where Git looks for it.
+      gitConfigs: [process.env.GIT_CONFIG_GLOBAL || join(home, '.gitconfig'), join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'git', 'config')],
+      home,
+    }
   }
   const manageOps = new ManageOps({
     projects,
@@ -396,6 +405,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     trash: (path) => shell.trashItem(path),
     releaseTrees: (folder) => files.release(folder),
     programs: { list: listPrograms, close: closeProgram },
+    terminals,
+    lockers: (folder) => findFolderLockers(folder),
   })
   manageTools = new ManageTools({
     run: (caller, tool, args, confirmed) => manageOps.run(caller, tool, args, confirmed),

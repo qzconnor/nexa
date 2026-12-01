@@ -82,8 +82,12 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/update-service.ts` | Updates aus den GitHub-Releases (electron-updater, Suche nach 10 s und alle 4 h), Versionshinweise über die GitHub-API bzw. den Atom-Feed: die neuesten 10 mit jeder Suche (auch ohne Updater, z. B. in der Entwicklung), gemerkt in `release-notes.json`, ältere seitenweise auf Anfrage; Kanäle `updates:*` in `updates-ipc.ts` |
 | `mcp/*` | Nexa-MCP-Server (Streamable HTTP): `render_*`, `browser_*`, `chat_*` mit `sessions_search` und `limits` (`nexa-tools.ts`), ein Token je Run nennt den Chat (`McpCaller`); `chat-tools.ts` lässt die Agents andere Chats beim Namen finden, durchsuchen (`SessionService.search`), lesen, anschreiben und anlegen (über `SessionService.sendFromChat`, auch Claude ↔ Codex), auch die der gekoppelten Geräte („Gerät › Titel“, ID `<Instanz>:<Session>`, über `DeviceChatPeers` aus `remote/remote-chats.ts`), wobei ein Name zuerst unter den eigenen Chats gesucht wird; `limits-tool.ts` nennt die Limits des Accounts, mit dem der Chat läuft, und die der anderen Accounts (dabei, solange der Server läuft); `ask-tool.ts` zeigt mit `ask_user` ein Formular im Chat des Aufrufers und wartet auf die Antwort (`SessionService.ask`, ebenso dabei); `notify-tool.ts` schickt mit `notify` eine Benachrichtigung, die zum Chat führt, auf Wunsch mit Knöpfen, deren Wahl der Agent abwartet (`NotificationService.fromAgent`, ebenso dabei); `manage-tools.ts` ordnet Nexa (Projekte, Trenner, Chats verschieben, archivieren, löschen, Projekte umziehen, andere Chats anhalten, Papierkorb, Programme schließen; Schalter „Nexa ordnen“, siehe „Nexa ordnen“) und fragt vor allem, was sich nicht einfach zurücknehmen lässt, im Chat des Aufrufers; `reload-tool.ts` startet mit `nexa_reload` die CLI des eigenen Chats nach dem Turn neu (`SessionService.reloadAfterTurn`, wie „Neu laden“); `mcp-server.ts` meldet lange Aufrufe (`ask_user`, Bestätigungen) alle 20 s als `notifications/progress`, damit die CLI nicht nach 5 Minuten aufgibt, beendet jeden Stream mit einer Antwort und bricht einen Aufruf ab, den der Client mit `notifications/cancelled` aufgibt (dazu `SessionService.callSignal`, wenn Nexa den Turn anhält); jedes dieser Werkzeuge lässt sich unter Einstellungen › Nexa-Werkzeuge einzeln abschalten (`tools.disabled`, Katalog in `shared/nexa-tools.ts`, den `nexa-tools.test.ts` mit dem Server abgleicht): der Server listet es dann nicht und lehnt Aufrufe ab; `tool-grant.ts` legt fest, welche Werkzeuge die CLIs ohne Rückfrage nutzen; `call-log.ts` merkt sich die Argumente der Aufrufe eines ACP-Chats für Agents, die sie nicht nennen (Antigravity nennt sie, Nexa leert das Protokoll dort nur) |
 | `services/manage-ops.ts` | Was die Werkzeuge zum Ordnen auf diesem Gerät tun (`ManageOps.run`): Antwort in Worten oder ein Formular zum Bestätigen, die zweite Ausführung mit der Antwort handelt; nie eine Ausnahme |
-| `accounts/project-relocate.ts` | Was die CLIs von einem Ordner halten, der umzieht: Projektordner von Claude Code samt Memory (umbenannt oder zusammengeführt, `relocated`-Einträge), `.claude.json`, Vertrauenseinträge von Codex in `config.toml`; erst geplant (Probelauf), dann Schritt für Schritt mit Rückbau (`runSteps`); `moveFolder` verschiebt oder kopiert über Laufwerke |
-| `lib/programs.ts` | Laufende Programme (Windows `Win32_Process`, sonst `ps`), nach Name, PID oder Ordner gewählt, ohne Nexa und seine Kindprozesse; schließen über `taskkill` bzw. Signale |
+| `accounts/project-relocate.ts` | Was die CLIs von einem Ordner halten, der umzieht: Projektordner von Claude Code samt Memory (umbenannt oder zusammengeführt, `relocated`-Einträge), `.claude.json` mit den Pfaden der MCP-Server, `.mcp.json` und `.claude/settings*.json` im Ordner, Vertrauen und MCP-Server von Codex in `config.toml`, `safe.directory` und `includeIf "gitdir:…"` der globalen Git-Konfiguration; erst geplant (Probelauf), dann Schritt für Schritt mit Rückbau (`runSteps`); `moveFolder` verschiebt oder kopiert über Laufwerke |
+| `accounts/claude-merge.ts` | Bringt einen Projektordner von Claude Code in einen, den es schon gibt (Umzug auf einen vorhandenen, Memory beim Verschieben eines Chats): Datei für Datei, nie über eine vorhandene, `MEMORY.md` als Vereinigung, Konflikte gemeldet, mit Rückbau |
+| `lib/path-spelling.ts` | Pfade in der Schreibweise der Festplatte (`trueCase`, Windows) und `replaceFolder`, das einen Ordner in Text als ganzen Pfad ersetzt (`\\`, `\`, `/`) |
+| `lib/git-repos.ts` | Git-Repositorys und Worktrees in einem Ordner, `git worktree repair` nach einem Umzug in beide Richtungen, Zustand eines Repos für `project_check` |
+| `lib/folder-lockers.ts` | Welche Prozesse einen Ordner offen halten (Windows: `NtQueryInformationFile` über PowerShell), für Umzug und `programs_close` |
+| `lib/programs.ts` | Laufende Programme (Windows `Win32_Process`, sonst `ps`), nach Name, PID, Ordner oder als Halter gewählt, ohne Nexa selbst; was Nexa gestartet hat (Terminals, MCP-Server unter den CLIs) nur auf Wunsch und ohne die CLIs; schließen über `taskkill` bzw. Signale |
 | `browser/browser-tabs.ts` | Tabs der Browser je Chat (`browser-tabs.json`): welche Seiten, welche gezeigt, wer sie geöffnet hat |
 | `browser/browser-control.ts` | Aus dem Claude Manager: steuert die Seiten für die Agents über das DevTools-Protokoll (`page-driver.ts`, Frames, Netzwerk, Routen, Dialoge, Emulation), Protokoll, Übernehmen |
 | `browser/browser-tools/*` | Die `browser_*`-Werkzeuge (aus dem Claude Manager), `BROWSER_INSTRUCTIONS` für den Server |
@@ -313,12 +317,19 @@ Chats eines anderen Geräts („Gerät › Titel“) geht über `manage.run` dor
   (`SessionService.afterTurn`): Dann endet die CLI, damit sie den Ordner loslässt, und die Arbeit läuft.
   Ein angehaltener Turn lässt sie fallen, mit Hinweis. Das Ergebnis eines Umzugs kommt als nächster
   Prompt („Mach weiter.“).
-- **Umziehen** (`project_relocate`): Probelauf (`dryRun`) zeigt den Plan; der Umzug beendet die
-  ruhenden CLIs und `!`-Befehle im Ordner (`releaseFolder`), lässt die Dateibäume los, plant die
-  Dateien der CLIs neu, verschiebt den Ordner (anderes Laufwerk: kopiert, der alte in den Papierkorb),
-  passt Projekte, Trenner und Chats an (`remapFolders`) und repariert Git-Worktrees. Scheitert ein
-  Schritt, baut Nexa alle davor in umgekehrter Reihenfolge zurück. Chats, die im Ordner arbeiten,
-  verhindern den Umzug; `moveFolder: false` ändert nur die Pfade.
+- **Umziehen** (`project_relocate`): Probelauf (`dryRun`) zeigt den Plan und wer den Ordner hält
+  (`lib/folder-lockers.ts`, `lib/programs.ts`); das Formular bietet Terminals von Nexa und was Nexa sonst
+  im Ordner gestartet hat (MCP-Server unter einer CLI) zum Beenden an. Der Umzug beendet die ruhenden
+  CLIs und `!`-Befehle im Ordner (`releaseFolder`) und die angehakten Terminals und Prozesse, lässt die
+  Dateibäume los, plant die Dateien der CLIs neu, verschiebt den Ordner (anderes Laufwerk: kopiert, der
+  alte in den Papierkorb; nur andere Groß- und Kleinschreibung: umbenannt), passt Projekte, Trenner und
+  Chats an (`remapFolders`), repariert Git-Worktrees und prüft am Ende wie `project_check`. Scheitert ein
+  Schritt, baut Nexa alle davor in umgekehrter Reihenfolge zurück und nennt bei einem gesperrten Ordner,
+  wer ihn hält. Chats, die im Ordner arbeiten, verhindern den Umzug; `moveFolder: false` ändert nur die
+  Pfade und holt nach, was ein früherer Lauf liegen ließ.
+- **Prüfen** (`project_check`): `SessionService.checkChats` sagt je Chat, ob sein Ordner da ist und ob
+  das Transkript von Claude Code dort liegt, wo Claude Code es sucht, und holt es mit `repair` dorthin;
+  `lib/git-repos.ts` gibt Zweig, Änderungen und verlorene Worktrees der Repos.
 - **Ruhe herstellen** (`chats_pause`): Die CLIs aller anderen Chats enden, keiner startet, bis der
   Halter `chats_resume` ruft, sein Turn endet oder 60 Minuten vergehen (`pauseOthers`, `pausedBy`).
   Mit `interrupt` werden auch arbeitende Chats unterbrochen; sie machen danach mit dem Prompt nach

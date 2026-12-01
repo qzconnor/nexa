@@ -132,6 +132,11 @@ export class Terminals extends TypedEmitter<{ data: [id: string, data: string, e
     return [...this.entries.values()].map((e) => ({ ...e.info }))
   }
 
+  /** The shells that run, with their process: what holds a folder may be one of them or run in one. */
+  processes(): { id: string; sessionId: string; pid: number; cwd: string }[] {
+    return [...this.entries.values()].flatMap((e) => (e.pty?.pid ? [{ id: e.info.id, sessionId: e.info.sessionId, pid: e.pty.pid, cwd: e.info.cwd }] : []))
+  }
+
   async create(sessionId: string, size: TerminalSize): Promise<TerminalInfo> {
     if (this.disposed) throw new Error('Nexa wird beendet.')
     const target = this.target(sessionId)
