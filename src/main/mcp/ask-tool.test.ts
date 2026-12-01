@@ -47,6 +47,20 @@ describe('formRequest', () => {
       }),
     ).toThrow(/twice/)
   })
+
+  it('makes a checklist a multiselect with detail lines, its rows ticked unless said otherwise', () => {
+    const rows = [{ value: 'a.log', detail: '12 KB' }, { value: 'b.log', checked: false }, 'c.log', { value: 'a.log' }, { value: ' ' }]
+    expect(formRequest({ title: 'Aufräumen', fields: [{ key: 'files', label: 'Dateien', type: 'checklist', items: rows }] }).fields).toEqual([
+      { key: 'files', label: 'Dateien', type: 'multiselect', checklist: true, options: ['a.log', 'b.log', 'c.log'], details: ['12 KB', '', ''], default: ['a.log', 'c.log'] },
+    ])
+  })
+
+  it('takes two thousand rows, not more', () => {
+    const items = Array.from({ length: 2000 }, (_, i) => ({ value: `datei-${i}` }))
+    expect(formRequest({ title: 'T', fields: [{ key: 'f', label: 'F', type: 'checklist', items }] }).fields[0]?.options).toHaveLength(2000)
+    expect(() => formRequest({ title: 'T', fields: [{ key: 'f', label: 'F', type: 'checklist', items: [...items, { value: 'zu viel' }] }] })).toThrow(/at most 2000/)
+    expect(() => formRequest({ title: 'T', fields: [{ key: 'f', label: 'F', type: 'checklist', items: [] }] })).toThrow(/needs items/)
+  })
 })
 
 describe('askResult', () => {

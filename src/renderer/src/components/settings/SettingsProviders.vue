@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { attempt } from '@/lib/errors'
+import { useProjectsStore } from '@/stores/projects'
 import { useProvidersStore } from '@/stores/providers'
 import type { SettingsAnchor } from '@/lib/settings-index'
 import { useSettingsStore } from '@/stores/settings'
@@ -23,7 +24,11 @@ const ARGS_EXAMPLE: Record<ProviderId, string> = { claude: 'z. B. --add-dir ../s
 
 const store = useSettingsStore()
 const providers = useProvidersStore()
+const projects = useProjectsStore()
 const s = computed(() => store.settings)
+/** No project set, or one that is gone: new chats go into the first of the sidebar. */
+const FIRST_PROJECT = 'first'
+const defaultProject = computed(() => (projects.get(s.value.defaults.projectId) ? s.value.defaults.projectId : FIRST_PROJECT))
 
 function update(patch: DeepPartial<AppSettings>): void {
   void attempt(() => store.update(patch), 'Speichern fehlgeschlagen')
@@ -93,6 +98,22 @@ async function pickCli(id: ProviderId): Promise<void> {
           <SelectTrigger :class="selectClass" aria-label="Freigaben für neue Chats"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem v-for="(mode, id) in PERMISSION_MODES" :key="id" :value="id">{{ mode.label }}</SelectItem>
+          </SelectContent>
+        </Select>
+      </SettingField>
+      <SettingField
+        anchor="providers.projectId"
+        label="Projekt"
+        description="Wohin neue Chats kommen, wenn du keines wählst, etwa auf der Startseite und mit der Befehlspalette."
+      >
+        <Select
+          :model-value="defaultProject"
+          @update:model-value="(id) => update({ defaults: { projectId: id === FIRST_PROJECT ? '' : String(id) } })"
+        >
+          <SelectTrigger :class="selectClass" aria-label="Projekt für neue Chats"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem :value="FIRST_PROJECT">Das erste der Seitenleiste</SelectItem>
+            <SelectItem v-for="project in projects.projects" :key="project.id" :value="project.id">{{ project.name }}</SelectItem>
           </SelectContent>
         </Select>
       </SettingField>

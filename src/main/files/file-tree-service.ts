@@ -945,6 +945,14 @@ export class FileTreeService extends TypedEmitter<Events> {
     }
   }
 
+  /**
+   * Lets go of the trees in `folder`, which is about to move: on Windows a watcher holds its folder
+   * open. The windows' next `watch` takes them up again, by then at their new place.
+   */
+  release(folder: string): void {
+    for (const [key, watched] of [...this.watched]) if (isInside(watched.path, folder)) this.unwatch(key)
+  }
+
   dispose(): void {
     for (const child of this.greps.values()) child.kill()
     this.greps.clear()

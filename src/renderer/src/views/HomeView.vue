@@ -2,7 +2,7 @@
 import { MonitorIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import type { PermissionMode, ProviderId } from '@shared/chat'
-import { PROVIDERS } from '@shared/providers'
+import { PROVIDERS, supportedMode } from '@shared/providers'
 import type { AppSettings, DeepPartial } from '@shared/types'
 import { wslLocation, type WslDistroInfo } from '@shared/wsl'
 import AppLogo from '@/components/common/AppLogo.vue'
@@ -39,11 +39,6 @@ const api = useDeviceApi()
 const devices = useDevicesStore()
 const deviceName = computed(() => (device ? (devices.devices.find((d) => d.id === device)?.name ?? 'dem anderen Gerät') : null))
 const canStart = computed(() => devices.can(device, 'prompt'))
-
-/** A mode the CLI knows: Codex has no "auto", for example. */
-function supportedMode(id: ProviderId, value: PermissionMode): PermissionMode {
-  return PROVIDERS[id].permissionModes.includes(value) ? value : 'ask'
-}
 
 const provider = ref<ProviderId>(settings.settings.defaults.provider)
 const model = ref(settings.settings[provider.value].model)
@@ -132,7 +127,8 @@ const distros = ref<WslDistroInfo[]>([])
 if (!device) void window.api.app.wslDistros().then((list) => (distros.value = list), () => undefined)
 const environments = computed(() => !device && distros.value.length > 0)
 const envOf = (path: string): string | null => wslLocation(path)?.distro.toLowerCase() ?? null
-const picked = computed(() => projects.get(ui.homeProjectId))
+// Nothing picked yet: the default project of the settings, else the first in the sidebar.
+const picked = computed(() => projects.get(ui.homeProjectId) ?? projects.get(settings.settings.defaults.projectId))
 const environment = ref<string | null>(picked.value ? (wslLocation(picked.value.path)?.distro ?? null) : null)
 const inEnvironment = (path: string) => !environments.value || envOf(path) === (environment.value?.toLowerCase() ?? null)
 

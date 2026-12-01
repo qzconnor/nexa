@@ -72,5 +72,21 @@ export const useComposerStore = defineStore('composer', () => {
     return list
   }
 
-  return { draftOf, liveDraft, saveDraft, attach, detach, insert, filesOf }
+  // The start page has no chat to read earlier prompts from: it walks through what was sent this run.
+  const sent: string[] = []
+  const SENT_MAX = 100
+
+  function remember(text: string): void {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    const at = sent.indexOf(trimmed)
+    if (at !== -1) sent.splice(at, 1)
+    sent.unshift(trimmed)
+    sent.length = Math.min(sent.length, SENT_MAX)
+  }
+
+  /** Prompts sent from any composer of this window this run, newest first. */
+  const recentPrompts = (): string[] => [...sent]
+
+  return { draftOf, liveDraft, saveDraft, attach, detach, insert, filesOf, remember, recentPrompts }
 })

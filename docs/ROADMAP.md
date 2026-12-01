@@ -305,6 +305,28 @@
       Werkzeug des Nexa-MCP-Servers einzeln (auch `limits`, `ask_user` und `notify`), die Browser-Werkzeuge
       in aufklappbaren Gruppen mit eigenem Schalter; was aus ist, listet der Server nicht und lehnt Aufrufe ab
       (`shared/nexa-tools.ts`, `tools.disabled`)
+- [x] Nexa ordnen (Schalter „Nexa ordnen“ unter Einstellungen › Nexa-Werkzeuge): Agents legen Projekte und
+      Trenner an, benennen sie um, ändern ihren Ordner, entfernen sie und setzen das Projekt für neue Chats;
+      sie verschieben Chats (samt Unterhaltung von Claude Code), archivieren und löschen sie nach einer
+      Checkliste im Chat. Dazu:
+  - [x] Projekt umziehen (`project_relocate`): Ordner verschieben (auch über Laufwerke), Chats, Projekte
+        und Trenner anpassen, Projektordner von Claude Code samt Memory umbenennen, `.claude.json` und die
+        Vertrauenseinträge von Codex umschreiben, Git-Worktrees reparieren; mit Probelauf und Rückbau
+  - [x] Ruhe herstellen (`chats_pause`): die CLIs der anderen Chats beenden und danach weiterlaufen lassen
+  - [x] In den Papierkorb und Programme schließen, jeweils nach einer Checkliste
+  - [x] Auf gekoppelten Geräten: Projekte und Chats dort ordnen (`manage.run`), gefragt wird hier
+- [x] Projekt für neue Chats einstellbar (Einstellungen › CLIs › Neue Chats) statt immer des ersten
+- [x] Freigaben ab Werk „Auto“ (Codex: „Dateien bearbeiten“), wie in den CLIs
+- [x] `ask_user` ohne Abbruch nach 5 Minuten (Fortschritt über den MCP-Server, Zeitlimit von einem Tag),
+      Checklisten mit bis zu 2000 Zeilen, Formulare auch auf anderen Geräten beantworten
+- [x] `nexa_reload`: der Agent startet seine CLI selbst neu, wenn Werkzeuge oder Einstellungen fehlen
+- [x] Frühere Prompts mit ↑ und ↓ im Eingabefeld; den Vorschlag der CLI nimmt auch →
+- [x] Agents und Shells im Hintergrund in der Seitenleiste (Kreisel am Chat, die Anzahl im Tooltip); die
+      Farbe des Accounts als Punkt am Logo der CLI
+- [x] Behoben: Claude Code fand in Nexa-Chats seine Artifact-Werkzeuge nicht (für SDK-Starts ab Werk aus)
+- [x] Behoben: „Außerhalb von Nexa weitergeführt“ nach einem Turn, dessen letzte Antwort Claude Code erst
+      nach dem Ende ins Transkript schrieb; ein Chat mit Agent im Hintergrund verlor dabei seine CLI und
+      damit dessen Rückfragen
 
 ## Als Nächstes
 
@@ -344,6 +366,13 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
         Reihenfolge des Posteingangs; auch als Befehl in der Schnellsuche.
 
 ## Später
+
+- [ ] **Nexa ordnen, was noch fehlt**:
+  - [ ] Passwörter einmalig abfragen, ohne dass sie im Verlauf oder beim Agent landen (ein Feld, dessen Wert
+        Nexa nur an einen Befehl weitergibt)
+  - [ ] Befehle als Administrator über die Rückfrage von Windows (UAC), etwa für Ordner unter
+        `Program Files`
+  - [ ] Agents im Hintergrund in der Seitenleiste einzeln zeigen und öffnen, nicht nur ihre Zahl
 
 - [ ] **Menü des Symbols im Infobereich gestalten** (`main/window/tray.ts`). Farben, Schrift, Abstände und
       Ecken des nativen Menüs zeichnet das System selbst; Nexa bestimmt dort nur hell oder dunkel.

@@ -18,6 +18,11 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 - **Eingabe**: `{"type":"user","uuid":"…","message":{"role":"user","content":[…]}}` je Zeile, Bilder als
   `image`-Blöcke (Base64).
+- **MCP-Server von Nexa** in `--mcp-config` mit `timeout` (ms, ein Tag): Ohne ihn gibt Claude Code einen
+  Aufruf eines HTTP-Servers nach 5 Minuten ohne Antwort oder Fortschrittsmeldung auf
+  (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`), einen stdio-Server nach 30 Minuten; ein Formular (`ask_user`) oder
+  eine Bestätigung von Nexa wartet aber, bis der Nutzer zurück ist. Dazu schickt der Server Fortschritt
+  (siehe „Nexa-MCP-Server“).
 - **Warteschlange** (geprüft mit 2.1.330): Zu jeder Eingabe mit `uuid` meldet Claude Code
   `{"type":"command_lifecycle","command_uuid":…,"state":…}`: `queued`, `started`, `completed` oder
   `cancelled`. Eine Nachricht, die während eines Turns kommt, bleibt `queued` und wird am nächsten
@@ -268,6 +273,13 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 Was Claude Code mit seinem Werkzeug `Artifact` auf claude.ai veröffentlicht (Seiten und Dokumente), listet
 Nexa je Account auf der Seite „Artefakte“ (`main/artifacts/artifact-service.ts`, wie der Claude Manager).
 
+- **Werkzeuge im Chat** (geprüft mit 2.1.332): Mit `CLAUDE_CODE_ENTRYPOINT=sdk-ts` (wie Nexa startet) lässt
+  Claude Code `Artifact`, `ArtifactComments` und `ArtifactData` ab Werk weg (Grund `sdk_default_off`);
+  `ToolSearch` findet sie dann nicht. `CLAUDE_CODE_ARTIFACT=1` hebt das auf, Nexa setzt es, wenn der
+  Nutzer die Variable nicht selbst gesetzt hat (`claudeArtifactEnv`). Weiter gelten die Schalter von
+  Claude Code (`enableArtifact: false`, `CLAUDE_CODE_DISABLE_ARTIFACT`), sein Feature-Flag, die Richtlinie
+  der Organisation (`allow_cobalt_plinth`) und ein Login über claude.ai.
+
 - **Liste**: `GET https://api.anthropic.com/api/frame/artifacts?rel=all|shared&kind=page,document&sort=last_viewed&limit=200`
   (weitere Seiten mit `page_token` aus `next_page_token`), Kopfzeilen wie Claude Code: `Authorization:
   Bearer <accessToken>`, `anthropic-beta: oauth-2025-04-20`, `X-Frame-CP: go`, `X-Frame-Surface: code`,
@@ -336,7 +348,8 @@ Was Claude Code selbst speichert und Nexa beim Übernehmen liest (`claude-transc
 - Titel: `custom-title` (`/rename`), `ai-title`, älter `summary`; `relocated.relocatedCwd`, wenn die
   Session in einen anderen Ordner zog (`--resume` geht nur von dort). Nexa schreibt diesen Eintrag
   selbst, wenn es einen Chat verschiebt (`{"type":"relocated","sessionId","relocatedCwd"}`), nachdem das
-  Transkript und der Ordner `<id>/` daneben in den Projektordner des neuen Ordners gewandert sind.
+  Transkript und der Ordner `<id>/` daneben in den Projektordner des neuen Ordners gewandert sind, und für
+  jede Session eines Projektordners, der mit `project_relocate` umzieht (siehe „Nexa ordnen“).
 - Hintergrund-Agents: das `tool_result` ist „Async agent launched …“, das Ende ein Eintrag des Nutzers
   mit `<task-notification>` (`<tool-use-id>`, `<status>` `completed`/`failed`/`killed`, `<summary>`,
   `<result>`). Die Arbeit eines Subagents liegt in `<id>/subagents/agent-<agentId>.jsonl`, sein Aufruf in
@@ -355,6 +368,10 @@ Was Claude Code selbst speichert und Nexa beim Übernehmen liest (`claude-transc
   später mit älterer oder ohne Zeit), und schneidet nach dem letzten Turn-Ende ab: Ein Turn, der noch
   läuft, kommt erst, wenn er fertig ist. Ergebnisse und Benachrichtigungen zu Aufrufen, die der Chat schon
   hat (ein Hintergrund-Agent aus Nexa), landen auf diesen Items. Gleiche mtime: nicht neu gelesen.
+  Claude Code schreibt die letzte `assistant`-Zeile eines Turns mitunter erst nach dem `result` des Streams
+  ins Transkript, also nach `synced`. Bringt ein Abgleich nur Items, die der Chat schon hat, und das
+  Turn-Ende, ist das kein Weiterführen außerhalb: Nexa rückt nur `synced` vor, ohne Hinweis und ohne die
+  CLI zu beenden.
 
 ### Laufende Sitzungen (`<config>/sessions/<pid>.json`)
 
@@ -472,8 +489,9 @@ Ein Prozess je Account für alle seine Sessions, JSON-RPC 2.0 über stdio
     codex-cli 0.169: Codex schickt den Header bei jeder Anfrage, zwei Threads eines App-Servers jeweils
     ihren eigenen; `thread/resume` (auch nach `thread/unsubscribe`) verbindet den Server neu mit dem
     Token aus der Resume-Konfiguration. Das Token landet nicht im Rollout.
-  - `mcp_servers.nexa.tool_timeout_sec = 900`: Codex bricht MCP-Aufrufe sonst nach etwa 60 s ab; ein
-    Browser-Werkzeug wartet z. B., solange der Nutzer den Browser übernommen hat.
+  - `mcp_servers.nexa.tool_timeout_sec = 86400` (ein Tag): Codex bricht MCP-Aufrufe sonst nach etwa 60 s
+    ab; ein Browser-Werkzeug wartet z. B., solange der Nutzer den Browser übernommen hat, ein Formular, bis
+    er geantwortet hat.
   - `mcp_servers.nexa.tools.<werkzeug>.approval_mode`: `approve` für die Werkzeuge ohne Rückfrage,
     `prompt` für die heiklen Browser-Werkzeuge (außer im Modus „Vollzugriff“).
   - `mcp_servers.<name>.enabled = false` für die MCP-Server, die im Projekt aus sind (nur Namen aus
@@ -1198,9 +1216,12 @@ hinausgreifen (Skripte, Cookies und Speicher, Uploads, Inhalte von Anfragen, Dat
 Anleitung für die Agents steht in `instructions` der Initialisierung (`BROWSER_INSTRUCTIONS`) und kurz im
 Systemprompt.
 
-Ein `tools/call` mit `Accept: text/event-stream` wird als SSE beantwortet: bis das Ergebnis kommt, hält
-alle 20 s ein Kommentar (`: keepalive`) die Verbindung offen, dann folgt `event: message` mit der
-JSON-RPC-Antwort. Browser-Aktionen können lange dauern (Warten auf die Seite, Übernahme durch den Nutzer).
+Ein `tools/call` mit `Accept: text/event-stream` wird als SSE beantwortet: bis das Ergebnis kommt, geht
+alle 20 s etwas über die Verbindung, dann folgt `event: message` mit der JSON-RPC-Antwort. Hat der Aufruf
+`params._meta.progressToken`, ist es `notifications/progress { progressToken, progress }` (`progress`
+zählt hoch, ohne `total`): Das setzt die Wartezeit von Claude Code zurück, ein Kommentar nicht. Ohne Token
+hält ein Kommentar (`: keepalive`) die Verbindung offen. Browser-Aktionen, Formulare und Bestätigungen
+können lange dauern (Warten auf die Seite oder den Nutzer).
 
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,
@@ -1301,16 +1322,22 @@ nur Zahlen des Nutzers, die die Titelleiste ohnehin zeigt; es erreicht weder Cha
 `ask_user { title, description?, fields: [{ key, label, type, description?, options?, default?, required? }],
 submitLabel? }` (`mcp/ask-tool.ts`) zeigt im Chat des Aufrufers ein Formular und wartet auf die Antwort.
 Typen: `text`, `textarea`, `number`, `boolean`, `select` und `multiselect` (mit `options`), `path`
-(Ordner oder Datei, mit Auswahldialog). `formRequest` prüft die Felder (Titel, mindestens ein und höchstens
-20 Felder, eindeutige Schlüssel, Optionen für Auswahlen) und verwirft Vorgaben, die nicht zum Feld passen.
+(Ordner oder Datei, mit Auswahldialog), `checklist` (`items: [{ value, detail?, checked? }]`, beliebig viele
+Zeilen zum Abhaken, höchstens 2000; ohne `checked: false` abgehakt). `formRequest` prüft die Felder (Titel,
+mindestens ein und höchstens 20 Felder, eindeutige Schlüssel, Optionen für Auswahlen, höchstens 2000) und
+verwirft Vorgaben, die nicht zum Feld passen. Eine Checkliste steht im Chat als `multiselect` mit
+`checklist: true`, `details` (eine Zeile je Option) und den abgehakten als `default`: Ein Fenster oder die
+PWA, die nur Mehrfachauswahlen kennt, zeigt sie so auch. Das Fenster zeigt sie (und jede Mehrfachauswahl
+über 12 Optionen) als Liste mit Filter, „Alle“ und „Keine“; die Antwort nennt die abgehakten Werte.
 Das Ergebnis ist JSON mit den Werten (leere Felder fehlen, Zahlen als Zahlen), bei „Ablehnen“ ein Satz, dass
 der Nutzer abgelehnt hat; unbeantwortet (Turn angehalten, Run beendet) ein Fehler.
 
 Im Chat ist es eine `InteractionItem` mit `request.type: 'form'` (Id `ask:<uuid>`), die Nexa selbst
 beantwortet (`SessionService.ask`/`respond`), nicht die CLI. Solange sie offen ist, steht der Chat auf
 „wartet“, mit Meldung wie bei den Fragen der CLIs. Bricht die CLI den Aufruf ab (die Verbindung schließt vor
-der Antwort, `McpServerSpec.callTool` bekommt ein `AbortSignal`), verfällt das Formular. Codex wartet höchstens
-`tool_timeout_sec` (900 s). Wie `limits` hat es keinen eigenen Schalter und läuft ohne Rückfrage; es kommt
+der Antwort, `McpServerSpec.callTool` bekommt ein `AbortSignal`), verfällt das Formular. Beide CLIs warten
+einen Tag (`timeout` bzw. `tool_timeout_sec`), Claude Code dank der Fortschrittsmeldungen auch über die
+5 Minuten hinaus; beantworten lässt es sich auch auf einem gekoppelten Gerät. Wie `limits` hat es keinen eigenen Schalter und läuft ohne Rückfrage; es kommt
 nur für Verbindungen, die zu einem Chat gehören.
 
 ### Benachrichtigung (`notify`)
@@ -1325,7 +1352,7 @@ Knöpfe mit je 40 Zeichen (doppelte fallen weg).
 - **Mit `actions`** wartet der Aufruf auf die Wahl: `The user picked "<Knopf>".`, `The user dismissed the
   notification without picking an action.` (Toast geschlossen, Systemmeldung weggeklickt mit
   `reason: 'userCanceled'`; ins Info-Center gerutscht, `timedOut`, lässt sie sich dort noch beantworten)
-  oder nach `waitMinutes` (Vorgabe 10, höchstens 14: unter den 900 s, die Codex einem Aufruf lässt), dass
+  oder nach `waitMinutes` (Vorgabe 10, höchstens 14), dass
   niemand gewählt hat. Eine neuere Benachrichtigung desselben Chats (je Chat nur eine) beendet das Warten
   mit einem Hinweis darauf, ein angehaltener Turn (`AbortSignal`) oder gelöschter Chat mit einem Fehler.
 - Knöpfe der Systemmeldung sind Electrons `actions: [{ type: 'button', text }]` (Windows: Toast-XML), das
@@ -1338,6 +1365,46 @@ Knöpfe mit je 40 Zeichen (doppelte fallen weg).
 Wie `limits` und `ask_user` ohne eigenen Schalter beim Server und ohne Rückfrage (`NexaToolGrant`,
 `app`), nur für Verbindungen eines Chats. Chats geplanter Aufgaben bekommen im Systemprompt den Hinweis,
 dass niemand zusieht und `notify` der Weg zum Nutzer ist.
+
+### Nexa ordnen (`project_*`, `section_*`, `chat_*`, `chats_*`, `files_trash`, `programs_close`)
+
+Nur mit dem Schalter „Nexa ordnen“ (`tools.manageTools`), jedes einzeln abschaltbar
+(`mcp/manage-tools.ts`, `services/manage-ops.ts`). Jedes Werkzeug nimmt `device` (ein gekoppeltes Gerät);
+Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für den eigenen).
+
+| Werkzeug | Argumente | fragt |
+|---|---|---|
+| `project_list` | – | |
+| `project_create` | `path`, `name?`, `section?`, `createFolder?`, `default?` | |
+| `project_update` | `project`, `name?`, `section?`, `default?` (`path` lehnt es ab: `project_relocate`) | |
+| `project_remove` | `project` | ja |
+| `section_create` / `section_update` / `section_remove` | `name?`, `path?` (leer: keiner), `after?` / `section` | |
+| `chat_move` | `chats`, `project?`, `folder?` | |
+| `chat_archive` | `chats`, `archived?` (`false` holt zurück, ohne zu fragen) | ja, Checkliste |
+| `chat_delete` | `chats` | ja, Checkliste |
+| `project_relocate` | `project` oder `from`, `to`, `moveFolder?`, `dryRun?` | ja |
+| `chats_pause` / `chats_resume` | `interrupt?` / – | |
+| `files_trash` | `paths` | ja, Checkliste |
+| `programs_close` | `names?`, `pids?`, `folder?`, `force?` | ja, Checkliste |
+
+- **Bestätigen**: `ManageOps.run` antwortet `{ text, isError? }` oder `{ confirm: { title, description,
+  fields?, submitLabel } }`. `ManageTools` zeigt das als Formular (`SessionService.ask`) im Chat des
+  Aufrufers, auch wenn der Chat alles ohne Rückfrage darf, und ruft mit den Werten noch einmal auf; die
+  Checkliste heißt `items` und nennt die abgehakten Zeilen. Abgelehnt: `The user declined. Nothing
+  changed …`. Der eigene Chat wird weder archiviert noch gelöscht.
+- **`project_relocate`** ändert neben Nexas Projekten, Trennern und Chats (`cwd`, `dirs`, Worktree):
+  - Claude Code: jeden Projektordner `projects/<key>` des Ordners und seiner Unterordner (Name gleich
+    `claudeProjectKey(from)` oder mit `-` dahinter, und das `cwd` seiner Transkripte liegt im Ordner;
+    einer ohne Transkript nur mit genau dem Namen). Er wird umbenannt; gibt es den neuen schon, wandern
+    Dateien und Memory hinüber, was dort schon ist, bleibt. Jede gewanderte Session bekommt eine
+    `relocated`-Zeile mit ihrem neuen Ordner.
+  - `.claude.json`: die Schlüssel unter `projects` (mit `/`, wie Claude Code sie schreibt; einer, den es
+    für das Ziel schon gibt, bleibt) und die Pfade in `githubRepoPaths`.
+  - Codex `config.toml`: die Überschriften `[projects."…"]` bzw. `[projects.'…']` (Vertrauen), in der
+    Schreibweise, die sie hatten. Threads findet Codex über ihre Id, Antigravity CLI hält keine Pfade.
+  - Git: `git worktree repair` für die Worktrees der Repositorys darin.
+- **`chats_pause`**: Ein Chat mit gestoppter CLI startet nicht, solange die Pause gilt (Fehler beim Senden);
+  sie endet mit `chats_resume`, dem Ende des Turns des Halters oder nach 60 Minuten.
 
 ## nexa-server (Geräte)
 
@@ -1450,6 +1517,7 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
 | `chats.search` | `{ query, project? }` | `{ found: [{ chat, hit? }], total }` (höchstens 50) | `read` |
 | `chats.send` | `{ from, chain, to, text }` | `{ chat }`, wie er vor der Nachricht war | `prompt` |
 | `chats.new` | `{ from, chain, provider, text, title?, project?, near? }` | `{ id, title, project }` | `prompt` |
+| `manage.run` | `{ from, tool, args, confirmed? }` | `{ text, isError? }` oder `{ confirm }` (siehe „Nexa ordnen“) | `full` |
 
 - **`chats.*`**: die Werkzeuge der Agents (`chat_*`, „Nachrichten zwischen Chats“), mit Absicht getrennt von
   `invoke`. Nach der Stufe prüft der Host (`RemoteChatsHost`), ob das Gerät bestätigt ist, ob seine Einstellung
@@ -1458,6 +1526,11 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   Gerät dazu nimmt der Host aus seiner eigenen Liste. Texte höchstens 100 000 Zeichen; `near` ist der Name des
   Projekts des Absenders. `message` von Ablehnungen und Fehlern ist hier Englisch, für den Agent;
   `forbidden` der Stufe sagt `needs level <Stufe>`.
+- **`manage.run`**: ein Werkzeug zum Ordnen auf dem Host, für den Chat `from` des Geräts; nur mit dessen
+  Schalter `tools.manageTools`, nur Werkzeuge der Gruppe und je Werkzeug nur, wenn es an ist. `args` und
+  `confirmed` zusammen höchstens 1 MB JSON. Braucht es eine Bestätigung, kommt `{ confirm }` zurück; das
+  fragende Gerät zeigt das Formular in seinem Chat („… (auf „Gerät“)“) und ruft mit `confirmed` noch einmal.
+  Von den Feldern übernimmt es nur die, die es kennt. Eine Pause hält der Host unter `device:<Gerät>:<Chat>`.
 - **`invoke`**: `ch` ist ein IPC-Kanal (`sessions:send`, `settings:get` …), `args` seine Argumente (höchstens
   8). Der Host führt ihn mit dem Handler aus, den seine Fenster nutzen (`invokeHandler` in
   `src/main/ipc.ts`, mit einem Absender `{ sender: null, remote: true, device }`, den `remoteCaller`

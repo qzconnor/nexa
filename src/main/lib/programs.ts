@@ -1,0 +1,105 @@
+import { execFile } from 'node:child_process'
+import { basename } from 'node:path'
+import { promisify } from 'node:util'
+import { folderKey, inFolder } from '@shared/folders'
+
+const run = promisify(execFile)
+
+/**
+ * The programs running on this computer, for `programs_close`: by name, id, or whether they run from
+ * or in a folder (their executable or command line names it), which is what keeps a folder from
+ * moving more often than not. Nexa itself and what it started stay out of it.
+ */
+
+export interface ProgramInfo {
+  pid: number
+  /** As the system names its image (`Code.exe`, `node`). */
+  name: string
+  parentPid: number | null
+  path: string | null
+  commandLine: string | null
+}
+
+/** Processes no one should close from here: the system's own ones. */
+const SYSTEM = new Set(['system', 'idle', 'registry', 'smss.exe', 'csrss.exe', 'wininit.exe', 'winlogon.exe', 'services.exe', 'lsass.exe', 'svchost.exe', 'dwm.exe', 'fontdrvhost.exe', 'memory compression', 'launchd', 'kernel_task', 'systemd', 'init'])
+
+export async function listPrograms(): Promise<ProgramInfo[]> {
+  if (process.platform === 'win32') {
+    const script =
+      '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 30_000 })
+    const parsed: unknown = JSON.parse(stdout || '[]')
+    const list = Array.isArray(parsed) ? parsed : [parsed]
+    return list.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object') return []
+      const p = raw as Record<string, unknown>
+      if (typeof p.ProcessId !== 'number' || typeof p.Name !== 'string') return []
+      return [
+        {
+          pid: p.ProcessId,
+          name: p.Name,
+          parentPid: typeof p.ParentProcessId === 'number' ? p.ParentProcessId : null,
+          path: typeof p.ExecutablePath === 'string' ? p.ExecutablePath : null,
+          commandLine: typeof p.CommandLine === 'string' ? p.CommandLine : null,
+        },
+      ]
+    })
+  }
+  const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,comm=,args='], { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 })
+  return stdout.split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(line)
+    if (!match) return []
+    return [{ pid: Number(match[1]), parentPid: Number(match[2]), name: basename(match[3]!), path: match[3]!.startsWith('/') ? match[3]! : null, commandLine: match[4] || null }]
+  })
+}
+
+/** Nexa and everything it started (its CLIs, their shells): `chats_pause` ends those, not this. */
+export function ownProcesses(programs: readonly ProgramInfo[], self = process.pid): Set<number> {
+  const own = new Set([self])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const p of programs) {
+      if (p.parentPid !== null && own.has(p.parentPid) && !own.has(p.pid)) {
+        own.add(p.pid)
+        grew = true
+      }
+    }
+  }
+  return own
+}
+
+export interface ProgramFilter {
+  names?: readonly string[]
+  pids?: readonly number[]
+  /** Programs whose executable lies in this folder or whose command line names it. */
+  folder?: string
+}
+
+const imageKey = (name: string) => name.toLowerCase().replace(/\.exe$/, '')
+
+/** The programs the filter picks, without the system's and Nexa's own. */
+export function pickPrograms(programs: readonly ProgramInfo[], filter: ProgramFilter, self = process.pid): ProgramInfo[] {
+  const own = ownProcesses(programs, self)
+  const names = new Set((filter.names ?? []).map(imageKey))
+  const pids = new Set(filter.pids ?? [])
+  const folder = filter.folder ? folderKey(filter.folder) : null
+  return programs.filter((p) => {
+    if (own.has(p.pid) || SYSTEM.has(p.name.toLowerCase())) return false
+    if (pids.has(p.pid) || names.has(imageKey(p.name))) return true
+    if (!folder) return false
+    if (p.path && inFolder(p.path, filter.folder!)) return true
+    if (!p.commandLine) return false
+    const line = process.platform === 'win32' ? p.commandLine.toLowerCase().replaceAll('/', '\\') : p.commandLine
+    return line.includes(process.platform === 'win32' ? folder.toLowerCase() : folder)
+  })
+}
+
+/** Asks a program to end (as closing its window does); `force`: ends it hard, with what it started. */
+export async function closeProgram(pid: number, force: boolean): Promise<void> {
+  if (process.platform === 'win32') {
+    await run('taskkill.exe', ['/PID', String(pid), ...(force ? ['/T', '/F'] : [])], { windowsHide: true, timeout: 15_000 })
+    return
+  }
+  process.kill(pid, force ? 'SIGKILL' : 'SIGTERM')
+}

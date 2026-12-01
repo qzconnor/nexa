@@ -17,6 +17,7 @@ import { effortLabel, effortTone } from '@/lib/effort'
 import { attempt } from '@/lib/errors'
 import { isWindows } from '@/lib/platform'
 import { FILE_TREE_DRAG_TYPE, mentionOf } from '@/lib/file-tree'
+import { promptsOf, stepHistory, type HistoryWalk } from '@/lib/prompt-history'
 import { fileImageUrl } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { spokenText, voiceAnchor, withSpoken, type VoiceAnchor } from '@/lib/voice-text'
@@ -25,6 +26,7 @@ import { useComposerStore } from '@/stores/composer'
 import { useDevice } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
 import { useProvidersStore } from '@/stores/providers'
+import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import ComposerAddMenu from './ComposerAddMenu.vue'
 import ComposerControls from './ComposerControls.vue'
@@ -67,7 +69,7 @@ const props = defineProps<{
   disabled?: boolean
   /** Floats over the chat, frosted (in a `.frost-backing` wrapper). */
   floating?: boolean
-  /** What the user will likely write next (`SessionRuntime.suggestion`): grey in the empty field, Tab takes it. */
+  /** What the user will likely write next (`SessionRuntime.suggestion`): grey in the empty field, Tab or → takes it. */
   suggestion?: string
 }>()
 const emit = defineEmits<{
@@ -124,7 +126,7 @@ const placeholder = computed(() => {
 })
 const sendHint = computed(() => (settings.settings.chat.enterSends ? 'Senden (Enter)' : 'Senden (Strg+Enter)'))
 
-/** Tab writes the guess into the field, to send as it is or change first. */
+/** Tab (or → in the empty field) writes the guess into the field, to send as it is or change first. */
 function takeSuggestion(): void {
   if (!suggested.value) return
   text.value = suggested.value
@@ -404,6 +406,51 @@ function typedOut(): boolean {
 // Another chat's draft: what was being completed belongs to the one before.
 watch(() => props.draftKey, closeSuggest)
 
+// ── Earlier prompts with ↑ and ↓, as in a shell ──
+
+const sessions = useSessionsStore()
+/** The walk under way; it ends when something is typed, sent, or ↓ is back at what was written. */
+let walk: HistoryWalk | null = null
+
+function earlierPrompts(): string[] {
+  if (!props.sessionId) return composer.recentPrompts()
+  return promptsOf(sessions.chats.get(props.sessionId)?.items ?? [], sessions.runtime(props.sessionId).queued)
+}
+
+/**
+ * ↑ on the first line goes back, ↓ on the last forward. Outside a walk ↑ starts only at the very start
+ * of the field: in a written draft the first press goes to its start, the second takes it along.
+ */
+function historyKey(event: KeyboardEvent): boolean {
+  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.isComposing) return false
+  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || shellMode.value || dictating.value) return false
+  const el = input.value
+  if (!el || el.selectionStart !== el.selectionEnd) return false
+  const older = event.key === 'ArrowUp'
+  const caret = el.selectionStart
+  if (older ? text.value.slice(0, caret).includes('\n') || (!walk && caret !== 0) : !walk || text.value.slice(caret).includes('\n')) return false
+  walk ??= { entries: earlierPrompts(), index: -1, draft: text.value }
+  const step = stepHistory(walk, older)
+  if (!step) {
+    if (walk.index === -1) walk = null
+    return false
+  }
+  event.preventDefault()
+  walk.index = step.index
+  text.value = step.text
+  if (step.index === -1) walk = null
+  void nextTick(() => {
+    resize()
+    el.setSelectionRange(text.value.length, text.value.length)
+  })
+  return true
+}
+
+watch(
+  () => props.draftKey,
+  () => (walk = null),
+)
+
 // Another CLI, account or folder has other commands.
 watch(
   () => [props.provider, props.account, projectRoot.value] as const,
@@ -464,6 +511,8 @@ function send(): void {
   }
   const command = props.sessionId ? appCommandOf(text.value, props.provider) : null
   const input = { text: text.value.trim(), images: [...images.value] }
+  composer.remember(input.text)
+  walk = null
   text.value = ''
   // Attached pictures wait for the next prompt when a command goes instead.
   if (!command) images.value = []
@@ -476,6 +525,8 @@ function send(): void {
 }
 
 function onInput(): void {
+  // What was taken from the history and changed is a draft of its own now.
+  walk = null
   // `!` at the start of the line (typed or pasted) switches to the shell mode.
   if (!shellMode.value && text.value.startsWith('!')) {
     shellMode.value = true
@@ -503,11 +554,13 @@ function onKeydown(event: KeyboardEvent): void {
     return
   }
   if (suggestKey(event)) return
-  if (event.key === 'Tab' && suggested.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  // → as well: the guess stands where the cursor would go, as in a shell's completion.
+  if ((event.key === 'Tab' || event.key === 'ArrowRight') && suggested.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
     takeSuggestion()
     return
   }
+  if (historyKey(event)) return
   if (shellMode.value) {
     const el = input.value
     const atStart = !!el && el.selectionStart === 0 && el.selectionEnd === 0

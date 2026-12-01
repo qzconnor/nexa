@@ -3,7 +3,7 @@ import type { ChatItem, SessionRuntime } from '@shared/chat'
 import type { CliLaunch } from '../cli-binary'
 import type { JsonlProcessOptions } from '../jsonl-process'
 import type { RunOptions, RunSink } from '../provider'
-import { ClaudeRun } from './claude-run'
+import { claudeArtifactEnv, ClaudeRun } from './claude-run'
 
 /** Claude Code's process, without one: what Nexa writes to it, and its stream to answer with. */
 const fake = vi.hoisted(() => ({ written: [] as unknown[], options: null as JsonlProcessOptions | null }))
@@ -284,5 +284,12 @@ describe('ClaudeRun MCP Apps', () => {
     const ui = run.mcpToolUi('my.weather', 'refresh')
     answer('mcp_status', STATUS)
     await expect(ui).resolves.toEqual({ resourceUri: 'ui://weather/view', visibility: ['app'] })
+  })
+})
+
+describe('claudeArtifactEnv', () => {
+  it('gives the SDK run the Artifact tools a terminal has, unless the user said otherwise', () => {
+    expect(claudeArtifactEnv({})).toEqual({ CLAUDE_CODE_ARTIFACT: '1' })
+    expect(claudeArtifactEnv({ CLAUDE_CODE_ARTIFACT: '0' })).toEqual({})
   })
 })

@@ -6,7 +6,11 @@ import { handleRpc, INVALID_REQUEST, isRequest, PARSE_ERROR, rpcError, type McpS
 
 const HOST = '127.0.0.1'
 const MAX_BODY = 4 * 1024 * 1024
-/** Keeps a long tool call's stream open (Claude Code's HTTP client gives up after 5 min of silence). */
+/**
+ * Keeps a long tool call's stream open, and tells the client it still runs: Claude Code gives up on
+ * an HTTP tool after 5 min without a response or a progress notification (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`),
+ * a comment alone doesn't count.
+ */
 const KEEPALIVE_MS = 20_000
 
 /**
@@ -111,7 +115,12 @@ export class NexaMcpServer {
     if (isToolCall(message) && (req.headers.accept ?? '').includes('text/event-stream')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
       res.flushHeaders()
-      const keepalive = setInterval(() => res.write(': keepalive\n\n'), KEEPALIVE_MS)
+      const token = progressToken(message)
+      let progress = 0
+      const keepalive = setInterval(() => {
+        // A notification for a client that asked for them, which resets its wait; a comment for the rest.
+        res.write(token === null ? ': keepalive\n\n' : `event: message\ndata: ${JSON.stringify(progressNotification(token, ++progress))}\n\n`)
+      }, KEEPALIVE_MS)
       try {
         const answer = await handleRpc(spec, message, gone.signal)
         if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(answer)}\n\n`)
@@ -132,6 +141,19 @@ export class NexaMcpServer {
 
 function isToolCall(message: unknown): boolean {
   return isRequest(message) && (message as { method: string }).method === 'tools/call'
+}
+
+/** The token a client gives a request to hear of its progress (`params._meta.progressToken`); null without one. */
+export function progressToken(message: unknown): string | number | null {
+  const params = isPlainObject(message) ? message.params : undefined
+  const meta = isPlainObject(params) ? params._meta : undefined
+  const token = isPlainObject(meta) ? meta.progressToken : undefined
+  return typeof token === 'string' || typeof token === 'number' ? token : null
+}
+
+/** That the call still runs: no total, it waits on the user or a page; `progress` grows with each one, as MCP asks. */
+export function progressNotification(token: string | number, progress: number): unknown {
+  return { jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress } }
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {

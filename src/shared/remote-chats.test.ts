@@ -87,3 +87,30 @@ describe('answers to chats.*', () => {
     expect(found).toEqual({ found: [{ chat: expect.objectContaining({ id: 'c1' }), hit: { sessionId: 'c1', role: 'user', provider: 'codex', snippet: '…Plan…' } }], total: 7 })
   })
 })
+
+describe('manage.run', () => {
+  it('needs full control and takes only the manage tools', () => {
+    expect(METHOD_LEVEL['manage.run']).toBe('full')
+    const args = { chats: ['Alt'] }
+    expect(parseRemoteRequest({ m: 'manage.run', p: { from, tool: 'chat_archive', args } })).toEqual({ m: 'manage.run', p: { from, tool: 'chat_archive', args } })
+    expect(parseRemoteRequest({ m: 'manage.run', p: { from, tool: 'chat_archive', args, confirmed: { items: ['Alt'] } } })).toMatchObject({ p: { confirmed: { items: ['Alt'] } } })
+    const bad = [
+      { m: 'manage.run', p: { from, tool: 'chat_send', args } },
+      { m: 'manage.run', p: { from, tool: 'chat_archive', args: ['Alt'] } },
+      { m: 'manage.run', p: { from, tool: 'chat_archive', args, confirmed: 'ja' } },
+      { m: 'manage.run', p: { tool: 'chat_archive', args } },
+      { m: 'manage.run', p: { from, tool: 'files_trash', args: { paths: ['x'.repeat(1_000_001)] } } },
+    ]
+    for (const request of bad) expect(parseRemoteRequest(request), JSON.stringify(request).slice(0, 80)).toBeNull()
+  })
+
+  it('checks the answer: words, or a form with the fields this device can show', () => {
+    expect(parseChatResult['manage.run']({ text: 'Erledigt', isError: 'ja' })).toEqual({ text: 'Erledigt' })
+    expect(parseChatResult['manage.run']({ text: 'Nein', isError: true })).toEqual({ text: 'Nein', isError: true })
+    const field = { key: 'items', label: 'Chats', type: 'multiselect', checklist: true, options: ['A', 'B'], details: ['p · x', 'p · y'] }
+    const confirm = { title: '2 Chats löschen?', description: 'Weg damit', submitLabel: 'Löschen', fields: [field, { key: 'x', label: 'X', type: 'camera' }] }
+    expect(parseChatResult['manage.run']({ confirm })).toEqual({ confirm: { ...confirm, fields: [field] } })
+    expect(parseChatResult['manage.run']({ confirm: { title: 'Ohne Knopf', description: '' } })).toBeNull()
+    expect(parseChatResult['manage.run'](null)).toBeNull()
+  })
+})

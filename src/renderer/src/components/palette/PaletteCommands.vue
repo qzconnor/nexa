@@ -174,7 +174,9 @@ function editStartCommands(): void {
 }
 /** A worktree of the repository the chat on screen works in, else of the project the start page shows. */
 const worktreeRequest = computed(() => {
-  const project = meta.value ? projects.get(meta.value.projectId) : (projects.get(ui.homeProjectId) ?? projects.projects[0])
+  const project = meta.value
+    ? projects.get(meta.value.projectId)
+    : (projects.get(ui.homeProjectId) ?? projects.get(settings.settings.defaults.projectId) ?? projects.projects[0])
   if (!project) return null
   return { projectId: project.id, folder: (meta.value && sessions.cwdOf(meta.value)) || project.path }
 })

@@ -20,7 +20,9 @@ describe('taskPermissionMode', () => {
   it('takes the classifier where the CLI has one, else the default for chats', () => {
     expect(taskPermissionMode('claude', 'ask')).toBe('auto')
     expect(taskPermissionMode('codex', 'edits')).toBe('edits')
-    expect(taskPermissionMode('codex', 'auto')).toBe('ask')
+    // Codex' own "Auto": edits in the folder, asks before the rest.
+    expect(taskPermissionMode('codex', 'auto')).toBe('edits')
+    expect(taskPermissionMode('codex', 'ask')).toBe('ask')
   })
 })
 

@@ -221,6 +221,16 @@ export interface FormField {
   description?: string
   /** The choices of `select` and `multiselect`. */
   options?: string[]
+  /**
+   * A line under each choice of a `multiselect`, by its place in `options` (a path, a size, why it is
+   * listed). A window or web app that doesn't know it shows the choices without it.
+   */
+  details?: string[]
+  /**
+   * A `multiselect` as a checklist of many rows (`ask_user` type `checklist`): a list that scrolls, a
+   * filter, all or none at once. A multiselect still, for whatever knows only that.
+   */
+  checklist?: boolean
   default?: FormValue
   required?: boolean
 }
@@ -461,6 +471,11 @@ export interface SessionRuntime {
   suggestion?: string
   /** The chat stopped at its account's limit and goes on by itself (main/services/auto-switch.ts). */
   resume?: SessionResume
+  /**
+   * Agents and shells of the CLI that run in the background, also after its turn: the sidebar shows
+   * them, and their questions come into the chat while it looks at rest.
+   */
+  background?: { agents: number; shells: number }
 }
 
 /** When and with which account a chat at its limit goes on: at the first reset of an account it may use. */

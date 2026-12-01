@@ -4,7 +4,7 @@ import { extname, join, resolve } from 'node:path'
 import { systemAccountId } from '@shared/accounts'
 import { artifactChatMap, artifactLinks, type ArtifactMentions } from '@shared/artifacts'
 import type { CliConfigTarget } from '@shared/cli-config'
-import { folderKey, inFolder } from '@shared/folders'
+import { folderKey, inFolder, movedPath } from '@shared/folders'
 import {
   PROVIDER_IDS,
   type ChatItem,
@@ -27,13 +27,14 @@ import {
   isUnread,
 } from '@shared/chat'
 import { chatMarkdown, lastAnswer, markdownFileName, turnAnswer } from '@shared/chat-markdown'
+import { DEFAULT_CONTINUE_PROMPT } from '@shared/defaults'
 import type { ChatChanges, RewindPreview, RewindResult } from '@shared/checkpoints'
 import { writtenFiles } from '@shared/file-touches'
 import type { FileDiff, WorktreeBaseChoice } from '@shared/files'
 import { inboxEntries, type InboxEntry } from '@shared/inbox'
 import type { McpAppRef, McpAppToolResult } from '@shared/mcp-apps'
 import { nexaCategoryOn, nexaToolOn } from '@shared/nexa-tools'
-import { enabledProviders, PROVIDERS } from '@shared/providers'
+import { enabledProviders, PROVIDERS, supportedMode } from '@shared/providers'
 import { redactSecrets } from '@shared/redact'
 import { cleanTags } from '@shared/session-tags'
 import { wslLocation } from '@shared/wsl'
@@ -230,7 +231,8 @@ const MAX_PROMPT_IMAGE_BYTES = 20 * 1024 * 1024
  * review, while two agents that keep answering each other stop before they use up the limits.
  */
 export const MAX_CHAT_CHAIN = 10
-
+/** The longest the other chats stay paused (`pauseOthers`): a holder that forgets doesn't keep them for good. */
+const PAUSE_MS = 60 * 60 * 1000
 
 /**
  * The sessions of all projects: their chat (kept by TranscriptStore), the run of the CLI that
@@ -256,6 +258,10 @@ export class SessionService extends TypedEmitter<Events> {
    * at Settings › Usage read and parsed the transcripts of all chats of the last 30 days again.
    */
   private readonly turnsCache = new Map<string, { updatedAt: number; turns: TurnItem[] }>()
+  /** The pause one chat's agent holds over the others (`pauseOthers`); `interrupted`: chats cut off mid-turn. */
+  private paused: { by: string; title: string; until: number; interrupted: Set<string> } | null = null
+  /** Work for after a chat's turn, by session (`afterTurn`). */
+  private readonly afterTurnTasks = new Map<string, { label: string; task: () => Promise<void> }[]>()
   private saveTimer: NodeJS.Timeout | null = null
   /** The save of `sessions.json` under way; one at a time, so that an older one never lands last. */
   private saving: Promise<void> = Promise.resolve()
@@ -441,7 +447,7 @@ export class SessionService extends TypedEmitter<Events> {
       model: input.model ?? settings[provider].model,
       effort: input.effort ?? settings[provider].effort,
       ...(provider === 'claude' && typeof input.ultracode === 'boolean' ? { ultracode: input.ultracode } : {}),
-      permissionMode: input.permissionMode ?? settings.defaults.permissionMode,
+      permissionMode: supportedMode(provider, input.permissionMode ?? settings.defaults.permissionMode),
       createdAt: now,
       updatedAt: now,
       cli: {},
@@ -675,11 +681,12 @@ export class SessionService extends TypedEmitter<Events> {
    * project folder of its working directory, so its transcript moves along; Codex gets the folder
    * with every `thread/resume`. A chat whose CLI is at work stays where it is.
    */
-  async move(id: string, target: SessionMoveInput): Promise<SessionMeta> {
+  async move(id: string, target: SessionMoveInput, options: { whileWorking?: boolean } = {}): Promise<SessionMeta> {
     const s = await this.loaded(id)
     const meta = s.meta
-    // Before anything else: "another folder" may make a project.
-    this.requireAtRest(s)
+    // Before anything else: "another folder" may make a project. `whileWorking`: only into another
+    // project with the same folder, which the CLI doesn't notice.
+    if (!options.whileWorking) this.requireAtRest(s)
     const { project, cwd } = await this.moveTarget(target)
     const from = this.projects.get(meta.projectId)
     const before = from ? this.cwdOf(meta, from) : null
@@ -687,6 +694,7 @@ export class SessionService extends TypedEmitter<Events> {
     const sameFolder = before !== null && folderKey(before) === folderKey(after)
     if (meta.projectId === project.id && sameFolder) return meta
     if (!sameFolder) {
+      if (options.whileWorking) this.requireAtRest(s)
       if (s.run) await this.stop(id)
       await this.moveClaudeSession(meta, before ?? after, after)
     }
@@ -745,6 +753,193 @@ export class SessionService extends TypedEmitter<Events> {
     if (transcript && !(await relocateClaudeSession(paths.projectsDir, transcript, link.sessionId, to))) {
       console.warn('[sessions] a copy of the conversation lies in the new folder already, Claude Code resumes that one', meta.id)
     }
+  }
+
+  /**
+   * After the folder `from` moved to `to`: the chats working in it, or with a folder added or a worktree
+   * in it, have them as they are now; a chat taken over from Claude Code and never opened reads its
+   * transcript where `movedFile` says it went. Their CLIs must be at rest (`requireAtRest`). Returns
+   * the chats changed and how to put them back.
+   */
+  remapFolders(from: string, to: string, movedFile: (path: string) => string | null = () => null): { ids: string[]; undo: () => void } {
+    const before = new Map<string, Pick<SessionMeta, 'cwd' | 'dirs' | 'worktree' | 'importedFrom'>>()
+    const moved = (path: string) => movedPath(path, from, to)
+    for (const s of this.sessions.values()) {
+      const meta = s.meta
+      const cwd = meta.cwd ? moved(meta.cwd) : null
+      const dirs = meta.dirs?.map((dir) => moved(dir) ?? dir)
+      const worktree = meta.worktree ? moved(meta.worktree.path) : null
+      const imported = meta.importedFrom ? movedFile(meta.importedFrom) : null
+      if (!cwd && !worktree && !imported && !dirs?.some((dir, i) => dir !== meta.dirs![i])) continue
+      before.set(meta.id, structuredClone({ cwd: meta.cwd, dirs: meta.dirs, worktree: meta.worktree, importedFrom: meta.importedFrom }))
+      if (cwd) meta.cwd = cwd
+      if (dirs) meta.dirs = dirs
+      if (worktree) meta.worktree = { ...meta.worktree!, path: worktree }
+      if (imported) meta.importedFrom = imported
+      // Codex' rollout as last found lies outside the folder; its path stays, the look-up starts anew.
+      s.rollout = undefined
+    }
+    if (before.size) this.saveSoon()
+    return {
+      ids: [...before.keys()],
+      undo: () => {
+        for (const [id, old] of before) {
+          const meta = this.sessions.get(id)?.meta
+          if (!meta) continue
+          for (const key of ['cwd', 'dirs', 'worktree', 'importedFrom'] as const) {
+            if (old[key] === undefined) delete meta[key]
+            else (meta as unknown as Record<string, unknown>)[key] = old[key]
+          }
+        }
+        if (before.size) this.saveSoon()
+      },
+    }
+  }
+
+  /**
+   * Ends the CLIs and `!` commands of the chats in `folder`, which is about to move: their processes
+   * hold it as their working directory. Chats at work there are left alone; their ids come back.
+   */
+  async releaseFolder(folder: string, except: string | null = null): Promise<string[]> {
+    const working: string[] = []
+    for (const id of this.chatsIn(folder)) {
+      if (id === except) continue
+      if (this.isBusy(id)) {
+        working.push(id)
+        continue
+      }
+      if (this.sessions.get(id)?.run) await this.stop(id).catch(() => undefined)
+      this.userShells.stopAll(id)
+    }
+    return working
+  }
+
+  /** Whether a chat works in the folder or in one in it (also as a folder added to it), by id. */
+  chatsIn(folder: string): string[] {
+    const ids: string[] = []
+    for (const s of this.sessions.values()) {
+      const own = s.meta.cwd ?? this.projects.get(s.meta.projectId)?.path
+      if ([own, ...(s.meta.dirs ?? []), s.meta.worktree?.path].some((dir) => dir && inFolder(dir, folder))) ids.push(s.meta.id)
+    }
+    return ids
+  }
+
+  /**
+   * Whether the chat's CLI is busy: a turn runs or waits, prompts wait, it compacts, or shells or agents
+   * of it, or `!` commands, run in the background. A busy chat isn't moved or paused without asking.
+   */
+  isBusy(id: string): boolean {
+    const s = this.sessions.get(id)
+    return !!s && (this.atWork(s) || (!!s.run?.alive && this.busyInBackground(s)) || this.userShells.runsFor(id))
+  }
+
+  /** Whether the chat's CLI runs (also idle, waiting for the next prompt). */
+  hasRun(id: string): boolean {
+    return !!this.sessions.get(id)?.run
+  }
+
+  // Pausing the other chats, and work after a turn (Nexa's manage tools) ---------------------------
+
+  /**
+   * Holds the other chats while one chat's agent rearranges folders (`chats_pause`): their CLIs end, so
+   * that neither they nor their `!` commands keep files open, and none starts again until the holder
+   * resumes them, its turn ends, or `PAUSE_MS` pass. A chat at work stays at work unless `interrupt`;
+   * one cut off goes on with the prompt for after a limit once the pause ends.
+   */
+  async pauseOthers(by: string, interrupt: boolean, title?: string): Promise<{ stopped: string[]; working: string[]; interrupted: string[] }> {
+    // `title`: a holder on another device, which isn't a chat here.
+    const holder = { meta: { title: title ?? this.get(by).meta.title } }
+    const result = { stopped: [] as string[], working: [] as string[], interrupted: [] as string[] }
+    const interrupted = this.paused?.by === by ? this.paused.interrupted : new Set<string>()
+    this.paused = { by, title: holder.meta.title, until: Date.now() + PAUSE_MS, interrupted }
+    for (const s of [...this.sessions.values()]) {
+      const id = s.meta.id
+      if (id === by) continue
+      const busy = this.isBusy(id)
+      if (busy && !interrupt) {
+        result.working.push(id)
+        continue
+      }
+      if (!busy && !s.run) continue
+      await this.stop(id).catch(() => undefined)
+      this.userShells.stopAll(id)
+      if (busy) {
+        interrupted.add(id)
+        result.interrupted.push(id)
+        this.notice(id, `Angehalten von „${holder.meta.title}“`, 'Geht weiter, sobald der Chat dort fertig ist.')
+      } else {
+        result.stopped.push(id)
+      }
+    }
+    return result
+  }
+
+  /**
+   * Ends the pause of `pauseOthers` (`by`: only that holder's; null: whoever's); the chats cut off go on.
+   * Null when there was none.
+   */
+  async resumeOthers(by: string | null): Promise<{ by: string; continued: string[] } | null> {
+    const pause = this.paused
+    if (!pause || (by !== null && pause.by !== by)) return null
+    this.paused = null
+    const text = this.settings().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT
+    const continued: string[] = []
+    for (const id of pause.interrupted) {
+      if (!this.sessions.has(id)) continue
+      try {
+        await this.send(id, { text })
+        continued.push(id)
+      } catch (error) {
+        this.notice(id, 'Ging nach dem Anhalten nicht weiter', error instanceof Error ? error.message : String(error), 'warning')
+      }
+    }
+    return { by: pause.by, continued }
+  }
+
+  /** The pause that holds the chats, if one does and hasn't run out; one that ran out ends now. */
+  pausedBy(): { by: string; title: string; until: number } | null {
+    if (!this.paused) return null
+    if (Date.now() > this.paused.until) {
+      void this.resumeOthers(null)
+      return null
+    }
+    const { by, title, until } = this.paused
+    return { by, title, until }
+  }
+
+  /** A chat held by a pause doesn't start its CLI: it might take up files that are being moved. */
+  private requireNotPaused(id: string): void {
+    const pause = this.pausedBy()
+    if (pause && pause.by !== id) {
+      throw new Error(`Nexa hält die Chats gerade an, solange „${pause.title}“ Ordner umräumt. Das endet, sobald der Chat dort fertig ist.`)
+    }
+  }
+
+  /**
+   * Work for after the chat's turn, once its CLI ended (moving the folder it works in: its own process
+   * holds it). Runs when the turn is over and no prompt waits; a turn the user stopped drops it, with a note.
+   */
+  afterTurn(id: string, label: string, task: () => Promise<void>): void {
+    this.get(id)
+    const tasks = this.afterTurnTasks.get(id) ?? []
+    tasks.push({ label, task })
+    this.afterTurnTasks.set(id, tasks)
+  }
+
+  /** The turn of chat `id` is over: its work for after the turn, then the end of a pause it holds. */
+  private async turnOver(id: string, stopped: boolean): Promise<void> {
+    const tasks = this.afterTurnTasks.get(id) ?? []
+    this.afterTurnTasks.delete(id)
+    if (tasks.length && stopped) {
+      this.notice(id, tasks.length === 1 ? `Nicht ausgeführt: ${tasks[0]!.label}` : `${tasks.length} Aufgaben nicht ausgeführt`, 'Der Turn wurde angehalten.', 'warning')
+    } else if (tasks.length) {
+      // Its own process lets go of the folder.
+      await this.stop(id).catch(() => undefined)
+      for (const { label, task } of tasks) {
+        await task().catch((error: unknown) => this.notice(id, `Fehlgeschlagen: ${label}`, error instanceof Error ? error.message : String(error), 'warning'))
+      }
+    }
+    if (this.paused?.by === id) await this.resumeOthers(id)
   }
 
   /** The CLI conversations Nexa's sessions continue, to tell which are taken over already. */
@@ -914,7 +1109,9 @@ export class SessionService extends TypedEmitter<Events> {
 
   private busy(s: SessionState): boolean {
     const status = s.runtime.status
-    return !!s.run?.alive && (status === 'running' || status === 'waiting' || status === 'starting')
+    // Also after its turn while an agent or shell of it runs in the background: what that writes to the
+    // conversation is Nexa's own, and taking it as from outside ended the run, and the agent with it.
+    return !!s.run?.alive && (status === 'running' || status === 'waiting' || status === 'starting' || this.busyInBackground(s))
   }
 
   /** Where else the chat's conversation with a CLI is open now, other than in Nexa's own run of it. */
@@ -995,6 +1192,13 @@ export class SessionService extends TypedEmitter<Events> {
     const link = meta.cli[provider]!
     const items = s.items ?? []
     const fresh = found.items.filter((item) => !s.index.has(item.id))
+    // Only the turn read back, its prompt and answers known: Nexa's own last turn, whose last lines
+    // Claude Code wrote after it reported its end. Taken as from outside, it got a note and ended the run.
+    if (!fresh.some((item) => item.kind !== 'turn')) {
+      link.synced = Math.max(link.synced ?? 0, found.last)
+      this.saveSoon()
+      return 0
+    }
     if (fresh.length && s.run?.alive && s.runProvider === provider) await this.stop(meta.id)
     if (fresh.length) {
       // Turn after turn from a terminal next to Nexa: one note over all of them, as long as nothing
@@ -1173,6 +1377,8 @@ export class SessionService extends TypedEmitter<Events> {
     if (!this.providers.isReady(provider)) throw new Error(`${PROVIDERS[provider].name} ist nicht installiert.`)
     const text = input.text.trim()
     if (!text && !input.images?.length) return
+    // Before the prompt lands in the chat: the CLI couldn't start on it.
+    if (!s.run?.alive) this.requireNotPaused(id)
 
     const accountId = await this.useAccount(s, provider, this.cwdOf(meta, project))
     // A prompt ends the wait for a limit's reset: the chat goes on now. The guess at it is done with.
@@ -1507,6 +1713,7 @@ export class SessionService extends TypedEmitter<Events> {
     const provider = s.meta.provider
     if (s.run?.alive && s.runProvider === provider && s.runAccount === accountId) return s.run
     if (s.starting) return s.starting
+    this.requireNotPaused(s.meta.id)
     if (s.run) {
       const old = s.run
       s.run = null
@@ -1544,6 +1751,7 @@ export class SessionService extends TypedEmitter<Events> {
         // Before the turn's own runtime report, which clears when it started.
         const busyMs = item.kind === 'turn' ? (item.durationMs ?? (s.runtime.turnStartedAt ? Date.now() - s.runtime.turnStartedAt : 0)) : 0
         this.put(s, item)
+        if ((item.kind === 'agent' && item.background) || (item.kind === 'tool' && item.shell?.background)) this.countBackground(s)
         if (item.kind === 'tool') this.emit('tool', meta.id, item, cwd)
         if (item.kind === 'interaction' && item.state === 'pending' && fresh && current()) {
           this.emit('attention', meta.id, { kind: 'input', provider, request: item.request, itemId: item.id })
@@ -1572,6 +1780,10 @@ export class SessionService extends TypedEmitter<Events> {
             s.restartAfterTurn = false
             // After the turn's own reports: the next prompt resumes with what changed.
             setTimeout(() => void this.stop(meta.id).catch(() => undefined), 0)
+          }
+          if (current() && !s.runtime.queued?.length && (this.afterTurnTasks.has(meta.id) || this.paused?.by === meta.id)) {
+            const stopped = item.status === 'interrupted'
+            setTimeout(() => void this.turnOver(meta.id, stopped), 0)
           }
         } else if (item.kind === 'assistant' && !item.streaming && !item.parentId && item.text.trim()) {
           meta.preview = firstLine(item.text, 100)
@@ -2097,6 +2309,17 @@ export class SessionService extends TypedEmitter<Events> {
   }
 
   /**
+   * What „Neu laden“ does, for the chat's own agent (`nexa_reload`): once its turn is over, its CLI
+   * starts anew on the same conversation with the settings and tools of now, and goes on with `prompt`.
+   */
+  reloadAfterTurn(id: string, prompt: string | null): void {
+    this.afterTurn(id, 'Neu laden', async () => {
+      this.notice(id, 'Neu geladen', 'Werkzeuge und Einstellungen von jetzt gelten.')
+      await this.send(id, { text: prompt?.trim() || this.settings().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT })
+    })
+  }
+
+  /**
    * Starts the chat's CLI anew on the same conversation (a turn that runs is cut off), so it takes up
    * what a CLI reads only at its start: Nexa's tools and their switches, the prompts of the project.
    */
@@ -2496,6 +2719,20 @@ export class SessionService extends TypedEmitter<Events> {
     this.emit('event', { type: 'item', sessionId: s.meta.id, item })
     const streaming = (item.kind === 'assistant' || item.kind === 'thinking') && item.streaming
     if (!streaming) this.store.append(s.meta.id, item)
+  }
+
+  /** Counts what of the chat's CLI runs in the background into its runtime, for the sidebar. */
+  private countBackground(s: SessionState): void {
+    let agents = 0
+    let shells = 0
+    for (const i of s.items ?? []) {
+      if (i.kind === 'agent' && i.background && i.status === 'running') agents++
+      else if (i.kind === 'tool' && i.shell?.background && i.shell.status === 'running') shells++
+    }
+    const before = s.runtime.background
+    if ((before?.agents ?? 0) === agents && (before?.shells ?? 0) === shells) return
+    const { background: _, ...rest } = s.runtime
+    this.setRuntime(s, agents || shells ? { ...rest, background: { agents, shells } } : rest)
   }
 
   private delta(s: SessionState, itemId: string, field: 'text' | 'output', text: string): void {

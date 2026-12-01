@@ -4,11 +4,11 @@ import type { ToolSettings } from './types'
  * The tools of Nexa's MCP server as the settings show them (Einstellungen › Nexa-Werkzeuge): by
  * category and group, each in words. The definitions the server offers are in main
  * (`mcp/render-tools.ts`, `browser/browser-tools`, `mcp/chat-tools.ts` …); a test there keeps both
- * in step. Every tool can be switched off on its own (`ToolSettings.disabled`); three categories also
- * have a switch for all of their tools.
+ * in step. Every tool can be switched off on its own (`ToolSettings.disabled`); all categories but the
+ * app's also have a switch for all of their tools.
  */
 
-export type NexaToolCategoryId = 'render' | 'browser' | 'chat' | 'app'
+export type NexaToolCategoryId = 'render' | 'browser' | 'chat' | 'manage' | 'app'
 
 export interface NexaToolInfo {
   /** As the server names it, without its prefix (`browser_click`). */
@@ -17,6 +17,8 @@ export interface NexaToolInfo {
   description: string
   /** The CLI asks before it runs (it reaches beyond the page: `sensitive` of the browser tools). */
   asks?: boolean
+  /** Nexa itself asks the user in the chat before it acts, whatever the chat's permissions (main/mcp/manage-tools.ts). */
+  confirms?: boolean
 }
 
 export interface NexaToolGroup {
@@ -28,7 +30,7 @@ export interface NexaToolGroup {
 export interface NexaToolCategory {
   id: NexaToolCategoryId
   /** The switch of `ToolSettings` for the whole category; the app's tools have none, they come with the server. */
-  setting: 'renderTools' | 'browserTools' | 'chatTools' | null
+  setting: 'renderTools' | 'browserTools' | 'chatTools' | 'manageTools' | null
   groups: readonly NexaToolGroup[]
 }
 
@@ -139,6 +141,57 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
     ],
   },
   {
+    id: 'manage',
+    setting: 'manageTools',
+    groups: [
+      {
+        id: 'projects',
+        label: 'Projekte und Trenner',
+        tools: [
+          { name: 'project_list', label: 'Projekte auflisten', description: 'Projekte und Trenner mit Ordner, Zahl der Chats und Standardprojekt.' },
+          { name: 'project_create', label: 'Projekte anlegen', description: 'Ein Projekt für einen Ordner, auch unter einem Trenner.' },
+          { name: 'project_update', label: 'Projekte ändern', description: 'Umbenennen, unter einen anderen Trenner stellen, als Standardprojekt für neue Chats festlegen.' },
+          { name: 'project_remove', label: 'Projekte entfernen', description: 'Nimmt ein Projekt aus Nexa, seine Chats mit. Der Ordner bleibt.', confirms: true },
+          { name: 'section_create', label: 'Trenner anlegen', description: 'Ein Trenner, auch für einen Ordner wie ein Workspace.' },
+          { name: 'section_update', label: 'Trenner ändern', description: 'Umbenennen oder einem anderen Ordner zuordnen.' },
+          { name: 'section_remove', label: 'Trenner entfernen', description: 'Seine Projekte kommen unter „Projekte“.' },
+        ],
+      },
+      {
+        id: 'chats',
+        label: 'Chats ordnen',
+        tools: [
+          { name: 'chat_move', label: 'Chats verschieben', description: 'In ein anderes Projekt oder einen anderen Ordner, mit der Unterhaltung von Claude Code.' },
+          { name: 'chat_archive', label: 'Chats archivieren', description: 'Archiviert Chats oder holt sie zurück.', confirms: true },
+          { name: 'chat_delete', label: 'Chats löschen', description: 'Löscht Chats samt den Transkripten der CLIs in den Papierkorb.', confirms: true },
+        ],
+      },
+      {
+        id: 'relocate',
+        label: 'Umzug und Ruhe',
+        tools: [
+          {
+            name: 'project_relocate',
+            label: 'Projekt umziehen',
+            description:
+              'Verschiebt den Ordner eines Projekts oder ändert nur seinen Pfad und passt alles an: Chats, Ordner und Memory von Claude Code, .claude.json, Codex. Mit Probelauf und Rückbau.',
+            confirms: true,
+          },
+          { name: 'chats_pause', label: 'Andere Chats anhalten', description: 'Beendet die CLIs der anderen Chats, damit sie keine Dateien sperren.' },
+          { name: 'chats_resume', label: 'Chats fortsetzen', description: 'Hebt das Anhalten auf; was mitten im Turn war, macht weiter.' },
+        ],
+      },
+      {
+        id: 'system',
+        label: 'Dateien und Programme',
+        tools: [
+          { name: 'files_trash', label: 'In den Papierkorb', description: 'Legt Dateien und Ordner in den Papierkorb, nachdem du sie abgehakt hast.', confirms: true },
+          { name: 'programs_close', label: 'Programme schließen', description: 'Schließt Programme, die du abgehakt hast, etwa die einen Ordner sperren.', confirms: true },
+        ],
+      },
+    ],
+  },
+  {
     id: 'app',
     setting: null,
     groups: [
@@ -149,6 +202,11 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
           { name: 'ask_user', label: 'Rückfragen mit Formular', description: 'Fragt dich mit mehreren Feldern auf einmal, auch in CLIs ohne eigenes Fragewerkzeug.' },
           { name: 'notify', label: 'Benachrichtigungen', description: 'Meldet sich, wenn du wahrscheinlich nicht hinsiehst, auch mit Knöpfen zur Antwort.' },
           { name: 'limits', label: 'Limits abfragen', description: 'Liest die Limits deiner Accounts, etwa um vor einer langen Aufgabe zu prüfen.' },
+          {
+            name: 'nexa_reload',
+            label: 'Neu laden',
+            description: 'Startet die CLI des eigenen Chats nach dem Turn neu, damit Werkzeuge und Einstellungen gelten, die du gerade geändert hast.',
+          },
         ],
       },
     ],

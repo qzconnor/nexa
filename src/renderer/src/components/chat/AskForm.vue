@@ -9,9 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useDevice } from '@/stores/device'
+import ChecklistField from './ChecklistField.vue'
 import Markdown from './Markdown.vue'
 
 /** A form of the agent (`ask_user`): its fields, prefilled with their defaults, sent as values or declined. */
+/** From this many choices on, a multiselect is a list to filter and tick off. */
+const LONG_LIST = 12
+const asChecklist = (field: FormField) => field.type === 'multiselect' && (!!field.checklist || (field.options?.length ?? 0) > LONG_LIST)
 const props = defineProps<{ request: FormRequest; busy?: boolean }>()
 /** Asked by an agent on another device: its paths are there, so they are typed, not picked here. */
 const device = useDevice()
@@ -83,6 +87,7 @@ function submit(): void {
           <SelectItem v-for="option in field.options" :key="option" :value="option">{{ option }}</SelectItem>
         </SelectContent>
       </Select>
+      <ChecklistField v-else-if="asChecklist(field)" :id="`ask-${field.key}`" v-model="values[field.key] as string[]" :field="field" />
       <div v-else-if="field.type === 'multiselect'" :id="`ask-${field.key}`" class="flex flex-col gap-1.5 pt-0.5">
         <label v-for="option in field.options" :key="option" class="flex items-center gap-2 text-[0.85rem]">
           <Checkbox

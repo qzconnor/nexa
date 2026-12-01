@@ -75,7 +75,9 @@ describe('steps', () => {
   })
 })
 
-describe('copyConversation', () => {
+// Real SQLite files (VACUUM INTO, rename): ~150 ms here, but 2–7 s on GitHub's Windows runners next to
+// the other test files, which made the 5 s default fail now and then.
+describe('copyConversation', { timeout: 30_000 }, () => {
   it('forks under a new id: the ids in every record change, the artifacts come along', async () => {
     await conversation()
     expect(await copyConversation({ dir, id: ID }, { dir, id: FORK })).toBe(true)

@@ -14,32 +14,35 @@ export interface NexaToolGrant {
 }
 
 /**
- * Whether a CLI gets Nexa's MCP server at all: while a tool of the render, browser or chat tools is
- * on. The app's own tools (`limits`, `ask_user`, `notify`) come with it, but don't start it alone.
+ * Whether a CLI gets Nexa's MCP server at all: while a tool of the render, browser, chat or manage
+ * tools is on. The app's own tools (`limits`, `ask_user`, `notify`) come with it, but don't start it alone.
  */
 export function nexaToolsOn(tools: ToolSettings): boolean {
-  return nexaCategoryOn(tools, 'render') || nexaCategoryOn(tools, 'browser') || nexaCategoryOn(tools, 'chat')
+  return nexaCategoryOn(tools, 'render') || nexaCategoryOn(tools, 'browser') || nexaCategoryOn(tools, 'chat') || nexaCategoryOn(tools, 'manage')
 }
 
 /**
  * The render tools, the browser's and the chat tools are used without asking (the user switched the
  * chat tools on for this, and each chat keeps its own permissions); the browser tools that reach
  * beyond the page (`sensitive`: uploads, cookies and storage, request contents, scripts, deleting
- * site data) ask first. `app`: the tools that come with the server whenever it is there (`limits`,
- * read-only), also without asking. Tools the user switched off one by one (`disabled`) are in neither.
+ * site data) ask first. The manage tools too: the user switched them on, and what can't be undone
+ * Nexa asks itself, in the chat (`confirms`). `app`: the tools that come with the server whenever it
+ * is there (`limits`, read-only), also without asking. Tools the user switched off one by one
+ * (`disabled`) are in neither.
  */
 export function nexaToolGrant(
   tools: ToolSettings,
-  names: { render: readonly string[]; browser: readonly string[]; chat?: readonly string[]; app?: readonly string[] },
+  names: { render: readonly string[]; browser: readonly string[]; chat?: readonly string[]; manage?: readonly string[]; app?: readonly string[] },
   sensitive: ReadonlySet<string>,
 ): NexaToolGrant {
   const on = (name: string) => !tools.disabled.includes(name)
   const render = tools.renderTools ? names.render.filter(on) : []
   const browser = tools.browserTools ? names.browser.filter(on) : []
   const chat = tools.chatTools ? (names.chat ?? []).filter(on) : []
+  const manage = tools.manageTools ? (names.manage ?? []).filter(on) : []
   const app = nexaToolsOn(tools) ? (names.app ?? []).filter(on) : []
   return {
-    allowed: [...render, ...browser.filter((name) => !sensitive.has(name)), ...chat, ...app],
+    allowed: [...render, ...browser.filter((name) => !sensitive.has(name)), ...chat, ...manage, ...app],
     ask: browser.filter((name) => sensitive.has(name)),
   }
 }

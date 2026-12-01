@@ -79,9 +79,15 @@ const CARDS: Record<NexaToolCategoryId, { anchor: SettingsAnchor; title: string;
     description:
       'Die Agents schreiben deinen anderen Chats, auch von Claude zu Codex und zurück, lesen deren Antworten, durchsuchen frühere Chats und legen neue an. Jeder Chat behält seine eigenen Freigaben. Auch die Chats gekoppelter Geräte, soweit deren Einstellung und Fernsteuerung es zulassen; Agents anderer Geräte erreichen die Chats hier nur, wenn das hier an ist.',
   },
+  manage: {
+    anchor: 'tools.manage',
+    title: 'Nexa ordnen',
+    description:
+      'Die Agents legen Projekte und Trenner an, verschieben, archivieren und löschen Chats, ziehen Projekte samt allem, was Claude Code und Codex von ihnen wissen, in andere Ordner um und halten dafür die anderen Chats an. Was „fragt dich“ trägt, fragt Nexa vorher im Chat, mit Liste zum Abhaken. Auch auf gekoppelten Geräten, wenn es dort an ist und die Fernsteuerung dort „Alles, wie am Gerät selbst“ erlaubt.',
+  },
   app: {
     anchor: 'tools.app',
-    title: 'Rückfragen, Benachrichtigungen und Limits',
+    title: 'Rückfragen, Benachrichtigungen, Limits und Neu laden',
     description:
       'Werkzeuge der App selbst. Sie kommen mit Nexas MCP-Server, solange oben mindestens ein Werkzeug an ist. Benachrichtigungen der Agents lassen sich auch unter Benachrichtigungen › Von den Agents abschalten.',
   },
@@ -115,7 +121,7 @@ async function clearBrowserData(): Promise<void> {
     <SettingsSection
       anchor="tools.server"
       title="Nexas MCP-Server"
-      description="Über ihn zeichnen die Agents im Chat, bedienen den Browser neben ihm und erreichen deine anderen Chats. Schalte ganze Gruppen oder einzelne Werkzeuge aus: Was aus ist, sehen die Agents nicht. Gilt für neue Chats und nach „Chat neu starten“."
+      description="Über ihn zeichnen die Agents im Chat, bedienen den Browser neben ihm, erreichen deine anderen Chats und ordnen Nexa. Schalte ganze Gruppen oder einzelne Werkzeuge aus: Was aus ist, sehen die Agents nicht. Gilt für neue Chats und nach „Chat neu starten“."
     >
       <p class="text-xs text-muted-foreground">
         Eigene MCP-Server richtest du wie gewohnt in der jeweiligen CLI ein (<code class="font-mono">claude mcp add</code> bzw.
@@ -165,6 +171,7 @@ async function clearBrowserData(): Promise<void> {
           :description="tool.description"
         >
           <Badge v-if="tool.asks" variant="outline" title="Davor fragt dich die CLI, je nach Freigaben des Chats.">fragt nach</Badge>
+          <Badge v-if="tool.confirms" variant="outline" title="Davor fragt dich Nexa im Chat, immer.">fragt dich</Badge>
           <code class="font-mono text-xs text-muted-foreground">{{ tool.name }}</code>
           <Switch
             :model-value="toolOn(tool.name)"
@@ -210,6 +217,7 @@ async function clearBrowserData(): Promise<void> {
             <div class="mt-1 flex flex-col gap-3 border-t pt-3 pb-1 pl-6">
               <SettingField v-for="tool in group.tools" :key="tool.name" :anchor="`tools.tool.${tool.name}`" :label="tool.label" :description="tool.description">
                 <Badge v-if="tool.asks" variant="outline" title="Davor fragt dich die CLI, je nach Freigaben des Chats.">fragt nach</Badge>
+                <Badge v-if="tool.confirms" variant="outline" title="Davor fragt dich Nexa im Chat, immer.">fragt dich</Badge>
                 <code class="font-mono text-xs text-muted-foreground">{{ tool.name }}</code>
                 <Switch
                   :model-value="toolOn(tool.name)"

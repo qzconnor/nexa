@@ -61,6 +61,18 @@ const update = (patch: { pinned?: boolean; archived?: boolean }) => void attempt
 /** Whose login the chat runs with; only worth a dot while its CLI has more than one account. */
 const account = computed(() => (accounts.ofProvider(props.meta.provider).length > 1 ? accounts.get(accounts.sessionAccount(props.meta)) : undefined))
 
+/**
+ * Agents and shells its CLI runs in the background, also after the turn: they ask and answer later, so
+ * the chat shows that it isn't done, without hiding whether it is unread.
+ */
+const background = computed(() => {
+  const running = sessions.runtime(props.meta.id).background
+  if (!running) return null
+  const agents = running.agents === 1 ? '1 Agent' : running.agents ? `${running.agents} Agents` : ''
+  const shells = running.shells === 1 ? '1 Shell' : running.shells ? `${running.shells} Shells` : ''
+  return `Im Hintergrund: ${[agents, shells].filter(Boolean).join(', ')}`
+})
+
 const chat = useChatActions()
 const state = () => chat.state(props.meta.id)
 const open = () => chat.open(props.meta.id)
@@ -107,12 +119,14 @@ function endDrag(): void {
         @dragstart="startDrag"
         @dragend="endDrag"
       >
-        <span class="flex size-3.5 shrink-0 items-center justify-center">
+        <!-- The account's color sits on the logo as a badge: the titles stay in line with the chats of one account. -->
+        <span v-tooltip="account ? `Account: ${account.name}` : undefined" class="relative flex size-3.5 shrink-0 items-center justify-center">
           <Spinner v-if="state() === 'running'" class="size-3 text-primary" />
           <span v-else-if="state() === 'waiting'" class="pulse-ring size-2 rounded-full bg-warning" />
           <span v-else-if="state() === 'unread'" class="size-2 rounded-full bg-primary" />
           <span v-else-if="state() === 'error'" class="size-2 rounded-full bg-destructive" />
           <ProviderIcon v-else :provider="meta.provider" class="size-3 opacity-60" />
+          <AccountDot v-if="account" :color="account.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
         </span>
         <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
         <MonitorIcon
@@ -124,6 +138,9 @@ function endDrag(): void {
         <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] text-muted-foreground/80" :title="placeTitle">{{ place }}</span>
         <!-- Up there under „Angeheftet“ the pin would say it twice. -->
         <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
+        <span v-if="background" v-tooltip="background" :aria-label="background" class="flex size-3 shrink-0 items-center justify-center">
+          <Spinner class="size-2.5 text-muted-foreground" />
+        </span>
         <TagIcon
           v-if="meta.tags?.length"
           v-tooltip="meta.tags.join(', ')"
@@ -142,7 +159,6 @@ function endDrag(): void {
           aria-label="In eigenem Fenster"
           class="size-3 shrink-0 text-muted-foreground"
         />
-        <AccountDot v-if="account" v-tooltip="`Account: ${account.name}`" :color="account.color" class="size-1.5 ring-1" />
         <span class="shrink-0 text-[0.7rem] text-muted-foreground tabular-nums">{{ formatAge(meta.updatedAt, now) }}</span>
       </button>
     </ContextMenuTrigger>

@@ -45,6 +45,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'chat.continuePrompt': { anchor: 'accounts.continuePrompt' },
   'defaults.provider': { anchor: 'providers.provider', label: 'CLI für neue Chats' },
   'defaults.permissionMode': { anchor: 'providers.permissionMode', label: 'Freigaben für neue Chats' },
+  'defaults.projectId': { anchor: 'providers.projectId', label: 'Projekt für neue Chats' },
   'chat.showThinking': { anchor: 'chat.showThinking' },
   'chat.collapseDiffs': { anchor: 'chat.collapseDiffs' },
   'chat.autoTitles': { anchor: 'chat.autoTitles' },
@@ -65,6 +66,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'tools.browserTools': { anchor: 'tools.browser' },
   'tools.noClaudeInChrome': { anchor: 'tools.noClaudeInChrome' },
   'tools.chatTools': { anchor: 'tools.chat' },
+  'tools.manageTools': { anchor: 'tools.manage', label: 'Nexa ordnen' },
   'tools.disabled': { anchor: 'tools.server', label: 'Einzeln ausgeschaltete Nexa-Werkzeuge' },
   'notifications.enabled': { anchor: 'notifications.enabled' },
   'notifications.onDone': { anchor: 'notifications.onDone' },
@@ -192,6 +194,7 @@ const CHOICES: Record<string, Record<string, string>> = {
 
 /** What the settings show for an empty value. */
 const EMPTY: Record<string, string> = {
+  'defaults.projectId': 'Das erste der Seitenleiste',
   'appearance.uiFont': 'Geist (Standard)',
   'appearance.codeFont': 'Geist Mono (Standard)',
   'chat.spellcheckLanguages': 'Wie das System und Englisch',
