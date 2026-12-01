@@ -63,15 +63,18 @@ let freeEl: HTMLElement | null = null
  * after the usual delay, as with `v-tooltip`; null closes it.
  */
 export function tooltipAt(el: HTMLElement | null, text = ''): void {
-  if (el === freeEl) {
-    if (el && tooltip.el === el) tooltip.text = text
+  // Still the same: shown or on its way. Closed meanwhile (a scroll, the window left), it comes again.
+  if (el && el === freeEl && (tooltip.el === el || freeTimer !== undefined)) {
+    if (tooltip.el === el) tooltip.text = text
     return
   }
   window.clearTimeout(freeTimer)
-  if (freeEl) hideTooltip(freeEl)
+  freeTimer = undefined
+  if (freeEl && freeEl !== el) hideTooltip(freeEl)
   freeEl = el
   if (!el || !text || suppressed) return
   const now = () => {
+    freeTimer = undefined
     tooltip.animated = tooltip.el === null
     tooltip.el = el
     tooltip.text = text
