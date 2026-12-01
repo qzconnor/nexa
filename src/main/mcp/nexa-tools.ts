@@ -57,6 +57,13 @@ export interface NexaToolServices {
   notify?: NotifyTool | null
   manage?: ManageTools | null
   reload?: ReloadTool | null
+  /** Aborts when the turn of the chat is stopped or its CLI ends (`SessionService.callSignal`). */
+  callSignal?: (sessionId: string) => AbortSignal
+}
+
+/** Either ends the call: the client gave up on it, or Nexa stopped the chat's turn. */
+function eitherSignal(a: AbortSignal | undefined, b: AbortSignal | undefined): AbortSignal | undefined {
+  return a && b ? AbortSignal.any([a, b]) : (a ?? b)
 }
 
 /**
@@ -123,8 +130,9 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
       isAskTool(name) ||
       isNotifyTool(name) ||
       isReloadTool(name),
-    callTool: async (name, args, signal) => {
+    callTool: async (name, args, clientSignal) => {
       if (nexaToolCategory(name) && !nexaToolOn(tools, name)) throw new Error(offMessage(tools, name))
+      const signal = eitherSignal(clientSignal, caller.sessionId !== null ? services.callSignal?.(caller.sessionId) : undefined)
       if (isReloadTool(name)) {
         if (!reload) throw new Error('Nexa cannot restart the CLI right now.')
         return reload.call(caller.sessionId, args)
@@ -151,7 +159,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
       }
       if (!isBrowserTool(name)) return render.callTool(name, args)
       if (!browser || caller.sessionId === null) throw new Error('This connection belongs to no chat of Nexa, so it has no browser.')
-      return browser.call(caller.sessionId, name, args)
+      return browser.call(caller.sessionId, name, args, signal)
     },
   }
 }

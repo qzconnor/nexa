@@ -17,6 +17,8 @@ const fail = (id, message) => { if (id !== null) out(JSON.stringify({ jsonrpc: '
 async function send(line) {
   let id = null
   try { const m = JSON.parse(line); if (m && !Array.isArray(m) && m.id !== undefined) id = m.id } catch {}
+  // A stream that ends without the answer would leave the CLI waiting for it until its timeout.
+  let answered = false
   try {
     const res = await fetch(url, { method: 'POST', body: line, headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer ' + token } })
     if (res.status === 202 || res.status === 204) return
@@ -33,16 +35,19 @@ async function send(line) {
           const event = buffer.slice(0, end)
           buffer = buffer.slice(end + 2)
           const data = event.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n')
-          if (data) out(data)
+          if (!data) continue
+          try { const m = JSON.parse(data); if (m && m.id === id && ('result' in m || 'error' in m)) answered = true } catch {}
+          out(data)
         }
       }
+      if (!answered) fail(id, 'Nexa ended the call without an answer.')
       return
     }
     const text = (await res.text()).trim()
     if (res.ok && text) return out(text)
     fail(id, 'Nexa: HTTP ' + res.status + (text ? ' ' + text.slice(0, 200) : ''))
   } catch (error) {
-    fail(id, 'Nexa is not reachable: ' + (error && error.message ? error.message : String(error)))
+    if (!answered) fail(id, 'Nexa is not reachable: ' + (error && error.message ? error.message : String(error)))
   }
 }
 let rest = ''

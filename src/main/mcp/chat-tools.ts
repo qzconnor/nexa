@@ -524,7 +524,9 @@ export class ChatTools {
     const busy = chat.status === 'running' || chat.status === 'waiting' || chat.status === 'starting'
     return text(
       `Sent to "${shownTitle(chat)}" (${PROVIDERS[chat.provider].name}). ` +
-        (busy ? 'It is busy and takes the message up at its next step. ' : 'It starts on it now. ') +
+        (busy
+          ? 'It is busy and takes the message up at its next step; should its CLI end before that, the message goes to it with its next prompt instead. '
+          : 'It starts on it now. ') +
         'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it. ' +
         'chat_read shows what it writes in its own chat.',
     )

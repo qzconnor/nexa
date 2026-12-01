@@ -116,6 +116,7 @@ interface Browser {
 
 const TAKEN_OVER =
   'The user is using the browser themselves right now (they took it over in Nexa) and has not handed it back. Ask them to hand it back with "Zurückgeben", or wait.'
+const CANCELLED = 'The call was cancelled (the turn was stopped) before the action ran; it was NOT performed.'
 const HANDED_BACK =
   'The user had taken the browser over and has now handed it back. Your action was NOT performed, the page may have changed. Current page:\n'
 
@@ -345,18 +346,21 @@ export class BrowserControl extends TypedEmitter<Events> {
 
   /**
    * Runs one action of a session in its browser: opens the browser next to the session when it has
-   * none, waits while the user has taken it over, logs the action and shows it as busy.
+   * none, waits while the user has taken it over, logs the action and shows it as busy. Once `signal`
+   * aborts (nobody waits for the result any more), an action that waits in line or for the user doesn't run.
    */
-  async perform<T>(sessionId: string, step: ActionStep, work: (ctx: ActionContext) => Promise<T>): Promise<T> {
+  async perform<T>(sessionId: string, step: ActionStep, work: (ctx: ActionContext) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const browser = this.state(this.browserFor(sessionId))
-    const run = browser.queue.then(() => this.run(browser, sessionId, step, work))
+    const run = browser.queue.then(() => this.run(browser, sessionId, step, work, signal))
     browser.queue = run.catch(() => undefined)
     return run
   }
 
-  private async run<T>(browser: Browser, sessionId: string, step: ActionStep, work: (ctx: ActionContext) => Promise<T>): Promise<T> {
+  private async run<T>(browser: Browser, sessionId: string, step: ActionStep, work: (ctx: ActionContext) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw new ToolError(CANCELLED)
     if (browser.control?.takenOver) {
-      const back = await this.waitForRelease(browser)
+      const back = await this.waitForRelease(browser, signal)
+      if (signal?.aborted) throw new ToolError(CANCELLED)
       if (!back) throw new ToolError(TAKEN_OVER)
       const contents = await this.contentsOf(browser)
       browser.lastSnapshot = null
@@ -866,18 +870,20 @@ export class BrowserControl extends TypedEmitter<Events> {
     this.addActivity(browser, { kind, label, status })
   }
 
-  private waitForRelease(browser: Browser): Promise<boolean> {
+  /** True once the user hands the browser back; false when the wait runs out or `signal` aborts. */
+  private waitForRelease(browser: Browser, signal?: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
-      const done = () => {
+      const end = (back: boolean) => {
         clearTimeout(timer)
+        signal?.removeEventListener('abort', gaveUp)
         browser.releaseWaiters.delete(done)
-        resolve(true)
+        resolve(back)
       }
-      const timer = setTimeout(() => {
-        browser.releaseWaiters.delete(done)
-        resolve(false)
-      }, TAKE_OVER_WAIT_MS)
+      const done = () => end(true)
+      const gaveUp = () => end(false)
+      const timer = setTimeout(gaveUp, TAKE_OVER_WAIT_MS)
       browser.releaseWaiters.add(done)
+      signal?.addEventListener('abort', gaveUp, { once: true })
     })
   }
 

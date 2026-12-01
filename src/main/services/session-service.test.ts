@@ -263,14 +263,27 @@ describe('SessionService.send while the agent works', () => {
     expect(runtime()).not.toHaveProperty('queued')
   })
 
-  it('keeps what the CLI never took up when it ends', async () => {
-    const { sessions, sink, runtime, texts } = await working()
-    await sessions.send('chat', { text: 'zweite' })
+  it('keeps what the CLI never took up when it ends, and gives it to the CLI with the next prompt', async () => {
+    const { sessions, sink, sent, runtime, texts } = await working()
+    await sessions.send('chat', { text: 'zweite', images: ['C:\\bild.png'] })
     sink().exited()
 
-    expect(await texts()).toEqual(['erste', 'zweite'])
+    expect(await texts()).toEqual(['erste', 'zweite', 'notice'])
+    const items = (await sessions.history('chat'))!.items as ChatItem[]
+    expect(items[1]).toMatchObject({ kind: 'user', text: 'zweite', undelivered: true })
+    expect(items[2]).toMatchObject({ kind: 'notice', text: 'Eine Nachricht kam nicht mehr bei Claude Code an' })
     expect(runtime()).toMatchObject({ status: 'idle' })
     expect(runtime()).not.toHaveProperty('queued')
+
+    await sessions.send('chat', { text: 'dritte' })
+    const last = sent.at(-1)!
+    expect(last.text).toMatch(/^<nexa-undelivered>[\s\S]*From your user: zweite\n<\/nexa-undelivered>\n\ndritte$/)
+    expect(last.images).toEqual(['C:\\bild.png'])
+    expect(((await sessions.history('chat'))!.items as ChatItem[])[1]).not.toHaveProperty('undelivered')
+
+    // Once it went, it doesn't go again.
+    await sessions.send('chat', { text: 'vierte' })
+    expect(sent.at(-1)!.text).not.toContain('nexa-undelivered')
   })
 })
 
@@ -406,6 +419,16 @@ describe('SessionService.ask (ask_user)', () => {
     const abandoned = sessions.ask('chat', form, gone.signal)
     gone.abort()
     expect(await abandoned).toBeNull()
+  })
+
+  it('ends the other waiting tool calls of the chat when its turn stops, not those of the next turn', async () => {
+    const { sessions } = await asking()
+    const signal = sessions.callSignal('chat')
+    expect(signal.aborted).toBe(false)
+    await sessions.interrupt('chat')
+    expect(signal.aborted).toBe(true)
+    expect(sessions.callSignal('chat').aborted).toBe(false)
+    expect(sessions.callSignal('gibt-es-nicht').aborted).toBe(true)
   })
 })
 
@@ -1576,6 +1599,19 @@ describe('SessionService with work for after a turn and paused chats', () => {
 
     await vi.waitFor(async () => expect(await notices('a')).toContain('Nicht ausgeführt: Projekt umziehen'))
     expect(task).not.toHaveBeenCalled()
+  })
+
+  it('restarts the CLI the agent reloaded also when the user stopped the turn, but doesn’t go on by itself', async () => {
+    const { sessions, runs, working, notices } = await chats()
+    const run = await working('a', 'lade neu')
+    sessions.reloadAfterTurn('a', 'weiter mit dem Browser')
+
+    run.sink.item({ kind: 'turn', id: 'r1', ts: 2, provider: 'claude', status: 'interrupted' })
+
+    await vi.waitFor(async () => expect(await notices('a')).toContain('Neu geladen'))
+    expect(run.stopped).toBe(1)
+    expect(runs).toHaveLength(1)
+    expect(await notices('a')).not.toContain('Nicht ausgeführt: Neu laden')
   })
 
   it('holds the other chats until the holder’s turn ends, then lets those cut off go on', async () => {

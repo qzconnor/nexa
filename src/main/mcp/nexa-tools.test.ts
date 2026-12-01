@@ -9,7 +9,7 @@ import { CHAT_TOOL_NAMES, type ChatTools } from './chat-tools'
 import { LIMITS_TOOL_DEF } from './limits-tool'
 import { MANAGE_TOOL_NAMES, type ManageTools } from './manage-tools'
 import { grantFor, nexaServerSpec } from './nexa-tools'
-import { NOTIFY_TOOL_DEF } from './notify-tool'
+import { NOTIFY_TOOL_DEF, NotifyTool } from './notify-tool'
 import { RELOAD_TOOL_DEF } from './reload-tool'
 import { RENDER_TOOL_DEFS } from './render-tools'
 
@@ -85,6 +85,25 @@ describe('nexaServerSpec', () => {
       /browser off/,
     )
     await expect(nexaServerSpec(caller, tools({}), { browser, chats: null, limits: null }).callTool('chat_move', {}, signal)).rejects.toThrow(/put Nexa in order off/)
+  })
+
+  it('ends a waiting call when the client gives up on it or Nexa stops the chat’s turn', async () => {
+    // A notification with buttons waits until its signal ends it.
+    const notify = new NotifyTool({
+      notify: (_id, _request, waiting) => new Promise((resolve) => waiting?.addEventListener('abort', () => resolve({ kind: 'cancelled' }), { once: true })),
+    })
+    const args = { title: 'Fertig?', actions: ['Ja'] }
+    const turn = new AbortController()
+    const spec = nexaServerSpec(caller, tools({}), { browser, chats: null, limits: null, notify, callSignal: () => turn.signal })
+
+    const client = new AbortController()
+    const byClient = spec.callTool('notify', args, client.signal)
+    client.abort()
+    expect(await byClient).toMatchObject({ isError: true })
+
+    const byNexa = spec.callTool('notify', args, new AbortController().signal)
+    turn.abort()
+    expect(await byNexa).toMatchObject({ isError: true })
   })
 })
 

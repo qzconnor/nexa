@@ -129,6 +129,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   let notifyTool: NotifyTool | null = null
   let manageTools: ManageTools | null = null
   let reloadTool: ReloadTool | null = null
+  /** What ends a chat's waiting tool calls when its turn stops (`SessionService.callSignal`). */
+  let callSignal: ((sessionId: string) => AbortSignal) | null = null
   const mcp = new NexaMcpServer((caller) =>
     nexaServerSpec(caller, settings.get().tools, {
       browser: browserTools,
@@ -138,6 +140,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
       notify: notifyTool,
       manage: manageTools,
       reload: reloadTool,
+      callSignal: (id) => callSignal?.(id) ?? AbortSignal.abort(),
     }),
   )
   await mcp.start().catch((error) => console.error('[mcp] server could not start', error))
@@ -155,6 +158,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     git,
     new Checkpoints(join(userDataDir, 'checkpoints')),
   )
+  callSignal = (id) => sessions.callSignal(id)
   let promptSuggestions = settings.get().chat.promptSuggestions
   settings.on('changed', (next) => {
     if (next.chat.promptSuggestions === promptSuggestions) return

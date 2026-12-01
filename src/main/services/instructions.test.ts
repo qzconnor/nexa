@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolItem } from '@shared/chat'
-import { chatMessage, chatRefContext, handoffContext, mcpAppContext, sessionInstructions, userShellContext } from './instructions'
+import { chatMessage, chatRefContext, handoffContext, mcpAppContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
 
 function command(detail: string, patch: Partial<ToolItem> = {}): ToolItem {
   return { kind: 'tool', id: detail, ts: 1, provider: 'claude', tool: 'bash', name: 'NexaShell', title: 'PowerShell 7', detail, status: 'done', exitCode: 0, byUser: true, startedAt: 1, ...patch }
@@ -92,6 +92,21 @@ describe('messages between chats', () => {
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('call chat_send with that name')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('#Name or #"Name with spaces"')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('[its title](nexa-chat:ID)')
+  })
+})
+
+describe('undeliveredContext', () => {
+  it('gives the CLI what came while it worked but never reached it, a message of a chat as such', () => {
+    const from = { sessionId: 'c2', title: 'Nexa-Server', provider: 'codex' as const }
+    const text = undeliveredContext([
+      { kind: 'user', id: 'u1', ts: 1, provider: 'claude', text: 'und die Tests', undelivered: true },
+      { kind: 'user', id: 'u2', ts: 2, provider: 'claude', text: 'Ist der Port frei?', from, undelivered: true },
+    ])!
+    expect(text.startsWith('<nexa-undelivered>\n')).toBe(true)
+    expect(text.endsWith('\n</nexa-undelivered>')).toBe(true)
+    expect(text).toContain('From your user: und die Tests')
+    expect(text).toContain(chatMessage(from, 'Ist der Port frei?'))
+    expect(undeliveredContext([])).toBeNull()
   })
 })
 

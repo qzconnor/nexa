@@ -14,11 +14,12 @@ function fakeServer(): Promise<{ server: Server; url: string; seen: { auth?: str
     req.on('end', () => {
       seen.push({ auth: req.headers.authorization, body })
       if (req.headers.authorization !== 'Bearer tok') return res.writeHead(401).end('Unauthorized')
-      const message = JSON.parse(body) as { id?: number; method: string }
+      const message = JSON.parse(body) as { id?: number; method: string; params?: { name?: string } }
       if (message.id === undefined) return res.writeHead(202).end()
       if (message.method === 'tools/call') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' })
         res.write(': keepalive\n\n')
+        if (message.params?.name === 'silent') return res.end()
         res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: 'ä\nb' }] } })}\n\n`)
         return
       }
@@ -83,6 +84,13 @@ describe('mcpBridge', () => {
     const [answer] = await runBridge(fake.url, 'wrong', [JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' })], 1)
     expect(answer).toMatchObject({ jsonrpc: '2.0', id: 7, error: { code: -32603 } })
     expect((answer as { error: { message: string } }).error.message).toContain('401')
+  })
+
+  it('answers a call whose stream ended without an answer with an error, so the CLI doesn’t wait for it', async () => {
+    const fake = await fakeServer()
+    server = fake.server
+    const [answer] = await runBridge(fake.url, 'tok', [JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'silent' } })], 1)
+    expect(answer).toMatchObject({ jsonrpc: '2.0', id: 3, error: { code: -32603, message: 'Nexa ended the call without an answer.' } })
   })
 
   it('needs Nexa on a drive the distribution mounts', () => {

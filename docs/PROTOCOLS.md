@@ -1223,14 +1223,27 @@ zählt hoch, ohne `total`): Das setzt die Wartezeit von Claude Code zurück, ein
 hält ein Kommentar (`: keepalive`) die Verbindung offen. Browser-Aktionen, Formulare und Bestätigungen
 können lange dauern (Warten auf die Seite oder den Nutzer).
 
+Ein Stream endet immer mit einer Antwort: Scheitert der Server selbst an dem Aufruf (oder lässt sich das
+Ergebnis nicht schreiben), ist es ein JSON-RPC-Fehler `-32603`. Das MCP-SDK (geprüft mit 1.32.2) nimmt das
+Ende eines Streams ohne Antwort nicht als Fehler, sondern wartet bis zu seinem Zeitlimit, bei Nexa einen
+Tag.
+
+**Abbruch** (geprüft mit dem SDK 1.32.2): Gibt der Client einen Aufruf auf (Turn angehalten, Zeitlimit),
+schließt er die Verbindung nicht, sondern schickt `notifications/cancelled { requestId, reason }` als
+eigenen `POST`. Der Server merkt sich die laufenden Aufrufe je Token und `id` und bricht den genannten ab
+(`AbortSignal` von `callTool`). Dasselbe Signal endet, wenn Nexa den Turn des Chats anhält oder seine CLI
+endet (`SessionService.callSignal`): Formulare, Bestätigungen und Benachrichtigungen mit Knöpfen verfallen
+dann, und eine Browser-Aktion, die noch auf ihren Platz oder auf die Rückgabe des Browsers wartet, läuft
+nicht mehr.
+
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,
 Codex `mcp_servers.nexa.command/args/env`, Antigravity CLI `{name, command, args, env: [{name, value}]}`
 in `mcpServers`. `command` ist Nexa.exe als Linux-Pfad (`/mnt/c/…`), `env` hat `ELECTRON_RUN_AS_NODE=1`,
 `NEXA_MCP_URL`, `NEXA_MCP_TOKEN` und `WSLENV` mit `/w` dafür. Die Brücke schickt jede Zeile von stdin als
 `POST` (`Accept: application/json, text/event-stream`, Bearer-Token) und schreibt die Antwort als eine
-Zeile: JSON wie es kommt, von SSE die `data:`-Zeilen, bei 202 und 204 nichts. Scheitert die Anfrage, bekommt
-eine Anfrage mit `id` einen JSON-RPC-Fehler `-32603`. Mit dem Ende von stdin ist sie fertig. Liegt Nexa
+Zeile: JSON wie es kommt, von SSE die `data:`-Zeilen, bei 202 und 204 nichts. Scheitert die Anfrage oder
+endet ein Stream ohne Antwort, bekommt eine Anfrage mit `id` einen JSON-RPC-Fehler `-32603`. Mit dem Ende von stdin ist sie fertig. Liegt Nexa
 nicht auf einem Laufwerk von Windows, bleibt der Server in WSL weg.
 
 ### Nachrichten zwischen Chats (`chat_*`)
@@ -1251,7 +1264,10 @@ Absender kennt der Server am Token.
   Schnellsuche, mit ihrem Zwischenspeicher). `project` grenzt auf Projektname oder Ordner ein; 10 Treffer,
   höchstens 50. Gelesen wird ein Treffer mit `chat_read`.
 - `chat_send { to, text }`: geht über `SessionService.sendFromChat` wie ein Prompt hinein (in den
-  laufenden Turn oder mit Start der CLI) und steht im Chat mit `UserItem.from`.
+  laufenden Turn oder mit Start der CLI) und steht im Chat mit `UserItem.from`. Endet die CLI des
+  Empfängers, bevor sie eine Nachricht aus dem laufenden Turn aufnimmt (wie jeden Prompt, auch die des
+  Nutzers), bleibt sie mit `UserItem.undelivered` im Chat, mit einem Hinweis, und geht mit dem nächsten
+  Prompt als `<nexa-undelivered>` an die CLI (`undeliveredContext`); das sagt `chat_send` dem Absender.
 - `chat_new { cli, text, title? }`: ein neuer Chat im Projekt und Ordner des Absenders, mit Account,
   Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt.
 
@@ -1347,8 +1363,8 @@ der Nutzer abgelehnt hat; unbeantwortet (Turn angehalten, Run beendet) ein Fehle
 
 Im Chat ist es eine `InteractionItem` mit `request.type: 'form'` (Id `ask:<uuid>`), die Nexa selbst
 beantwortet (`SessionService.ask`/`respond`), nicht die CLI. Solange sie offen ist, steht der Chat auf
-„wartet“, mit Meldung wie bei den Fragen der CLIs. Bricht die CLI den Aufruf ab (die Verbindung schließt vor
-der Antwort, `McpServerSpec.callTool` bekommt ein `AbortSignal`), verfällt das Formular. Beide CLIs warten
+„wartet“, mit Meldung wie bei den Fragen der CLIs. Bricht die CLI den Aufruf ab (`notifications/cancelled`
+oder die Verbindung schließt vor der Antwort, siehe „Abbruch“ unter „Nexa-MCP-Server“), verfällt das Formular. Beide CLIs warten
 einen Tag (`timeout` bzw. `tool_timeout_sec`), Claude Code dank der Fortschrittsmeldungen auch über die
 5 Minuten hinaus; beantworten lässt es sich auch auf einem gekoppelten Gerät. Wie `limits` hat es keinen eigenen Schalter und läuft ohne Rückfrage; es kommt
 nur für Verbindungen, die zu einem Chat gehören.
