@@ -38,7 +38,7 @@ export interface RegisterRemoteDeps {
  * events, who controls this one. The host's side answers with the windows' own handlers. `client`
  * also carries the chat tools' requests to the other devices (`DeviceChats`).
  */
-export function registerRemote(deps: RegisterRemoteDeps): { client: RemoteClient; dispose(): void } {
+export function registerRemote(deps: RegisterRemoteDeps): { client: RemoteClient; resume(): void; dispose(): void } {
   const remote = createRemote({ ...deps, invoke: invokeHandler, onBroadcast })
   const { host, client } = remote
   const offs = [
@@ -73,6 +73,7 @@ export function registerRemote(deps: RegisterRemoteDeps): { client: RemoteClient
 
   return {
     client,
+    resume: () => remote.resume(),
     dispose() {
       for (const off of offs) off()
       remote.dispose()

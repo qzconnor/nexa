@@ -108,6 +108,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   for (const remote of remotes.splice(0)) remote.dispose()
   for (const link of links.splice(0)) await link.dispose()
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
@@ -256,5 +257,61 @@ describe('Remote Control over the server', () => {
     expect(desktop.remote.host.controllers()).toEqual([])
     expect(desktop.link.getState().devices.find((d) => d.id === laptop.instance)?.level).toBe('off')
     await expect(laptop.remote.client.invoke(desktop.instance, IpcInvoke.sessionsList, [])).rejects.toMatchObject({ body: { code: 'forbidden' } })
+  })
+
+  it('lets the other device know at once what it may do, without it asking', async () => {
+    const { desktop, laptop } = await pair()
+    const levels: string[] = []
+    laptop.remote.client.on('info', (from, info) => from === desktop.instance && levels.push(info.enabled ? info.level : 'disabled'))
+
+    await desktop.link.setRemoteEnabled(true)
+    await vi.waitFor(() => expect(levels).toEqual(['read']))
+    await desktop.link.setRemoteLevel(laptop.instance, 'full')
+    await vi.waitFor(() => expect(levels).toEqual(['read', 'full']))
+    await desktop.remote.host.disconnect(laptop.instance)
+    await vi.waitFor(() => expect(levels).toEqual(['read', 'full', 'off']))
+    // Let in again while it watches nothing there: it hears of it all the same.
+    await desktop.link.setRemoteLevel(laptop.instance, 'prompt')
+    await vi.waitFor(() => expect(levels).toEqual(['read', 'full', 'off', 'prompt']))
+  })
+
+  it('reads anew after its connection died without anyone noticing, though the host kept its watch', async () => {
+    const { desktop, laptop } = await pair()
+    await desktop.link.setRemoteEnabled(true)
+    const resyncs: string[] = []
+    laptop.remote.client.on('resync', (from) => resyncs.push(from))
+    laptop.remote.client.setWatch([{ instance: desktop.instance, ids: ['c1'] }])
+    await vi.waitFor(() => expect(desktop.remote.host.controllers()).toHaveLength(1))
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    // The laptop slept: the server still counts it as connected, and what the desktop sends it is lost.
+    server.connected(laptop.instance)!.stalled = true
+    desktop.windows.fire({ type: 'item', sessionId: 'c1', item: { kind: 'assistant', id: 'lost', ts: 5, provider: 'claude', text: 'Weg' } })
+    await vi.advanceTimersByTimeAsync(200)
+    // Woken up: the dead socket is noticed and replaced, and the watch begins anew.
+    laptop.remote.resume()
+    await vi.advanceTimersByTimeAsync(7_000)
+    await vi.waitFor(() => expect(resyncs).toEqual([desktop.instance]))
+    expect(desktop.remote.host.controllers()).toHaveLength(1)
+    expect(laptop.link.getState().status).toBe('online')
+  })
+
+  it('has the devices read anew when the host’s own connection died without anyone noticing', async () => {
+    const { desktop, laptop } = await pair()
+    await desktop.link.setRemoteEnabled(true)
+    const resyncs: string[] = []
+    laptop.remote.client.on('resync', (from) => resyncs.push(from))
+    laptop.remote.client.setWatch([{ instance: desktop.instance, ids: ['c1'] }])
+    await vi.waitFor(() => expect(desktop.remote.host.controllers()).toHaveLength(1))
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    server.connected(desktop.instance)!.stalled = true
+    desktop.windows.fire({ type: 'item', sessionId: 'c1', item: { kind: 'assistant', id: 'lost', ts: 5, provider: 'claude', text: 'Weg' } })
+    await vi.advanceTimersByTimeAsync(200)
+    // The server never saw it go, so the laptop heard of no going and coming: the host tells it.
+    desktop.remote.resume()
+    await vi.advanceTimersByTimeAsync(7_000)
+    await vi.waitFor(() => expect(resyncs).toEqual([desktop.instance]))
+    expect(desktop.remote.host.controllers()).toHaveLength(1)
   })
 })
