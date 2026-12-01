@@ -942,6 +942,10 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   den anderen. Strg+Umschalt+T legt den neuen Chat auf dem Gerät des offenen an, auf einem anderen nur
   mit Stufe „Prompts senden“, sonst ein Hinweis. `useChatActions(device)` und `useSessionsStore(device)`
   bedienen dafür ein Gerät auch ohne `DeviceScope`.
+- **Limits in der Titelleiste**: Ist der Chat oder die Startseite eines anderen Geräts offen, zeigt
+  `TitleBarUsage` (in einem `DeviceScope` dieses Geräts) dessen CLIs, Accounts und Limits: Sein Chat läuft
+  mit den Accounts dort. Das Popover nennt das Gerät; „Verbrauch“ und „Accounts verwalten“ fehlen dann
+  (die Einstellungen hier sind die dieses Geräts), „Aktualisieren“ braucht „Prompts senden“.
 - **Dateien eines anderen Geräts** (Dateibaum, „Alle Änderungen“, Änderungen einer Datei, Branch in der
   Titelleiste): Im Chat eines anderen Geräts arbeiten sie auf dessen Ordnern, ab Stufe „Lesen“. Die
   Stores `file-tree` und `git` sind je Gerät (`scopedStore`), die Komponenten nehmen `useDeviceApi()`;

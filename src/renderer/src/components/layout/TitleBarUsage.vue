@@ -19,6 +19,8 @@ import { formatRelative } from '@/lib/format'
 import { chosenModel, clampPercent, forecastHint, shortWindowLabels, usageFillClass, usageLevel, usageTextClass, windowsOfModel } from '@/lib/usage'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
+import { useDevice } from '@/stores/device'
+import { useDevicesStore } from '@/stores/devices'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
@@ -27,7 +29,8 @@ import { useUiStore } from '@/stores/ui'
 /**
  * The plan limits of one CLI in the title bar: a ring per window for the account that counts now
  * (the open chat's, else the default one) and the model that counts now (where limits differ by
- * model, as Antigravity's groups), every account and window of the CLI in the popover.
+ * model, as Antigravity's groups), every account and window of the CLI in the popover. Under a
+ * `DeviceScope` of another device, that device's accounts and limits: its chats run with them.
  */
 const props = defineProps<{ provider: ProviderId }>()
 const providers = useProvidersStore()
@@ -35,6 +38,11 @@ const accounts = useAccountsStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const device = useDevice()
+const devices = useDevicesStore()
+const deviceName = computed(() => (device ? (devices.devices.find((d) => d.id === device)?.name ?? 'anderes Gerät') : null))
+/** Asking another device's CLIs anew takes what a prompt may. */
+const canRefresh = computed(() => devices.can(device, 'prompt'))
 const now = useClock(30_000)
 const open = ref(false)
 const refreshing = ref(false)
@@ -106,7 +114,9 @@ function openAccounts(): void {
       <div class="flex items-center gap-2 p-3 pb-2">
         <ProviderIcon :provider="provider" />
         <span class="font-medium">{{ PROVIDERS[provider].name }}</span>
-        <Button variant="ghost" size="xs" class="ml-auto" @click="openDashboard">
+        <span v-if="deviceName" class="truncate text-xs text-muted-foreground">auf {{ deviceName }}</span>
+        <!-- The settings here are this device's: another's accounts aren't in them. -->
+        <Button v-if="!device" variant="ghost" size="xs" class="ml-auto" @click="openDashboard">
           Verbrauch
           <ArrowRightIcon data-icon="inline-end" />
         </Button>
@@ -149,10 +159,10 @@ function openAccounts(): void {
       <div class="flex items-center justify-between gap-2 border-t py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground">
         <span>Stand {{ formatRelative(latest, now) }}</span>
         <div class="flex items-center">
-          <Button variant="ghost" size="icon-xs" aria-label="Accounts verwalten" v-tooltip="'Accounts verwalten'" @click="openAccounts">
+          <Button v-if="!device" variant="ghost" size="icon-xs" aria-label="Accounts verwalten" v-tooltip="'Accounts verwalten'" @click="openAccounts">
             <SettingsIcon />
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Aktualisieren" :disabled="refreshing" @click="refresh">
+          <Button v-if="canRefresh" variant="ghost" size="icon-xs" aria-label="Aktualisieren" :disabled="refreshing" @click="refresh">
             <Spinner v-if="refreshing" />
             <RefreshCwIcon v-else />
           </Button>
