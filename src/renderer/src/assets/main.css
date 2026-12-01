@@ -528,12 +528,14 @@
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
   }
   /* The same mark behind the composer's text. The letters there stay where the field puts them, so
-     the padding is taken back by a margin: the tint reaches into the (a bit wider) spaces around the name. */
+     the padding is taken back by a margin: the tint reaches into the spaces around the name. Only half
+     of a space, so marks keep apart from the words next to them; widening the field's spaces for more
+     room would widen every space in it, since a textarea can't widen only some. */
   .chat-ref-mark {
     color: transparent;
     border-radius: 0.3rem;
-    padding: 0.12em 3px;
-    margin: 0 -3px;
+    padding: 0.12em 2px;
+    margin: 0 -2px;
     background: color-mix(in oklab, var(--primary) 20%, transparent);
   }
   /* Under the pointer with Strg (⌘) held: a click opens the chat. */

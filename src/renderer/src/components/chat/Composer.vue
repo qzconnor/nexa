@@ -832,7 +832,7 @@ defineExpose({
         v-if="marked"
         ref="mirror"
         aria-hidden="true"
-        class="composer-mirror pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [word-spacing:0.15em] [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
+        class="composer-mirror pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
       >
         <template v-for="(part, i) in marked" :key="i"><mark v-if="part.id" class="chat-ref-mark" :data-chat="part.id" :data-hot="part.id === hotChat || undefined">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
       </div>
@@ -859,9 +859,7 @@ defineExpose({
         :class="
           cn(
             'relative max-h-[40vh] min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted-foreground/70',
-            // Room for the marks of `#` chats (behind the text) to keep apart from the words around them;
-            // the field can't widen only the spaces next to them. Not for commands.
-            shellMode ? 'pl-2 font-mono text-[0.9rem]' : '[word-spacing:0.15em]',
+            shellMode && 'pl-2 font-mono text-[0.9rem]',
             suggested && 'pr-24',
             hotChat && 'cursor-pointer',
           )
