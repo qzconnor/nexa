@@ -447,6 +447,11 @@
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+/* The composer's mirror of its text has a scroll bar only for the width (Composer.vue); the field's own
+   lies over it and is the one to see. */
+.composer-mirror::-webkit-scrollbar-thumb {
+  background: transparent;
+}
 
 /* The terminal beside the chat: the panel gives the background (the theme's code background), xterm's
    own black would cover it. */
@@ -515,6 +520,10 @@
   .markdown .chat-ref:hover {
     background: color-mix(in oklab, var(--primary) 24%, transparent);
   }
+  /* An agent's link to a chat names it without `#`; the mark says it all the same. */
+  .markdown .chat-ref[data-hash]::before {
+    content: '#';
+  }
   .markdown .chat-ref:focus-visible {
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
   }
@@ -526,6 +535,13 @@
     padding: 0.12em 3px;
     margin: 0 -3px;
     background: color-mix(in oklab, var(--primary) 20%, transparent);
+  }
+  /* Under the pointer with Strg (⌘) held: a click opens the chat. */
+  .chat-ref-mark[data-hot] {
+    background: color-mix(in oklab, var(--primary) 34%, transparent);
+    text-decoration: underline;
+    text-decoration-color: var(--primary);
+    text-underline-offset: 3px;
   }
   .markdown code {
     font-family: var(--code-font);

@@ -22,6 +22,7 @@ import { FILE_TREE_DRAG_TYPE, mentionOf } from '@/lib/file-tree'
 import { promptsOf, stepHistory, type HistoryWalk } from '@/lib/prompt-history'
 import { fileImageUrl } from '@/lib/tools'
 import { cn } from '@/lib/utils'
+import { tooltipAt } from '@/lib/tooltip'
 import { spokenText, voiceAnchor, withSpoken, type VoiceAnchor } from '@/lib/voice-text'
 import { useAccountsStore } from '@/stores/accounts'
 import { useComposerStore } from '@/stores/composer'
@@ -300,33 +301,95 @@ function resize(): void {
 
 const mirror = ref<HTMLElement | null>(null)
 
-/** The text split where it names another chat; null while it names none, so there is nothing to draw. */
+/** The text split where it names another chat (`id`); null while it names none, so there is nothing to draw. */
 const marked = computed(() => {
   const value = text.value
   if (shellMode.value || !chatRefs.enabled.value || !value.includes('#')) return null
   const spans = findChatRefs(value, chatRefs.resolve)
   if (!spans.length) return null
-  const parts: { text: string; ref: boolean }[] = []
+  const parts: { text: string; id?: string }[] = []
   let at = 0
   for (const span of spans) {
-    if (span.start > at) parts.push({ text: value.slice(at, span.start), ref: false })
-    parts.push({ text: value.slice(span.start, span.end), ref: true })
+    if (span.start > at) parts.push({ text: value.slice(at, span.start) })
+    parts.push({ text: value.slice(span.start, span.end), id: span.target })
     at = span.end
   }
   // A line break at the end is a line of its own in the field, but not in a block without text after it.
-  parts.push({ text: `${value.slice(at)}​`, ref: false })
+  parts.push({ text: `${value.slice(at)}​` })
   return parts
 })
 
-/** The marks stay under their words: scrolled as the field, and as wide as its text (its scroll bar left out). */
+// A click in the field places the cursor; with Strg (⌘) held, one on a mark opens its chat, as a link
+// in an editor. The marks lie under the field: they are found by where they are.
+const MOD_KEY = window.api.platform === 'darwin' ? '⌘' : 'Strg'
+const hoverChat = ref<string | null>(null)
+const modHeld = ref(false)
+const hotChat = computed(() => (modHeld.value ? hoverChat.value : null))
+
+function markAt(x: number, y: number): HTMLElement | null {
+  for (const mark of mirror.value?.querySelectorAll<HTMLElement>('mark[data-chat]') ?? []) {
+    for (const rect of mark.getClientRects()) if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return mark
+  }
+  return null
+}
+
+function onPointer(event: MouseEvent): void {
+  modHeld.value = event.ctrlKey || event.metaKey
+  const mark = marked.value ? markAt(event.clientX, event.clientY) : null
+  hoverChat.value = mark?.dataset.chat ?? null
+  const title = hoverChat.value ? chatRefs.title(hoverChat.value) : null
+  tooltipAt(mark, title ? `${MOD_KEY}+Klick öffnet „${title}“` : '')
+}
+
+function leaveMarks(): void {
+  hoverChat.value = null
+  tooltipAt(null)
+}
+
+function onPointerDown(event: MouseEvent): void {
+  if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || !marked.value) return
+  const chat = markAt(event.clientX, event.clientY)?.dataset.chat
+  if (!chat) return
+  event.preventDefault()
+  leaveMarks()
+  chatRefs.open(chat)
+}
+
+/** Strg pressed or let go over a mark, without the pointer moving. */
+function onModKey(event: KeyboardEvent): void {
+  modHeld.value = event.ctrlKey || event.metaKey
+}
+const releaseMod = () => (modHeld.value = false)
+onMounted(() => {
+  window.addEventListener('keydown', onModKey)
+  window.addEventListener('keyup', onModKey)
+  window.addEventListener('blur', releaseMod)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onModKey)
+  window.removeEventListener('keyup', onModKey)
+  window.removeEventListener('blur', releaseMod)
+  tooltipAt(null)
+})
+
+/**
+ * The marks stay under their words: scrolled as the field, and with a scroll bar of its own while the
+ * field has one (hidden behind it), so that its lines are as wide to the fraction of a pixel and break
+ * where the field's do. Computing the width instead goes wrong once zoomed: offsetWidth and clientWidth
+ * are whole pixels, the scroll bar then isn't.
+ */
 function syncMirror(): void {
   const el = input.value
   const back = mirror.value
   if (!el || !back) return
-  back.style.paddingRight = `${parseFloat(getComputedStyle(el).paddingRight) + el.offsetWidth - el.clientWidth}px`
+  back.style.overflowY = el.offsetWidth > el.clientWidth ? 'scroll' : 'hidden'
   back.scrollTop = el.scrollTop
 }
 watch(marked, () => void nextTick(syncMirror))
+// Another width can bring or take the scroll bar without the text changing.
+const fieldSize = new ResizeObserver(() => syncMirror())
+onMounted(() => input.value && fieldSize.observe(input.value))
+onBeforeUnmount(() => fieldSize.disconnect())
 
 // ── Completing commands, skills and files at the cursor ──
 
@@ -569,6 +632,8 @@ function send(): void {
 function onInput(): void {
   // What was taken from the history and changed is a draft of its own now.
   walk = null
+  // The marks move with the text; the pointer finds them again when it moves.
+  if (hoverChat.value) leaveMarks()
   // `!` at the start of the line (typed or pasted) switches to the shell mode.
   if (!shellMode.value && text.value.startsWith('!')) {
     shellMode.value = true
@@ -774,9 +839,9 @@ defineExpose({
         v-if="marked"
         ref="mirror"
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [word-spacing:0.15em] [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
+        class="composer-mirror pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [word-spacing:0.15em] [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
       >
-        <template v-for="(part, i) in marked" :key="i"><mark v-if="part.ref" class="chat-ref-mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
+        <template v-for="(part, i) in marked" :key="i"><mark v-if="part.id" class="chat-ref-mark" :data-chat="part.id" :data-hot="part.id === hotChat || undefined">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
       </div>
       <!-- The mode's mark where the `!` was typed; a click on it goes back to prompts. -->
       <button
@@ -805,6 +870,7 @@ defineExpose({
             // the field can't widen only the spaces next to them. Not for commands.
             shellMode ? 'pl-2 font-mono text-[0.9rem]' : '[word-spacing:0.15em]',
             suggested && 'pr-24',
+            hotChat && 'cursor-pointer',
           )
         "
         @input="onInput"
@@ -815,6 +881,9 @@ defineExpose({
         @blur="closeSuggest"
         @paste="onPaste"
         @scroll="syncMirror"
+        @mousemove="onPointer"
+        @mouseleave="leaveMarks"
+        @mousedown="onPointerDown"
       />
       <!-- The guess is the placeholder; this says how to take it. -->
       <span v-if="suggested" class="pointer-events-none absolute top-3.5 right-4 flex h-[1.65em] items-center gap-1 text-[0.72rem] text-muted-foreground/80">

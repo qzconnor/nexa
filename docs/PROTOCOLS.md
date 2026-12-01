@@ -1273,6 +1273,11 @@ nicht der eigene: `chatsByName`, dieselbe Regel wie die Markierung im Eingabefel
 die ID an `chat_send`/`chat_read`, so stören gleiche Titel und spätere Umbenennungen nicht. Nur für Prompts
 des Nutzers und nur, wenn der Lauf Nexas MCP-Server mit den Chat-Werkzeugen hat.
 
+Umgekehrt nennt der Agent dem Nutzer einen Chat als Link `[Titel](nexa-chat:ID)` (auch `nexa-chat://ID`),
+die ID aus `<nexa-chat-refs>`, `chat_list`, `sessions_search` oder `chat_new`; der Systemprompt sagt es ihm.
+Nexa zeigt ihn als Markierung (mit `#` davor, wenn der Titel keins hat), die den Chat öffnet; gibt es den
+Chat nicht (mehr), bleibt nur der Text. `#Name` in Antworten wird wie im Prompt markiert.
+
 **Über Geräte hinweg** (`remote/remote-chats.ts`, `shared/remote-chats.ts`): Die Werkzeuge reichen auch in
 die Chats der gekoppelten, bestätigten Geräte (`LinkedDevice.trusted`), über Remote Control (`chats.*`, siehe
 „Remote Control“), Ende-zu-Ende verschlüsselt für die beiden Geräte.

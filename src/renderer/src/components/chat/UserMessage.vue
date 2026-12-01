@@ -81,14 +81,8 @@ function openSender(): void {
 }
 
 const chatRefs = useChatRefs(() => props.sessionId)
-/** Only a prompt with a `#` looks the chats' names up: the others don't render again when they change. */
-const chatRef = computed(() => (chatRefs.enabled.value && props.item.text.includes('#') ? chatRefs.resolve : undefined))
-
-/** A chat the prompt names with `#`. */
-function openChat(id: string): void {
-  ui.view = 'chat'
-  void attempt(() => sessions.open(id), 'Session ließ sich nicht öffnen')
-}
+/** Only a prompt that may name a chat looks them up: the others don't render again when they change. */
+const chats = computed(() => (chatRefs.enabled.value && /#|nexa-chat:/i.test(props.item.text) ? chatRefs.links : undefined))
 const viewing = ref<number | null>(null)
 const editing = ref(false)
 const draft = ref('')
@@ -202,7 +196,7 @@ function onKey(event: KeyboardEvent): void {
         )
       "
     >
-      <Markdown :text="item.text" breaks :chat-ref="chatRef" @chat="openChat" />
+      <Markdown :text="item.text" breaks :chats="chats" @chat="chatRefs.open" />
       <!-- Left of the bubble, so that it takes no room under every prompt. -->
       <div
         v-if="!queued"

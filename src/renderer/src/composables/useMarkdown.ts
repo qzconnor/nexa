@@ -24,9 +24,26 @@ function createRenderer(breaks: boolean, highlight: boolean) {
   const defaultLinkOpen =
     md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    // An agent's link to another chat (`[Titel](nexa-chat:ID)`): the same mark as `#Name`, while the
+    // chat is there; else only its text, as nothing would open.
+    const chat = CHAT_LINK.exec(String(tokens[idx].attrGet('href') ?? ''))?.[1]
+    if (chat !== undefined) {
+      const known = !!(env as MarkdownEnv | undefined)?.chats?.has(chat)
+      const close = closingLink(tokens, idx)
+      if (close) close.meta = { chatLink: known }
+      if (!known) return ''
+      const label = tokens[idx + 1]
+      const hash = label?.type === 'text' && label.content.startsWith('#') ? '' : ' data-hash'
+      return `<span class="chat-ref" data-chat="${md.utils.escapeHtml(chat)}" role="link" tabindex="0"${hash}>`
+    }
     tokens[idx].attrSet('target', '_blank')
     tokens[idx].attrSet('rel', 'noopener noreferrer')
     return defaultLinkOpen(tokens, idx, options, env, self)
+  }
+  md.renderer.rules.link_close = (tokens, idx, options, _env, self) => {
+    const meta = tokens[idx].meta as { chatLink?: boolean } | null
+    if (meta && 'chatLink' in meta) return meta.chatLink ? '</span>' : ''
+    return self.renderToken(tokens, idx, options)
   }
   // Every code block gets a copy button (Markdown.vue handles the click).
   const defaultFence = md.renderer.rules.fence!
@@ -44,9 +61,9 @@ function createRenderer(breaks: boolean, highlight: boolean) {
   // `#Name` of another chat (shared/chat-refs.ts), only where the text comes with chats to name and the
   // name is one of them: a mark that opens the chat (Markdown.vue). Others stay text.
   md.inline.ruler.before('emphasis', 'chat_ref', (state, silent) => {
-    const resolve = (state.env as MarkdownEnv | undefined)?.chatRef
-    if (!resolve) return false
-    const found = chatRefAt(state.src, state.pos, resolve)
+    const chats = (state.env as MarkdownEnv | undefined)?.chats
+    if (!chats) return false
+    const found = chatRefAt(state.src, state.pos, chats.resolve)
     if (!found) return false
     if (!silent) {
       const token = state.push('chat_ref', '', 0)
@@ -64,10 +81,27 @@ function createRenderer(breaks: boolean, highlight: boolean) {
   return md
 }
 
+/** `nexa-chat:ID`, also written as a URL (`nexa-chat://ID`). */
+const CHAT_LINK = /^nexa-chat:(?:\/\/)?([^\s/?#]+)\/?$/i
+
+/** The `link_close` of the link that opens at `idx`. */
+function closingLink(tokens: { type: string }[], idx: number): { meta: unknown } | null {
+  for (let i = idx + 1; i < tokens.length; i++) if (tokens[i]!.type === 'link_close') return tokens[i] as { type: string; meta: unknown }
+  return null
+}
+
+/** The chats a message may name (`useChatRefs`): `#Name` by its title, an agent's `nexa-chat:ID` link by its id. */
+export interface MarkdownChats {
+  /** The id of the chat a `#` reference names, or null. */
+  resolve(name: string): string | null
+  /** Whether there is a chat with this id. */
+  has(id: string): boolean
+}
+
 /** What a text brings to its rendering. */
 export interface MarkdownEnv {
-  /** The id of the chat a `#` reference names, or null: only a prompt has them. */
-  chatRef?: (name: string) => string | null
+  /** Only messages of the chat have them. */
+  chats?: MarkdownChats
 }
 
 const instances = new Map<string, ReturnType<typeof createRenderer>>()

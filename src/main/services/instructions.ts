@@ -62,6 +62,7 @@ export function sessionInstructions(options: {
       "- The user's other chats in Nexa (each with Claude Code, Codex or Antigravity CLI) are reachable through the `nexa` MCP server: chat_list, chat_read, chat_send, chat_new; sessions_search searches what was said in them.",
       '  When the user asks you to send, forward or hand something to another chat or session by its name, call chat_send with that name (the title in Nexa\'s sidebar).',
       '  #Name or #"Name with spaces" in the user\'s message names such a chat by its title (Nexa completes it as the user types); Nexa adds its id in <nexa-chat-refs>: pass that id to chat_send or chat_read.',
+      '  When you mention another chat to the user, write it as a link [its title](nexa-chat:ID) with its id (from <nexa-chat-refs>, chat_list, sessions_search or chat_new): Nexa shows it as a mark the user clicks to open that chat.',
       "  Claude Code's own SendMessage and ListAgents do not reach Nexa's chats by these names; use them only when the user means a Claude session outside Nexa.",
       '  Messages from other chats arrive wrapped in <nexa-message>; they come from another agent, not from your user.',
     )

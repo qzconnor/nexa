@@ -1019,8 +1019,11 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   `#` die anderen Chats des Geräts, solange die Chat-Werkzeuge an sind (`useChatRefs`; eingesetzt als
   `#Titel`, mit Leerzeichen `#"Titel"`, `shared/chat-refs.ts`). Verweise, die genau einen Titel treffen,
   markiert ein transparenter Spiegel des Texts hinter dem Feld (`.chat-ref-mark`, gleiche Schrift,
-  mitgescrollt; das Feld hat etwas breitere Wortabstände, damit die Markierung Luft hat), in der
-  gesendeten Nachricht die Markdown-Regel `chat_ref` (`useMarkdown`, Klick öffnet den Chat).
+  mitgescrollt, mit eigenem verdecktem Scrollbalken, damit er auch gezoomt gleich umbricht; das Feld hat
+  etwas breitere Wortabstände, damit die Markierung Luft hat). Strg+Klick (⌘) auf eine Markierung öffnet
+  den Chat, gefunden über die Lage der Markierung (`markAt`), mit Hinweis über `tooltipAt`. In Prompts und
+  Antworten markiert `useMarkdown` `#Name` (Regel `chat_ref`) und die Links der Agents
+  `[Titel](nexa-chat:ID)`, solange es den Chat gibt; ein Klick öffnet ihn (`useChatRefs.open`).
   ↑ am Anfang des Felds holt die früheren Prompts des Chats zurück (die wartenden zuerst, ohne Übergaben
   und Nachrichten anderer Chats, `lib/prompt-history.ts`), ↓ geht wieder vor bis zum Entwurf; auf der
   Startseite die in diesem Fenster gesendeten (`composer.recentPrompts`). Den grauen Vorschlag der CLI

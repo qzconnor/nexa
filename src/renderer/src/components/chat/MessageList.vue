@@ -310,7 +310,7 @@ const providerChanges = computed(() => {
           :editable="editable.has(block.item.id)"
           :busy="busy"
         />
-        <AssistantMessage v-else-if="block.item.kind === 'assistant'" :item="block.item" />
+        <AssistantMessage v-else-if="block.item.kind === 'assistant'" :item="block.item" :session-id="sessionId" />
         <template v-else-if="block.item.kind === 'tool'">
           <RenderBlock v-if="block.item.render" :spec="block.item.render" />
           <UserShellBlock v-else-if="block.item.byUser" :tool="block.item" :session-id="sessionId" />

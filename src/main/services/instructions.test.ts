@@ -91,6 +91,7 @@ describe('messages between chats', () => {
     expect(sessionInstructions(base)).not.toContain('chat_send')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('call chat_send with that name')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('#Name or #"Name with spaces"')
+    expect(sessionInstructions({ ...base, chatTools: true })).toContain('[its title](nexa-chat:ID)')
   })
 })
 
