@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { join, parse, resolve } from 'node:path'
 import { pathSegments } from '@shared/folders'
 
@@ -26,8 +26,13 @@ export async function trueCase(path: string, platform: NodeJS.Platform = process
     const names = await readdir(current).catch(() => null)
     // A folder with case-sensitive names (WSL) may have both: the one written counts.
     const found = names?.includes(want) ? want : names?.find((name) => name.toLowerCase() === want.toLowerCase())
-    if (!found) return join(current, ...rest.slice(i))
-    current = join(current, found)
+    if (found) {
+      current = join(current, found)
+      continue
+    }
+    // A short 8.3 name (`RUNNER~1`) isn't listed, yet leads on: kept as written, the folders below it still checked.
+    if (!(await stat(join(current, want)).then(() => true, () => false))) return join(current, ...rest.slice(i))
+    current = join(current, want)
   }
   return current
 }

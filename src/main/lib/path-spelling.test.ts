@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,5 +40,15 @@ describe('trueCase', () => {
   it.runIf(process.platform === 'win32')('writes the drive letter upper case', async () => {
     const lower = root.charAt(0).toLowerCase() + root.slice(1)
     expect((await trueCase(lower)).charAt(0)).toBe(root.charAt(0).toUpperCase())
+  })
+
+  it.runIf(process.platform === 'win32')('goes on past a short 8.3 name, which no folder lists', { timeout: 30_000 }, async () => {
+    const long = join(root, 'Langer Ordnername')
+    mkdirSync(join(long, 'Kunden'), { recursive: true })
+    const script = `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${long.replaceAll("'", "''")}').ShortPath`
+    const short = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }).trim()
+    // A drive without short names: nothing to show.
+    if (!short || short === long) return
+    expect(await trueCase(join(short, 'kunden'))).toBe(join(short, 'Kunden'))
   })
 })
