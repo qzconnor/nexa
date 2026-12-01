@@ -208,6 +208,35 @@ describe('AutoSwitch', () => {
   it('refuses to wait for a chat that isn’t at a limit', async () => {
     const service = await start()
     await expect(service.resumeAtReset('s1', true)).rejects.toThrow('nicht an einem Limit')
+    await expect(service.continueWith('s1', 'b')).rejects.toThrow('nicht an einem Limit')
+  })
+
+  it('goes on at once with the account the user picks, and ends a wait for the reset', async () => {
+    settings.chat.continuePrompt = 'Weiter geht’s'
+    usage = [full('a', START + HOUR)]
+    const service = await start()
+    sessions.limit('s1', 'a')
+    await settle()
+    await service.resumeAtReset('s1', true)
+    expect(sessions.resume.has('s1')).toBe(true)
+
+    await expect(service.continueWith('s1', 'x')).rejects.toThrow('gibt es für die CLI des Chats nicht')
+    await service.continueWith('s1', 'c')
+    expect(sessions.sent).toEqual([{ id: 's1', text: 'Weiter geht’s', accountId: 'c' }])
+    expect(sessions.resume.has('s1')).toBe(false)
+    // Nothing waits any more: the reset passes without a second prompt.
+    await vi.advanceTimersByTimeAsync(HOUR + RESET_GRACE_MS)
+    expect(sessions.sent).toHaveLength(1)
+  })
+
+  it('moves a chat off an API key whose budget ran out, onto a plan, never onto another key', async () => {
+    settings.chat.autoSwitch = true
+    const list = [{ ...account('key'), kind: 'apiKey' as const }, { ...account('key2'), kind: 'apiKey' as const }, account('plan')]
+    accounts.list = () => list
+    await start()
+    sessions.limit('s1', 'key')
+    await settle()
+    expect(sessions.sent).toEqual([{ id: 's1', text: 'Mach weiter', accountId: 'plan' }])
   })
 
   it('guesses an unknown reset and takes the one a CLI names later', async () => {

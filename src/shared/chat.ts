@@ -341,7 +341,10 @@ export interface TurnItem extends ItemBase {
   outputTokens?: number
   model?: string
   error?: string
-  /** It stopped at a usage limit of the account: the CLI refuses work until the limit resets. */
+  /**
+   * It stopped at a limit of the account: the CLI refuses work until the limit resets, or the account
+   * (an API key, a gateway's key) may spend no more.
+   */
   limit?: boolean
   /** What the turn's prompt changed in the chat's folders (Nexa's checkpoints); unset when nothing. */
   fileChanges?: FileChangeSummary

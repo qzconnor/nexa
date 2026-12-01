@@ -666,7 +666,8 @@ Codex tut es selbst, sobald es den Token braucht, und Nexa kennt keine Sperre, u
 
 ### Am Limit
 
-Stoppt ein Turn am Limit seines Accounts (`TurnItem.limit`, Ereignis `attention` `limit`), sperrt
+Stoppt ein Turn am Limit seines Accounts (`TurnItem.limit`, Ereignis `attention` `limit`; dazu zählt auch
+ein aufgebrauchtes Budget eines API-Keys oder eines Gateways davor, `providers/spend-limit.ts`), sperrt
 `AutoSwitch` den Account bis zum Reset: dem spätesten der vollen Fenster aus `ProviderService.usage()`,
 ohne Angabe der CLI geschätzt 5 Stunden (`UNKNOWN_RESET_MS`), bis eine Messung den Reset nennt. Ein Turn,
 der mit dem Account durchgeht, hebt die Sperre auf. Mit `chat.autoSwitch` geht der Chat sofort mit dem
@@ -674,6 +675,12 @@ nächsten freien Account derselben CLI weiter (`nextAccount` in `shared/account-
 Reihenfolge der Accountliste, ohne gesperrte, volle, abgemeldete, denselben Login in anderem Ordner und
 API-Keys (die kosten pro Token). Der Wechsel ist der gewohnte (`SessionService.update` mit `account`,
 dann `send` mit `chat.continuePrompt`); die Unterhaltung kopiert `useAccount`.
+
+Ohne den automatischen Wechsel zeigt `LimitBanner.vue` unter „Weiter mit“ die anderen Accounts der CLI:
+freie Abos zuerst, dann API-Keys (nur von Hand, mit Hinweis), dann die auch vollen mit ihrem Reset
+(gesperrt); abgemeldete und derselbe Login in anderem Ordner fehlen. Ein Klick wechselt und schickt
+`chat.continuePrompt` (`sessions:continue-with`, `AutoSwitch.continueWith`) und beendet ein Warten auf
+den Reset. „Am Reset fortsetzen“ fehlt bei einem API-Key: Sein Budget kommt nicht von selbst wieder.
 
 Ohne freien Account, oder auf „Am Reset fortsetzen“ (`sessions:resume-at-reset`, auch ohne Wechsel),
 wartet der Chat: `firstFree` sucht den Account, der zuerst frei wird (mit Wechsel jeder der CLI, sonst der

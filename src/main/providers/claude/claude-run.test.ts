@@ -159,6 +159,45 @@ describe('ClaudeRun prompts', () => {
   })
 })
 
+describe('ClaudeRun at a limit', () => {
+  let turns: ChatItem[]
+  const stream = (message: unknown) => fake.options!.onMessage(message)
+  const synthetic = (error: string, text: string) =>
+    stream({ type: 'assistant', parent_tool_use_id: null, error, message: { id: `m-${error}`, role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text }] } })
+
+  beforeEach(() => {
+    fake.written = []
+    turns = []
+    const sink: RunSink = {
+      item: (item) => void (item.kind === 'turn' && turns.push(item)),
+      delta: () => {},
+      runtime: () => {},
+      cliSession: () => {},
+      usage: () => {},
+      taken: () => {},
+      exited: () => {},
+    }
+    new ClaudeRun(binary, options, sink)
+  })
+
+  it('takes the end of a gateway’s budget for a limit of the account', () => {
+    // As Requesty answers in front of the API: a plain API error, no sign of a limit.
+    const text = 'API Error: 412 This API key, user or group has reached its monthly spend limit. An admin can raise the limit in the Requesty dashboard'
+    synthetic('unknown', text)
+    stream({ type: 'result', subtype: 'success', is_error: true, result: text, duration_ms: 10 })
+    expect(turns).toMatchObject([{ status: 'error', error: text, limit: true }])
+  })
+
+  it('takes the end of an API key’s credit for one, and leaves other errors alone', () => {
+    synthetic('billing_error', 'Credit balance is too low')
+    stream({ type: 'result', subtype: 'success', is_error: true, result: 'Credit balance is too low', duration_ms: 10 })
+    synthetic('server_error', 'API Error: 529 Overloaded')
+    stream({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded', duration_ms: 10 })
+    expect(turns).toMatchObject([{ limit: true }, { status: 'error' }])
+    expect(turns[1]).not.toHaveProperty('limit')
+  })
+})
+
 describe('ClaudeRun prompt suggestions', () => {
   let runtime: Partial<SessionRuntime>
   const stream = (message: unknown) => fake.options!.onMessage(message)

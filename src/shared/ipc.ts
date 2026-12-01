@@ -160,6 +160,7 @@ export const IpcInvoke = {
   sessionsStop: 'sessions:stop',
   sessionsRestart: 'sessions:restart',
   sessionsResumeAtReset: 'sessions:resume-at-reset',
+  sessionsContinueWith: 'sessions:continue-with',
   sessionsSearch: 'sessions:search',
   sessionsEditedBy: 'sessions:edited-by',
   sessionsMove: 'sessions:move',
@@ -478,6 +479,8 @@ export interface NexaApi {
      * (`SessionRuntime.resume`); `on` false stops that, also a wait of the automatic account switch.
      */
     resumeAtReset(id: string, on: boolean): Promise<void>
+    /** „Weiter mit …“ for a chat at its account's limit: switches to `accountId` and sends the continue prompt. */
+    continueWith(id: string, accountId: string): Promise<void>
     /** Chats whose prompts and answers hold every word of `query`; empty: reads them ahead for the next search. */
     search(query: string): Promise<SessionSearchHit[]>
     /** The chats whose agent wrote the file at `path` (absolute), the latest write first. */
