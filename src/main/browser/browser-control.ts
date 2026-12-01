@@ -728,7 +728,7 @@ export class BrowserControl extends TypedEmitter<Events> {
         browser.frames.attached(target.targetId, child)
         void this.setUpFrame(browser, contents, child)
       } else {
-        // Not a frame Claude reads (or of a page the browser left): it must not wait for one.
+        // A worker, or a frame of a page the browser left: nothing to set up, it must not wait.
         contents.debugger.sendCommand('Runtime.runIfWaitingForDebugger', undefined, child).catch(() => undefined)
       }
       return

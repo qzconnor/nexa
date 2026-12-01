@@ -125,13 +125,21 @@ export class PageFrames {
 }
 
 /**
+ * What `Target.setAutoAttach` attaches. Workers too: with `waitForDebuggerOnStart`, Chromium holds
+ * every new dedicated worker of the page until a debugger lets it run, also one the filter leaves
+ * out. Unattached, nobody would: `new Worker()` would hang for good in every page Claude has driven.
+ * BrowserControl.onProtocol lets everything but frames run at once.
+ */
+const AUTO_ATTACH_FILTER = [{ type: 'iframe' }, { type: 'worker' }] as const
+
+/**
  * Chromium attaches a session to every frame in a process of its own, below the page or a frame
  * (`session`). The frame waits until BrowserControl.setUpFrame let it run: its scripts start with the emulation.
  */
 export async function autoAttachFrames(page: PageDriver, session: string | undefined): Promise<void> {
   const params = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }
   try {
-    await page.cdpIn(session, 'Target.setAutoAttach', { ...params, filter: [{ type: 'iframe' }] })
+    await page.cdpIn(session, 'Target.setAutoAttach', { ...params, filter: AUTO_ATTACH_FILTER })
   } catch {
     // An older protocol without filters: then everything it would attach, the handler only takes frames.
     await page.cdpIn(session, 'Target.setAutoAttach', params).catch(() => undefined)

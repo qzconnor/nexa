@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { FRAME_MARK_RE, frameError, indentLines, isFrameRef, PageFrames, parseRef, prefixRefs } from './frames'
+import { autoAttachFrames, FRAME_MARK_RE, frameError, indentLines, isFrameRef, PageFrames, parseRef, prefixRefs } from './frames'
+import type { PageDriver } from './page-driver'
 import { FRAME_MARK } from './page-scripts'
+
+interface ProtocolCall {
+  session: string | undefined
+  method: string
+  params?: Record<string, unknown>
+}
+
+/** A page driver that records what it sends; `refuseFilter`: a protocol that knows no filters. */
+function recordingPage(refuseFilter = false): { page: PageDriver; calls: ProtocolCall[] } {
+  const calls: ProtocolCall[] = []
+  const page = {
+    async cdpIn(session: string | undefined, method: string, params?: Record<string, unknown>) {
+      calls.push({ session, method, params })
+      if (refuseFilter && params && 'filter' in params) throw new Error('Invalid parameters')
+      return {}
+    },
+  } as unknown as PageDriver
+  return { page, calls }
+}
 
 describe('refs of frames', () => {
   it('tells the frame and the ref in it apart', () => {
@@ -61,5 +81,30 @@ describe('PageFrames', () => {
     frames.detached('session-1')
     expect(own.contextId).toBeNull()
     expect(frames.frameSessions()).toEqual([])
+  })
+})
+
+describe('autoAttachFrames', () => {
+  it('attaches workers along with frames, so none waits for a debugger that never lets it run', async () => {
+    const { page, calls } = recordingPage()
+    await autoAttachFrames(page, 'frame-session')
+    expect(calls).toEqual([
+      {
+        session: 'frame-session',
+        method: 'Target.setAutoAttach',
+        params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe' }, { type: 'worker' }] },
+      },
+    ])
+  })
+
+  it('attaches everything on a protocol without filters', async () => {
+    const { page, calls } = recordingPage(true)
+    await autoAttachFrames(page, undefined)
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual({
+      session: undefined,
+      method: 'Target.setAutoAttach',
+      params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+    })
   })
 })
