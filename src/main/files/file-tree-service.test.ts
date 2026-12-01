@@ -246,7 +246,8 @@ describe('FileTreeService with git', () => {
     expect(told.some((t) => t.repo)).toBe(false)
     git(repo, 'add', 'app.ts')
     await expect.poll(() => told.some((t) => t.repo), { timeout: 3000 }).toBe(true)
-  })
+    // Its waits alone take up to 7 s, git on a Windows runner more.
+  }, 20_000)
 
   it('asks git again outside a repository only after a while, at once when .git appears', async () => {
     const plain = join(dir, 'plain')
