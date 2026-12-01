@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CommandOption } from '@shared/types'
-import { applySuggestion, filterChats, filterCommands, findPaths, suggestionText, triggerAt, type ChatChoice } from './composer-suggest'
+import { applySuggestion, filterChats, filterCommands, findPaths, suggestionText, triggerAt, typedOut, type ChatChoice } from './composer-suggest'
 
 const cmd = (name: string, extra: Partial<CommandOption> = {}): CommandOption => ({ name, kind: 'command', insert: `/${name}`, ...extra })
 
@@ -143,5 +143,24 @@ describe('chats after #', () => {
     const trigger = triggerAt(text, 9, 'claude', { chats: true })!
     expect(applySuggestion(text, trigger, { type: 'chat', chat: chats[1]! })).toEqual({ text: 'frag #Nexa-Server bitte', cursor: 18 })
     expect(suggestionText({ type: 'chat', chat: chats[2]! })).toBe('#"Code Review" ')
+  })
+})
+
+describe('typedOut', () => {
+  const chat: ChatChoice = { id: 'b', title: 'Code Review', provider: 'claude' }
+
+  it('lets Enter through for a finished chat or file, not for a part of it', () => {
+    const text = 'frag #"Code Review"'
+    expect(typedOut(text, triggerAt(text, 18, 'claude', { chats: true })!, { type: 'chat', chat })).toBe(true)
+    const part = 'frag #"Code Re'
+    expect(typedOut(part, triggerAt(part, 14, 'claude', { chats: true })!, { type: 'chat', chat })).toBe(false)
+    const file = 'lies @src/main.ts'
+    expect(typedOut(file, triggerAt(file, 17, 'claude')!, { type: 'file', path: 'src/main.ts', dir: false })).toBe(true)
+    expect(typedOut('lies @src', triggerAt('lies @src', 9, 'claude')!, { type: 'file', path: 'src', dir: true })).toBe(false)
+  })
+
+  it('runs a command typed out only with nothing after it', () => {
+    expect(typedOut('/review', triggerAt('/review', 7, 'claude')!, { type: 'command', option: cmd('review') })).toBe(true)
+    expect(typedOut('/rev', triggerAt('/rev', 4, 'claude')!, { type: 'command', option: cmd('review') })).toBe(false)
   })
 })

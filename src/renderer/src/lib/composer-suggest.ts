@@ -164,6 +164,19 @@ export function suggestionText(suggestion: Suggestion): string {
   return spaced ? `@"${path}" ` : `@${path} `
 }
 
+/**
+ * The suggestion stands there already, to the letter (a click put the cursor into a finished `#Chat`
+ * or `@file`): Enter then does what it does without the list, instead of putting it in once more. A
+ * command only as the prompt's first word with nothing after it, as the CLIs run it with Enter; a
+ * folder never, as Enter goes into it.
+ */
+export function typedOut(text: string, trigger: SuggestTrigger, suggestion: Suggestion | undefined): boolean {
+  if (!suggestion) return false
+  if (trigger.kind === 'command') return suggestion.type === 'command' && suggestion.option.insert === `/${trigger.query}` && text.slice(trigger.to).trim() === ''
+  if (suggestion.type === 'file' && suggestion.dir) return false
+  return suggestionText(suggestion).trimEnd() === text.slice(trigger.from, trigger.to)
+}
+
 /** The text with a suggestion applied and where the cursor goes. */
 export function applySuggestion(text: string, trigger: SuggestTrigger, suggestion: Suggestion): { text: string; cursor: number } {
   const insert = suggestionText(suggestion)

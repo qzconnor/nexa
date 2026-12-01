@@ -14,7 +14,7 @@ import { useChatRefs } from '@/composables/useChatRefs'
 import { useProjectPath } from '@/composables/useProjectPath'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import { appCommandOf, appCommandOptions, mergeCommands, type AppCommand } from '@/lib/chat-commands'
-import { applySuggestion, filterChats, filterCommands, findPaths, triggerAt, type Suggestion, type SuggestTrigger } from '@/lib/composer-suggest'
+import { applySuggestion, filterChats, filterCommands, findPaths, triggerAt, typedOut, type Suggestion, type SuggestTrigger } from '@/lib/composer-suggest'
 import { effortLabel, effortTone } from '@/lib/effort'
 import { attempt } from '@/lib/errors'
 import { isWindows } from '@/lib/platform'
@@ -483,8 +483,8 @@ function suggestKey(event: KeyboardEvent): boolean {
     if (count) active.value = (active.value + (event.key === 'ArrowDown' ? 1 : count - 1)) % count
   } else if ((event.key === 'Enter' || event.key === 'Tab') && plain) {
     if (!count) return false
-    // A command typed out in full runs with Enter, as in the CLI; Tab only completes.
-    if (event.key === 'Enter' && typedOut()) {
+    // What is typed out in full goes with Enter (a command runs, as in the CLI); Tab only completes.
+    if (event.key === 'Enter' && trigger.value && typedOut(text.value, trigger.value, suggestions.value[active.value])) {
       closeSuggest()
       return false
     }
@@ -499,13 +499,6 @@ function suggestKey(event: KeyboardEvent): boolean {
   }
   event.preventDefault()
   return true
-}
-
-/** The command chosen in the list is what was typed already, to the letter. */
-function typedOut(): boolean {
-  const t = trigger.value
-  const item = suggestions.value[active.value]
-  return t?.kind === 'command' && item?.type === 'command' && item.option.insert === `/${t.query}` && text.value.slice(t.to).trim() === ''
 }
 
 // Another chat's draft: what was being completed belongs to the one before.
