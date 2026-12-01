@@ -27,26 +27,29 @@ import TitleBarUsage from './TitleBarUsage.vue'
  * area stays free. A chat's own window has no sidebar and no quick open: logo, project, usage, bell.
  */
 const app = useAppStore()
-const providers = useProvidersStore()
-const sessions = useSessionsStore()
-const settings = useSettingsStore()
 const ui = useUiStore()
 /** A chat's own window has no sidebar. */
 const sidebarOpen = computed(() => ui.sidebarOpen && !isChatWindow)
+
+/** The device whose chat is open: another one's (Remote Control) names its project too, its folder lies there. */
+const shownDevice = useShownDeviceStore()
+/**
+ * Whose limits count: the device whose chat or start page is on screen. Another device's chat runs
+ * with that device's accounts, so its usage is that device's, not this one's.
+ */
+const usageDevice = computed(() => (ui.view === 'chat' || ui.view === 'home' ? shownDevice.device : null))
 
 /**
  * The CLIs that count now: in a chat those it ran with (both after a switch), elsewhere the one new
  * chats start with. Limits of a CLI the chat doesn't use, or one switched off, would only be noise.
  */
 const shown = computed<ProviderId[]>(() => {
-  const meta = ui.view === 'chat' ? sessions.active : null
-  const wanted = meta ? PROVIDER_IDS.filter((id) => id === meta.provider || meta.cli[id]) : [settings.settings.defaults.provider]
+  const providers = useProvidersStore(usageDevice.value)
+  const meta = ui.view === 'chat' ? useSessionsStore(usageDevice.value).active : null
+  const wanted = meta ? PROVIDER_IDS.filter((id) => id === meta.provider || meta.cli[id]) : [useSettingsStore(usageDevice.value).settings.defaults.provider]
   const list = wanted.filter((id) => providers.available.includes(id))
   return list.length ? list : providers.available.slice(0, 1)
 })
-
-/** The device whose chat is open: another one's (Remote Control) names its project too, its folder lies there. */
-const shownDevice = useShownDeviceStore()
 const open = computed(() => {
   const store = useSessionsStore(shownDevice.device)
   return ui.view === 'chat' ? store.active : null
@@ -142,7 +145,10 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
       </div>
       <TitleBarSearch v-if="!isChatWindow" />
       <div class="mr-2 flex items-center justify-end gap-1 transition-opacity in-data-unfocused:opacity-75">
-        <TitleBarUsage v-for="id in shown" :key="id" :provider="id" />
+        <!-- Read on that device's stores: its accounts, its chat's account, its limits. -->
+        <DeviceScope :key="usageDevice ?? ''" :device="usageDevice">
+          <TitleBarUsage v-for="id in shown" :key="id" :provider="id" />
+        </DeviceScope>
         <TitleBarNotifications />
       </div>
     </div>
