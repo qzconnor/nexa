@@ -5,9 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings } from '@shared/defaults'
 import type { ManageAnswer } from '@shared/manage'
 import type { AppSettings, Project, ProjectSection, SessionMeta } from '@shared/types'
+import { moveFolder } from '../accounts/project-relocate'
+import type { FolderLocker } from '../lib/folder-lockers'
 import type { ProgramInfo } from '../lib/programs'
 import { ManageOps, type ManageDeps } from './manage-ops'
 import type { PeerChat } from './session-service'
+
+// The real move, unless a test lets it fail as a locked folder does.
+vi.mock('../accounts/project-relocate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../accounts/project-relocate')>()
+  return { ...actual, moveFolder: vi.fn(actual.moveFolder) }
+})
 
 let root: string
 let settings: AppSettings
@@ -17,6 +25,9 @@ let metas: SessionMeta[]
 let peers: PeerChat[]
 let busy: Set<string>
 let programs: ProgramInfo[]
+let runs: { sessionId: string; pid: number }[]
+let terminals: { id: string; sessionId: string; pid: number; cwd: string }[]
+let lockers: FolderLocker[]
 let deps: ManageDeps
 
 const textOf = (answer: ManageAnswer) => ('text' in answer ? answer.text : '')
@@ -47,6 +58,9 @@ beforeEach(() => {
   metas = peers.map((c) => ({ id: c.id, projectId: c.projectId, archived: c.archived, title: c.title }) as SessionMeta)
   busy = new Set()
   programs = []
+  runs = []
+  terminals = []
+  lockers = []
   deps = {
     projects: {
       list: () => projects,
@@ -82,6 +96,10 @@ beforeEach(() => {
       resumeOthers: vi.fn(async () => null),
       afterTurn: vi.fn(),
       send: vi.fn(async () => undefined),
+      stop: vi.fn(async () => undefined),
+      runPids: () => runs,
+      checkChats: vi.fn(async () => []),
+      takeMemory: vi.fn(async () => null),
     },
     settings: {
       get: () => settings,
@@ -91,6 +109,8 @@ beforeEach(() => {
     trash: vi.fn(async () => undefined),
     releaseTrees: vi.fn(),
     programs: { list: async () => programs, close: vi.fn(async () => undefined) },
+    terminals: { processes: () => terminals, kill: vi.fn() },
+    lockers: vi.fn(async () => lockers),
   }
 })
 
@@ -163,6 +183,20 @@ describe('ManageOps chats', () => {
     expect(textOf(answer)).toBe('Brought back: "Alt".')
   })
 
+  it('takes the memory of a chat along to its new folder', async () => {
+    vi.mocked(deps.sessions.takeMemory).mockResolvedValueOnce({ files: 2, conflicts: ['memory/notes.md'] })
+    const answer = await new ManageOps(deps).run(me, 'chat_move', { chats: ['Startseite'], project: 'App', memory: 'copy' }, null)
+    expect(deps.sessions.takeMemory).toHaveBeenCalledExactlyOnceWith('c3', join(root, 'site'), 'copy')
+    expect(textOf(answer)).toContain('memory copied (2 files; left where it was, as the new folder has them differently: memory/notes.md)')
+  })
+
+  it.runIf(process.platform === 'win32')('spells the project of the target as the disk does', async () => {
+    projects[0]!.path = join(root, 'APP')
+    await new ManageOps(deps).run(me, 'chat_move', { chats: ['Fehler suchen'], folder: join(root, 'APP') }, null)
+    expect(deps.projects.remapFolders).toHaveBeenCalledWith(join(root, 'APP'), expect.stringMatching(/[\\/]app$/))
+    expect(deps.sessions.remapFolders).toHaveBeenCalledWith(join(root, 'APP'), expect.stringMatching(/[\\/]app$/))
+  })
+
   it('deletes the ticked chats once confirmed', async () => {
     const ops = new ManageOps(deps)
     expect(confirmOf(await ops.run(me, 'chat_delete', { chats: ['c2', 'c3'] }, null))?.title).toBe('2 Chats löschen?')
@@ -206,6 +240,86 @@ describe('ManageOps project_relocate', () => {
     expect(existsSync(join(root, 'app2'))).toBe(true)
     expect(deps.sessions.send).toHaveBeenCalledWith('c1', { text: expect.stringContaining('Mach weiter.') })
   })
+
+  it('ends what of Nexa holds the folder once ticked, and checks the chats afterwards', async () => {
+    const site = join(root, 'site')
+    const to = join(root, 'neu')
+    runs = [{ sessionId: 'c1', pid: 5000 }]
+    terminals = [{ id: 't1', sessionId: 'c3', pid: 5100, cwd: join(site, 'src') }]
+    programs = [
+      { pid: 5000, name: 'claude.exe', parentPid: process.pid, path: null, commandLine: 'claude' },
+      // An MCP server of the own chat's CLI, run from the folder.
+      { pid: 5001, name: 'python.exe', parentPid: 5000, path: null, commandLine: `uv run --directory ${join(site, 'mcp')} server.py` },
+      { pid: 5100, name: 'pwsh.exe', parentPid: process.pid, path: null, commandLine: 'pwsh' },
+    ]
+    lockers = [{ pid: 5100, name: 'pwsh.exe', path: join(site, 'src') }]
+    vi.mocked(deps.sessions.checkChats).mockResolvedValue([
+      { id: 'c3', title: 'Startseite', archived: false, folder: to, folderExists: true, transcript: { expected: join(root, 'k-neu', 'c3.jsonl'), found: join(root, 'k-site', 'c3.jsonl') } },
+    ])
+    const ops = new ManageOps(deps)
+    const dry = await ops.run(me, 'project_relocate', { project: 'Website', to, dryRun: true }, null)
+    expect(textOf(dry)).toContain('Terminal von Nexa im Chat „Startseite“ (PID 5100)')
+    const form = confirmOf(await ops.run(me, 'project_relocate', { project: 'Website', to }, null))
+    expect(form?.fields?.map((f) => f.key)).toEqual(['terminals', 'processes'])
+    expect(form?.fields?.[0]?.options).toEqual(['Terminal von „Startseite“ (PID 5100)'])
+    expect(form?.fields?.[1]?.options).toEqual(['python.exe (PID 5001)'])
+    expect(form?.fields?.[1]?.details?.[0]).toContain('unter der CLI von „Ich“')
+    const done = textOf(
+      await ops.run(me, 'project_relocate', { project: 'Website', to }, { terminals: ['Terminal von „Startseite“ (PID 5100)'], processes: ['python.exe (PID 5001)'] }),
+    )
+    expect(deps.terminals.kill).toHaveBeenCalledExactlyOnceWith('t1')
+    expect(deps.programs.close).toHaveBeenCalledExactlyOnceWith(5001, true)
+    expect(existsSync(to)).toBe(true)
+    expect(done).toContain('Ruf nexa_reload auf')
+    expect(deps.sessions.checkChats).toHaveBeenCalledWith(to, false)
+    expect(done).toContain(`- „Startseite“: sein Verlauf liegt in \`${join(root, 'k-site')}\` statt in \`${join(root, 'k-neu')}\``)
+    expect(done).toContain('project_check mit repair: true')
+  })
+
+  it('names who holds the folder when the move fails on it', async () => {
+    const site = join(root, 'site')
+    const to = join(root, 'neu')
+    programs = [{ pid: 7000, name: 'Code.exe', parentPid: 1, path: 'C:\\Code\\Code.exe', commandLine: null }]
+    lockers = [{ pid: 7000, name: 'Code.exe', path: join(site, 'index.html') }]
+    const ops = new ManageOps(deps)
+    expect(confirmOf(await ops.run(me, 'project_relocate', { project: 'Website', to }, null))?.description).toContain('Code.exe (PID 7000) außerhalb von Nexa')
+    vi.mocked(moveFolder).mockRejectedValueOnce(Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }))
+    const failed = await ops.run(me, 'project_relocate', { project: 'Website', to }, {})
+    expect(failed).toMatchObject({ isError: true })
+    expect(textOf(failed)).toContain('Alles ist zurückgebaut.')
+    expect(textOf(failed)).toContain(`Code.exe (PID 7000) außerhalb von Nexa: \`${join(site, 'index.html')}\``)
+    expect(deps.projects.remapFolders).not.toHaveBeenCalled()
+    expect(existsSync(site)).toBe(true)
+  })
+})
+
+describe('ManageOps project_check and separators', () => {
+  it('lists the chats whose conversation lies elsewhere and repairs when asked', async () => {
+    const site = join(root, 'site')
+    vi.mocked(deps.sessions.checkChats).mockResolvedValue([
+      { id: 'c3', title: 'Startseite', archived: false, folder: site, folderExists: true, transcript: { expected: join(root, 'a', 'c3.jsonl') } },
+      { id: 'c4', title: 'Alt', archived: true, folder: join(site, 'weg'), folderExists: false },
+    ])
+    const ops = new ManageOps(deps)
+    const text = textOf(await ops.run(me, 'project_check', { project: 'Website' }, null))
+    expect(deps.sessions.checkChats).toHaveBeenCalledWith(site, false)
+    expect(text).toContain('- 1 Chat passt')
+    expect(text).toContain(`- „Alt“ (archiviert): sein Ordner \`${join(site, 'weg')}\` fehlt`)
+    const all = textOf(await ops.run(me, 'project_check', { all: true, repair: true }, null))
+    expect(deps.sessions.checkChats).toHaveBeenLastCalledWith(undefined, true)
+    expect(all).toContain('- „Startseite“: passt')
+  })
+
+  it('makes the folder of a new separator only when asked', async () => {
+    vi.mocked(deps.projects.createSection).mockImplementation(async (input) => ({ id: 's2', name: input.name ?? 'Neu', ...(input.path ? { path: input.path } : {}) }))
+    const ops = new ManageOps(deps)
+    const path = join(root, 'kunden')
+    const refused = await ops.run(me, 'section_create', { name: 'Kunden', path }, null)
+    expect(refused).toMatchObject({ isError: true })
+    expect(textOf(refused)).toContain('createFolder: true')
+    expect(textOf(await ops.run(me, 'section_create', { name: 'Kunden', path, createFolder: true }, null))).toContain('Separator "Kunden" (id s2)')
+    expect(existsSync(path)).toBe(true)
+  })
 })
 
 describe('ManageOps files, programs and pauses', () => {
@@ -231,6 +345,23 @@ describe('ManageOps files, programs and pauses', () => {
     expect(confirmOf(first)?.fields?.[0]?.options).toEqual(['node.exe (PID 4200)'])
     await ops.run(me, 'programs_close', { folder: join(root, 'app'), force: true }, { items: ['node.exe (PID 4200)'] })
     expect(deps.programs.close).toHaveBeenCalledExactlyOnceWith(4200, true)
+  })
+
+  it('offers what Nexa started besides the CLIs, with the chat it runs for', async () => {
+    const app = join(root, 'app')
+    runs = [{ sessionId: 'c2', pid: 6000 }]
+    terminals = [{ id: 't2', sessionId: 'c2', pid: 6100, cwd: app }]
+    programs = [
+      { pid: 6000, name: 'claude.exe', parentPid: process.pid, path: null, commandLine: `claude --add-dir ${app}` },
+      { pid: 6001, name: 'python.exe', parentPid: 6000, path: null, commandLine: `python ${join(app, 'server.py')}` },
+      { pid: 6100, name: 'pwsh.exe', parentPid: process.pid, path: null, commandLine: 'pwsh' },
+    ]
+    // The shell holds the folder as its working directory, which no command line tells.
+    lockers = [{ pid: 6100, name: 'pwsh.exe', path: app }]
+    const field = confirmOf(await new ManageOps(deps).run(me, 'programs_close', { folder: app }, null))?.fields?.[0]
+    expect(field?.options).toEqual(['python.exe (PID 6001)', 'pwsh.exe (PID 6100)'])
+    expect(field?.details?.[0]).toContain('unter der CLI von „Fehler suchen“')
+    expect(field?.details?.[1]).toContain('im Terminal von „Fehler suchen“')
   })
 
   it('holds a pause of another device under a key of its own', async () => {

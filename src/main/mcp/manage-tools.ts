@@ -32,8 +32,7 @@ const def = (name: string, title: string, description: string, properties: Recor
   title,
   description,
   inputSchema: { type: 'object', properties: { ...properties, device }, ...(required.length ? { required } : {}) },
-  annotations: { title, readOnlyHint: name === 'project_list', destructiveHint: destructive, openWorldHint: false },
-})
+  annotations: { title, readOnlyHint: name === 'project_list', destructiveHint: destructive, openWorldHint: false },})
 
 const ASKS = ' Nexa asks the user in this chat first, with what will happen; declined, nothing changes.'
 
@@ -64,7 +63,12 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
     'section_create',
     'Trenner anlegen',
     "Makes a separator in Nexa's sidebar; with a folder (a workspace), the projects in it come under it.",
-    { name: { type: 'string' }, path: { type: 'string', description: 'The folder it stands for, if any.' }, after: { type: 'string', description: 'The separator it comes after; default: last.' } },
+    {
+      name: { type: 'string' },
+      path: { type: 'string', description: 'The folder it stands for, if any.' },
+      createFolder: { type: 'boolean', description: 'Make the folder if it is not there.' },
+      after: { type: 'string', description: 'The separator it comes after; default: last.' },
+    },
   ),
   def(
     'section_update',
@@ -77,11 +81,17 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
   def(
     'chat_move',
     'Chats verschieben',
-    'Moves chats into another project or working folder, as dragging them in the sidebar does; Claude Code\'s conversation moves along. A chat at work moves only within its folder; the chat you are in moves once your turn ends.',
+    'Moves chats into another project or working folder, as dragging them in the sidebar does; Claude Code\'s conversation moves along. The folder is taken as the disk spells it (also when only its case differs). A chat at work moves only within its folder; the chat you are in moves once your turn ends.',
     {
       chats,
       project: { type: 'string', description: 'The project to move them to (name, id or folder).' },
       folder: { type: 'string', description: 'The folder they work in from now on: in the project, or any folder (it gets a project unless one holds it).' },
+      memory: {
+        type: 'string',
+        enum: ['copy', 'move'],
+        description:
+          "Claude Code's auto memory belongs to the folder and stays there by default. copy: the new folder gets its files too; move: they leave the old one (other chats there lose them). Never over a memory file there; MEMORY.md gets the missing lines.",
+      },
     },
     ['chats'],
   ),
@@ -96,9 +106,10 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
   def(
     'project_relocate',
     'Projekt umziehen',
-    "Moves a project's folder (or any folder with projects in it) and adapts everything in one step: Nexa's projects, separators and chats, Claude Code's project folders with transcripts and memory, .claude.json, Codex' trust entries, git worktrees. " +
-      'With moveFolder: false the folder is at its new place already and only the paths change. dryRun: true shows the plan and changes nothing. ' +
-      `A step failing undoes those before it; to undo it later, relocate back. Chats at work in the folder have to be at rest first (chats_pause); the chat you are in moves once your turn ends.${ASKS}`,
+    "Moves a project's folder (or any folder with projects in it) and adapts everything in one step: Nexa's projects, separators and chats, Claude Code's project folders with transcripts and memory (those of subfolders too, merged file by file into one there already), .claude.json with the paths of MCP servers, the projects' .mcp.json and .claude/settings*.json, Codex' trust entries and MCP servers, Git's safe.directory and includeIf, git worktrees in both directions. " +
+      'With moveFolder: false the folder is at its new place already and only the paths change; a change of case only renames. dryRun: true shows the plan and changes nothing. ' +
+      "The form offers to end Nexa's terminals and the processes Nexa started (MCP servers) that hold the folder; programs outside of Nexa that hold it are named (close them with programs_close). Afterwards it checks the chats in the folder (project_check). " +
+      `A step failing undoes those before it, naming who holds the folder; to undo it later, relocate back. Chats at work in the folder have to be at rest first (chats_pause); the chat you are in moves once your turn ends.${ASKS}`,
     {
       project: { type: 'string', description: 'The project whose folder moves (name, id or folder); or from.' },
       from: { type: 'string', description: 'The folder that moves, instead of a project.' },
@@ -108,6 +119,17 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
     },
     ['to'],
     true,
+  ),
+  def(
+    'project_check',
+    'Chats und Repos prüfen',
+    "Checks the chats after folders moved: whether each finds its folder and Claude Code's conversation where Claude Code looks for it (the project folder named after the working directory), and where a lost one lies instead; and the git repositories there: branch, changes, worktrees git can't find. repair: true moves lost conversations to where they belong (not of chats at work).",
+    {
+      project: { type: 'string', description: 'Only the chats and repositories of this project (name, id or folder).' },
+      folder: { type: 'string', description: 'Only those in this folder. Default: all chats, the repositories of all projects.' },
+      repair: { type: 'boolean' },
+      all: { type: 'boolean', description: 'List every chat, not only those where something is off.' },
+    },
   ),
   def(
     'chats_pause',
@@ -127,7 +149,7 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
   def(
     'programs_close',
     'Programme schließen',
-    `Closes programs on the computer, e.g. those that keep a folder from moving: by name (Code.exe), process id, or folder (programs running from it or naming it). Nexa and what it started are left out (chats_pause ends those).${ASKS} The user unticks what stays.`,
+    `Closes programs on the computer, e.g. those that keep a folder from moving: by name (Code.exe), process id, or folder (programs running from it, naming it, with their working directory or a file open in it). Nexa's terminals and what Nexa's CLIs started (MCP servers) count too; Nexa itself and the CLIs of its chats are left out (chats_pause ends those).${ASKS} The user unticks what stays.`,
     {
       names: { type: 'array', items: { type: 'string' } },
       pids: { type: 'array', items: { type: 'number' } },
@@ -142,8 +164,8 @@ export const MANAGE_TOOL_DEFS: McpTool[] = [
 export const MANAGE_TOOL_NAMES = MANAGE_TOOL_DEFS.map((tool) => tool.name)
 
 export const MANAGE_INSTRUCTIONS =
-  "The manage tools (project_*, section_*, chat_move, chat_archive, chat_delete, project_relocate, chats_pause, chats_resume, files_trash, programs_close) change Nexa's projects and chats while it runs; Nexa's own files must not be changed any other way. " +
-  'Before moving folders, pause the other chats (chats_pause) and close programs that hold the folder. What deletes or moves asks the user in this chat by itself; do not ask beforehand as well.'
+  "The manage tools (project_*, section_*, chat_move, chat_archive, chat_delete, project_relocate, project_check, chats_pause, chats_resume, files_trash, programs_close) change Nexa's projects and chats while it runs; Nexa's own files must not be changed any other way. " +
+  'Before moving folders, pause the other chats (chats_pause) and close programs that hold the folder; project_relocate names them and offers to end those of Nexa. After folders moved by other means, project_check finds what lost its way. What deletes or moves asks the user in this chat by itself; do not ask beforehand as well.'
 
 export function isManageTool(name: string): boolean {
   return MANAGE_TOOL_NAMES.includes(name)

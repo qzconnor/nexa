@@ -36,6 +36,11 @@ export interface UserItem extends ItemBase {
    * steers it, Claude Code takes it up at its next step). It stands in the chat where the CLI took it.
    */
   steer?: boolean
+  /**
+   * Sent while the agent was at work, but its CLI ended before it took it up: it goes to the CLI with
+   * the chat's next prompt, and loses the mark then.
+   */
+  undelivered?: boolean
   /** Not the user's: the agent of another chat sent it with Nexa's chat tools (main/mcp/chat-tools.ts). */
   from?: ChatOrigin
 }

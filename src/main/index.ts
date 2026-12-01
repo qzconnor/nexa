@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { PROVIDER_IDS } from '@shared/chat'
@@ -25,6 +26,7 @@ import { Checkpoints } from './files/checkpoints'
 import { GitService } from './files/git-service'
 import { ClaudeManagerImport } from './import/claude-manager'
 import { CliSessionImport } from './import/cli-import'
+import { claudeDesktopDir } from './import/claude-desktop'
 import { registerImportIpc } from './import/import-ipc'
 import { broadcast, forwardWindowState, handle, registerIpc } from './ipc'
 import { isLaunchRequest, readLaunchRequest, resolveLaunch, type LaunchRequest } from './launch'
@@ -44,6 +46,7 @@ import { grantFor, nexaServerSpec } from './mcp/nexa-tools'
 import { NotifyTool } from './mcp/notify-tool'
 import { ReloadTool } from './mcp/reload-tool'
 import type { CliFolders } from './accounts/project-relocate'
+import { findFolderLockers } from './lib/folder-lockers'
 import { closeProgram, listPrograms } from './lib/programs'
 import { ManageOps } from './services/manage-ops'
 import { keepCliCacheIn } from './providers/cli-cache'
@@ -129,6 +132,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   let notifyTool: NotifyTool | null = null
   let manageTools: ManageTools | null = null
   let reloadTool: ReloadTool | null = null
+  /** What ends a chat's waiting tool calls when its turn stops (`SessionService.callSignal`). */
+  let callSignal: ((sessionId: string) => AbortSignal) | null = null
   const mcp = new NexaMcpServer((caller) =>
     nexaServerSpec(caller, settings.get().tools, {
       browser: browserTools,
@@ -138,6 +143,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
       notify: notifyTool,
       manage: manageTools,
       reload: reloadTool,
+      callSignal: (id) => callSignal?.(id) ?? AbortSignal.abort(),
     }),
   )
   await mcp.start().catch((error) => console.error('[mcp] server could not start', error))
@@ -155,6 +161,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     git,
     new Checkpoints(join(userDataDir, 'checkpoints')),
   )
+  callSignal = (id) => sessions.callSignal(id)
   let promptSuggestions = settings.get().chat.promptSuggestions
   settings.on('changed', (next) => {
     if (next.chat.promptSuggestions === promptSuggestions) return
@@ -381,7 +388,14 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
           return []
         }
       })
-    return { claude: paths('claude', (id) => accounts.claudePaths(id)), codex: paths('codex', (id) => accounts.codexPaths(id)) }
+    const home = homedir()
+    return {
+      claude: paths('claude', (id) => accounts.claudePaths(id)),
+      codex: paths('codex', (id) => accounts.codexPaths(id)),
+      // Git's global config where Git looks for it.
+      gitConfigs: [process.env.GIT_CONFIG_GLOBAL || join(home, '.gitconfig'), join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'git', 'config')],
+      home,
+    }
   }
   const manageOps = new ManageOps({
     projects,
@@ -391,6 +405,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     trash: (path) => shell.trashItem(path),
     releaseTrees: (folder) => files.release(folder),
     programs: { list: listPrograms, close: closeProgram },
+    terminals,
+    lockers: (folder) => findFolderLockers(folder),
   })
   manageTools = new ManageTools({
     run: (caller, tool, args, confirmed) => manageOps.run(caller, tool, args, confirmed),
@@ -417,7 +433,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
 
   // Taking over the Claude Manager's workspaces, accounts, sessions, prompts and themes, and the
   // sessions in the CLIs' own folders (first start, or later in the settings).
-  const cliImport = new CliSessionImport(projects, sessions, accounts, providers, () => settings.get())
+  const cliImport = new CliSessionImport(projects, sessions, accounts, providers, () => settings.get(), claudeDesktopDir(app.getPath('appData')))
   registerImportIpc(new ClaudeManagerImport(app.getPath('appData'), projects, sessions, accounts, themes, () => settings.get()), cliImport)
 
   // New versions from the GitHub releases: checked after the start and every 4 hours (installed app

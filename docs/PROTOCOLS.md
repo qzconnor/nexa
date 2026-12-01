@@ -22,7 +22,9 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   Aufruf eines HTTP-Servers nach 5 Minuten ohne Antwort oder Fortschrittsmeldung auf
   (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`), einen stdio-Server nach 30 Minuten; ein Formular (`ask_user`) oder
   eine Bestätigung von Nexa wartet aber, bis der Nutzer zurück ist. Dazu schickt der Server Fortschritt
-  (siehe „Nexa-MCP-Server“).
+  (siehe „Nexa-MCP-Server“). Geprüft mit 2.1.332: Beides wirkt für sich, jede Fortschrittsmeldung setzt
+  die Uhr zurück, `timeout` hebt die Grenze an. Bricht ein Formular nach 5 Minuten ab, lief der Chat ohne
+  `--mcp-config` von Nexa (eine ältere Version, oder Nexas Server in einer fremden Konfiguration).
 - **Warteschlange** (geprüft mit 2.1.330): Zu jeder Eingabe mit `uuid` meldet Claude Code
   `{"type":"command_lifecycle","command_uuid":…,"state":…}`: `queued`, `started`, `completed` oder
   `cancelled`. Eine Nachricht, die während eines Turns kommt, bleibt `queued` und wird am nächsten
@@ -232,7 +234,11 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   `accessToken`, `refreshToken`, `expiresAt`, `subscriptionType`), `.claude.json` (`oauthAccount` mit
   E-Mail, Organisation, `organizationType`), `projects/<cwd mit - statt Sonderzeichen>/<id>.jsonl`,
   `file-history/<id>/`. Ist der Name des Projektordners länger als 200 Zeichen, kürzt Claude Code ihn
-  und hängt einen Hash des Pfads an (`claudeProjectKey`). Ohne die Variable liegt `.claude.json` im Home-Ordner statt in `~/.claude`.
+  und hängt einen Hash des Pfads an (`claudeProjectKey`). Der Name übernimmt die Schreibweise des
+  Arbeitsordners, wie er beim Start geschrieben war: Unter Windows entstehen so für einen Ordner mehrere
+  (`c--Users-…` neben `C--Users-…`, `…-Ortrud` neben `…-ortrud`), die das Dateisystem für einen hält.
+  Zurückrechnen lässt sich der Name nicht (`-` steht für jedes Sonderzeichen, auch Leerzeichen); wem er
+  gehört, sagt das `cwd` in seinen Transkripten. Ohne die Variable liegt `.claude.json` im Home-Ordner statt in `~/.claude`.
   `.claude.json` kann noch den vorigen Login nennen; Nexa nimmt ihn nur, wenn der Plan passt.
 - **Token und Key**: `CLAUDE_CODE_OAUTH_TOKEN` (aus `claude setup-token`, ein Jahr gültig) bzw.
   `ANTHROPIC_API_KEY`. Nexa entfernt beide (und weitere Anmelde-Variablen) aus der Umgebung von
@@ -381,6 +387,21 @@ Nexa und andere SDK-Programme), `status`. Nach einem Absturz bleibt sie liegen; 
 lebt, zeigt erst `process.kill(pid, 0)` (EPERM heißt: lebt, unter anderem Benutzer). Nexa nimmt den
 eigenen Prozess des Chats aus und zeigt sonst „Auch in … offen“ (`claude-presence.ts`). Zwei Prozesse auf
 einer Sitzung schreiben beide ins Transkript, und jeder macht mit dem weiter, was er kennt.
+
+### Sessions von Claude Desktop (`<appData>/Claude`)
+
+Claude Desktop lässt Claude Code wie das Terminal in `~/.claude/projects` schreiben und führt daneben
+eine eigene Liste (nicht dokumentiert, nachgesehen an den Dateien vom Dezember 2026), nur gelesen von
+`claude-desktop.ts`:
+
+- `claude-code-sessions/<account>/<organisation>/local_<uuid>.json`, je Session eine Datei: `sessionId`
+  (`local_<uuid>`), `cliSessionId` (die Session von Claude Code), `cwd`, `originCwd`, `title` und
+  `titleSource`, `isArchived`, `model`, `effort` mit `effortInherited` (true: folgt der Vorgabe),
+  `permissionMode` (`default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`).
+- `archived-sessions.idx` im selben Ordner: `{"v":1,"archived":["local_<uuid>", …]}`, archiviert auch,
+  wenn `isArchived` in der Datei noch false ist.
+- `scratch-workspaces/<account>/<organisation>/scratch-<Datum>-<id>`: ein Ordner je Session, die ohne
+  Ordner des Nutzers begann; dort ist ihr `cwd`.
 
 ### Nachrichten zwischen Sitzungen (`SendMessage`, Peer-Protokoll 1)
 
@@ -1223,14 +1244,27 @@ zählt hoch, ohne `total`): Das setzt die Wartezeit von Claude Code zurück, ein
 hält ein Kommentar (`: keepalive`) die Verbindung offen. Browser-Aktionen, Formulare und Bestätigungen
 können lange dauern (Warten auf die Seite oder den Nutzer).
 
+Ein Stream endet immer mit einer Antwort: Scheitert der Server selbst an dem Aufruf (oder lässt sich das
+Ergebnis nicht schreiben), ist es ein JSON-RPC-Fehler `-32603`. Das MCP-SDK (geprüft mit 1.32.2) nimmt das
+Ende eines Streams ohne Antwort nicht als Fehler, sondern wartet bis zu seinem Zeitlimit, bei Nexa einen
+Tag.
+
+**Abbruch** (geprüft mit dem SDK 1.32.2): Gibt der Client einen Aufruf auf (Turn angehalten, Zeitlimit),
+schließt er die Verbindung nicht, sondern schickt `notifications/cancelled { requestId, reason }` als
+eigenen `POST`. Der Server merkt sich die laufenden Aufrufe je Token und `id` und bricht den genannten ab
+(`AbortSignal` von `callTool`). Dasselbe Signal endet, wenn Nexa den Turn des Chats anhält oder seine CLI
+endet (`SessionService.callSignal`): Formulare, Bestätigungen und Benachrichtigungen mit Knöpfen verfallen
+dann, und eine Browser-Aktion, die noch auf ihren Platz oder auf die Rückgabe des Browsers wartet, läuft
+nicht mehr.
+
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,
 Codex `mcp_servers.nexa.command/args/env`, Antigravity CLI `{name, command, args, env: [{name, value}]}`
 in `mcpServers`. `command` ist Nexa.exe als Linux-Pfad (`/mnt/c/…`), `env` hat `ELECTRON_RUN_AS_NODE=1`,
 `NEXA_MCP_URL`, `NEXA_MCP_TOKEN` und `WSLENV` mit `/w` dafür. Die Brücke schickt jede Zeile von stdin als
 `POST` (`Accept: application/json, text/event-stream`, Bearer-Token) und schreibt die Antwort als eine
-Zeile: JSON wie es kommt, von SSE die `data:`-Zeilen, bei 202 und 204 nichts. Scheitert die Anfrage, bekommt
-eine Anfrage mit `id` einen JSON-RPC-Fehler `-32603`. Mit dem Ende von stdin ist sie fertig. Liegt Nexa
+Zeile: JSON wie es kommt, von SSE die `data:`-Zeilen, bei 202 und 204 nichts. Scheitert die Anfrage oder
+endet ein Stream ohne Antwort, bekommt eine Anfrage mit `id` einen JSON-RPC-Fehler `-32603`. Mit dem Ende von stdin ist sie fertig. Liegt Nexa
 nicht auf einem Laufwerk von Windows, bleibt der Server in WSL weg.
 
 ### Nachrichten zwischen Chats (`chat_*`)
@@ -1251,7 +1285,10 @@ Absender kennt der Server am Token.
   Schnellsuche, mit ihrem Zwischenspeicher). `project` grenzt auf Projektname oder Ordner ein; 10 Treffer,
   höchstens 50. Gelesen wird ein Treffer mit `chat_read`.
 - `chat_send { to, text }`: geht über `SessionService.sendFromChat` wie ein Prompt hinein (in den
-  laufenden Turn oder mit Start der CLI) und steht im Chat mit `UserItem.from`.
+  laufenden Turn oder mit Start der CLI) und steht im Chat mit `UserItem.from`. Endet die CLI des
+  Empfängers, bevor sie eine Nachricht aus dem laufenden Turn aufnimmt (wie jeden Prompt, auch die des
+  Nutzers), bleibt sie mit `UserItem.undelivered` im Chat, mit einem Hinweis, und geht mit dem nächsten
+  Prompt als `<nexa-undelivered>` an die CLI (`undeliveredContext`); das sagt `chat_send` dem Absender.
 - `chat_new { cli, text, title? }`: ein neuer Chat im Projekt und Ordner des Absenders, mit Account,
   Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt.
 
@@ -1347,8 +1384,8 @@ der Nutzer abgelehnt hat; unbeantwortet (Turn angehalten, Run beendet) ein Fehle
 
 Im Chat ist es eine `InteractionItem` mit `request.type: 'form'` (Id `ask:<uuid>`), die Nexa selbst
 beantwortet (`SessionService.ask`/`respond`), nicht die CLI. Solange sie offen ist, steht der Chat auf
-„wartet“, mit Meldung wie bei den Fragen der CLIs. Bricht die CLI den Aufruf ab (die Verbindung schließt vor
-der Antwort, `McpServerSpec.callTool` bekommt ein `AbortSignal`), verfällt das Formular. Beide CLIs warten
+„wartet“, mit Meldung wie bei den Fragen der CLIs. Bricht die CLI den Aufruf ab (`notifications/cancelled`
+oder die Verbindung schließt vor der Antwort, siehe „Abbruch“ unter „Nexa-MCP-Server“), verfällt das Formular. Beide CLIs warten
 einen Tag (`timeout` bzw. `tool_timeout_sec`), Claude Code dank der Fortschrittsmeldungen auch über die
 5 Minuten hinaus; beantworten lässt es sich auch auf einem gekoppelten Gerät. Wie `limits` hat es keinen eigenen Schalter und läuft ohne Rückfrage; es kommt
 nur für Verbindungen, die zu einem Chat gehören.
@@ -1391,11 +1428,12 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
 | `project_create` | `path`, `name?`, `section?`, `createFolder?`, `default?` | |
 | `project_update` | `project`, `name?`, `section?`, `default?` (`path` lehnt es ab: `project_relocate`) | |
 | `project_remove` | `project` | ja |
-| `section_create` / `section_update` / `section_remove` | `name?`, `path?` (leer: keiner), `after?` / `section` | |
-| `chat_move` | `chats`, `project?`, `folder?` | |
+| `section_create` / `section_update` / `section_remove` | `name?`, `path?` (leer: keiner), `createFolder?` (nur `section_create`), `after?` / `section` | |
+| `chat_move` | `chats`, `project?`, `folder?`, `memory?` (`copy`, `move`) | |
 | `chat_archive` | `chats`, `archived?` (`false` holt zurück, ohne zu fragen) | ja, Checkliste |
 | `chat_delete` | `chats` | ja, Checkliste |
-| `project_relocate` | `project` oder `from`, `to`, `moveFolder?`, `dryRun?` | ja |
+| `project_relocate` | `project` oder `from`, `to`, `moveFolder?`, `dryRun?` | ja, Checklisten `terminals` und `processes` |
+| `project_check` | `project?` oder `folder?`, `repair?`, `all?` | |
 | `chats_pause` / `chats_resume` | `interrupt?` / – | |
 | `files_trash` | `paths` | ja, Checkliste |
 | `programs_close` | `names?`, `pids?`, `folder?`, `force?` | ja, Checkliste |
@@ -1406,16 +1444,55 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
   Checkliste heißt `items` und nennt die abgehakten Zeilen. Abgelehnt: `The user declined. Nothing
   changed …`. Der eigene Chat wird weder archiviert noch gelöscht.
 - **`project_relocate`** ändert neben Nexas Projekten, Trennern und Chats (`cwd`, `dirs`, Worktree):
-  - Claude Code: jeden Projektordner `projects/<key>` des Ordners und seiner Unterordner (Name gleich
-    `claudeProjectKey(from)` oder mit `-` dahinter, und das `cwd` seiner Transkripte liegt im Ordner;
-    einer ohne Transkript nur mit genau dem Namen). Er wird umbenannt; gibt es den neuen schon, wandern
-    Dateien und Memory hinüber, was dort schon ist, bleibt. Jede gewanderte Session bekommt eine
-    `relocated`-Zeile mit ihrem neuen Ordner.
+  - Claude Code: jeden Projektordner `projects/<key>` des Ordners und seiner Unterordner. Kandidat ist
+    jeder, dessen Name mit `claudeKeyUnshortened(from)` beginnt (unter Windows ohne Rücksicht auf
+    Groß- und Kleinschreibung); dazu gehört er, wenn ein Ordner darin (vor dem Umzug in `from`, danach
+    in `to`) genau diesen Namen ergibt, sonst wenn das `cwd` seiner Transkripte im Ordner liegt. So bleibt
+    `…-Haus-Slaveevo-Einzug` (Leerzeichen) nicht liegen, und `…-AutArc-repo` landet nicht in `…-AutArc`,
+    wenn `repo` ein eigener Ordner ist. Der Projektordner wird umbenannt (der neue Name in der
+    Schreibweise des neuen Pfads, Laufwerk groß); gibt es den neuen schon, wandert Datei für Datei
+    hinüber (`claude-merge.ts`): Fehlendes wandert, Gleiches geht aus der Quelle, nichts wird
+    überschrieben, `MEMORY.md` bekommt die Zeilen, die ihm fehlen, und was beide verschieden haben, bleibt
+    in der Quelle und steht als Konflikt im Ergebnis. Jede gewanderte Session bekommt eine
+    `relocated`-Zeile mit ihrem neuen Ordner. Ein zweiter Lauf nach einem Abbruch, oder mit
+    `moveFolder: false`, findet die liegengebliebenen ebenso.
   - `.claude.json`: die Schlüssel unter `projects` (mit `/`, wie Claude Code sie schreibt; einer, den es
-    für das Ziel schon gibt, bleibt) und die Pfade in `githubRepoPaths`.
+    für das Ziel schon gibt, bleibt), die Pfade in `githubRepoPaths` und alle Zeichenketten der
+    `mcpServers` (global und je Projekt: `command`, `args`, `cwd`, `env`).
+  - Im Ordner selbst: `.mcp.json` und `.claude/settings*.json` (bis in ein paar Ebenen Tiefe).
   - Codex `config.toml`: die Überschriften `[projects."…"]` bzw. `[projects.'…']` (Vertrauen), in der
-    Schreibweise, die sie hatten. Threads findet Codex über ihre Id, Antigravity CLI hält keine Pfade.
-  - Git: `git worktree repair` für die Worktrees der Repositorys darin.
+    Schreibweise, die sie hatten, und die Zeilen der Tabellen `[mcp_servers.…]`. Threads findet Codex über
+    ihre Id, Antigravity CLI hält keine Pfade.
+  - Git: `safe.directory` und `[includeIf "gitdir:…"]` in `~/.gitconfig` und `~/.config/git/config` (bzw.
+    `GIT_CONFIG_GLOBAL`), geschrieben wie vorher (`C:/…`, `~/…`); danach `git worktree repair` in beide
+    Richtungen: vom Hauptrepo im Ordner für seine Worktrees, und von jedem Worktree im Ordner, dessen
+    Hauptrepo woanders liegt.
+  - Pfade ersetzt `replaceFolder` (`lib/path-spelling.ts`) nur als ganze Ordner (`…\app` nicht in
+    `…\app2`), in jeder Schreibweise (`\\` in JSON, `\`, `/`), unter Windows ohne Rücksicht auf Groß- und
+    Kleinschreibung.
+  - Wer den Ordner hält: `lib/folder-lockers.ts` fragt Windows nach den Prozessen mit offenen Handles
+    darin (`NtQueryInformationFile` mit `FileProcessIdsUsingFileInformation`, über PowerShell), dazu die
+    Prozesse, deren Programm oder Befehlszeile im Ordner liegt. Terminals von Nexa (auch was darin läuft)
+    und was Nexa sonst gestartet hat (MCP-Server unter einer CLI, `!`-Befehle) stehen im Formular als
+    Checklisten `terminals` und `processes` und werden vor dem Umzug beendet; Programme außerhalb von
+    Nexa stehen im Text (`programs_close`). Scheitert der Umzug mit `EBUSY`/`EPERM`, nennt das Ergebnis
+    die Halter mit PID und Namen.
+  - Danach: Beendete MCP-Server eines anderen Chats starten mit dessen nächstem Prompt neu (seine CLI
+    wird gestoppt), die des Aufrufers mit `nexa_reload`; MCP-Server mit geänderten Pfaden laufen in
+    laufenden Sessions mit den alten weiter, bis die CLI neu startet. Am Ende steht die Prüfung von
+    `project_check` für den neuen Ordner.
+- **`project_check`**: je Chat im Ordner (ohne: alle), ob sein Arbeitsordner da ist und ob das Transkript
+  von Claude Code dort liegt, wo Claude Code es sucht (`projects/<key des cwd>/<sessionId>.jsonl`), sonst
+  wo es liegt; `repair: true` holt es dorthin (`relocateClaudeSession`, wie beim Verschieben). Dazu die
+  Git-Repositorys darin mit Zweig, Zahl der Änderungen und Worktrees, die git nicht findet. Ohne `all`
+  nur, was nicht passt.
+- **`chat_move`** nimmt den Ordner in der Schreibweise der Festplatte (Windows nimmt `…\vogelperspektive`
+  für `…\Vogelperspektive`, Claude Code nicht) und schreibt ein Projekt, das anders geschrieben ist, um.
+  `memory: copy|move` nimmt das Memory von Claude Code aus dem Projektordner des alten Ordners mit (wie
+  beim Zusammenführen: nichts wird überschrieben).
+- **`programs_close`** lässt Nexa selbst und die CLIs der Chats aus (`chats_pause`), bietet aber Terminals
+  von Nexa und was die CLIs gestartet haben an, mit dem Chat, zu dem es gehört; mit `folder` auch, was den
+  Ordner als Arbeitsordner oder offene Datei hält.
 - **`chats_pause`**: Ein Chat mit gestoppter CLI startet nicht, solange die Pause gilt (Fehler beim Senden);
   sie endet mit `chats_resume`, dem Ende des Turns des Halters oder nach 60 Minuten.
 

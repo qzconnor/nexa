@@ -55,6 +55,7 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `providers/claude/claude-context.ts` | `get_context_usage` von Claude Code → `ContextDetail` (Teile mit deutschen Namen, MCP-Server, Agents, Anweisungsdateien) |
 | `import/claude-manager.ts` | Übernahme aus dem Claude Manager: Workspaces → Trenner mit Projekten, Accounts mit denselben Ordnern, Sessions aus deren Transkripten, dazu Prompts, Themes, Namen und Pins (`cm-extras.ts`); Kanäle `import:*` in `import-ipc.ts` |
 | `import/cli-import.ts` | Übernahme der Sessions der CLIs selbst: Transkripte von Claude Code, Threads von Codex (`thread/list`) und Unterhaltungen von Antigravity CLI (`session/list`) aus allen Accounts, je Ordner ein Projekt; Kanäle `import:cli-*` |
+| `import/claude-desktop.ts` | Liste von Claude Desktop: Namen, Archiv und Einstellungen seiner Sessions, seine eigenen Ordner (`scratch-workspaces`) |
 | `import/import-plan.ts` | Was beide Übernahmen teilen: Sessions nach Ordnern auf Projekte verteilen (`planGroups`), Titel, `SessionMeta` einer übernommenen Session |
 | `import/claude-sessions.ts` | Transkripte eines Claude-Ordners auflisten, ein Transkript samt Subagents als Chat lesen, oder nur was seit einem Zeitpunkt dazukam |
 | `providers/claude/claude-presence.ts` | Ob eine Claude-Code-Sitzung gerade in einem anderen Prozess offen ist (`<config>/sessions/<pid>.json`) und wo |
@@ -79,10 +80,14 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/notification-service.ts` | Windows-Meldungen zu Chats, die fertig sind, etwas fragen oder am Limit stehen (`SessionService`-Ereignis `attention`), blinkende Taskleiste; Warnung bei fast verbrauchten Limits (`lib/near-limit.ts`) und abgelaufenem Login, gemerkt in `notifications.json`; Texte in `lib/notification-text.ts`. Dazu die Benachrichtigungen der Agents (`notify`): Toast im Fenster vorn oder Meldung des Systems mit Knöpfen |
 | `services/auto-switch.ts` | Am Limit eines Accounts (`attention` `limit`): den verlassenen Account bis zu seinem Reset sperren, mit `chat.autoSwitch` beim nächsten freien Account derselben CLI weitermachen, sonst bis zum ersten Reset warten (`SessionRuntime.resume`); gemerkt in `auto-switch.json`, siehe „Accounts“ |
 | `services/update-service.ts` | Updates aus den GitHub-Releases (electron-updater, Suche nach 10 s und alle 4 h), Versionshinweise über die GitHub-API bzw. den Atom-Feed: die neuesten 10 mit jeder Suche (auch ohne Updater, z. B. in der Entwicklung), gemerkt in `release-notes.json`, ältere seitenweise auf Anfrage; Kanäle `updates:*` in `updates-ipc.ts` |
-| `mcp/*` | Nexa-MCP-Server (Streamable HTTP): `render_*`, `browser_*`, `chat_*` mit `sessions_search` und `limits` (`nexa-tools.ts`), ein Token je Run nennt den Chat (`McpCaller`); `chat-tools.ts` lässt die Agents andere Chats beim Namen finden, durchsuchen (`SessionService.search`), lesen, anschreiben und anlegen (über `SessionService.sendFromChat`, auch Claude ↔ Codex), auch die der gekoppelten Geräte („Gerät › Titel“, ID `<Instanz>:<Session>`, über `DeviceChatPeers` aus `remote/remote-chats.ts`), wobei ein Name zuerst unter den eigenen Chats gesucht wird; `limits-tool.ts` nennt die Limits des Accounts, mit dem der Chat läuft, und die der anderen Accounts (dabei, solange der Server läuft); `ask-tool.ts` zeigt mit `ask_user` ein Formular im Chat des Aufrufers und wartet auf die Antwort (`SessionService.ask`, ebenso dabei); `notify-tool.ts` schickt mit `notify` eine Benachrichtigung, die zum Chat führt, auf Wunsch mit Knöpfen, deren Wahl der Agent abwartet (`NotificationService.fromAgent`, ebenso dabei); `manage-tools.ts` ordnet Nexa (Projekte, Trenner, Chats verschieben, archivieren, löschen, Projekte umziehen, andere Chats anhalten, Papierkorb, Programme schließen; Schalter „Nexa ordnen“, siehe „Nexa ordnen“) und fragt vor allem, was sich nicht einfach zurücknehmen lässt, im Chat des Aufrufers; `reload-tool.ts` startet mit `nexa_reload` die CLI des eigenen Chats nach dem Turn neu (`SessionService.reloadAfterTurn`, wie „Neu laden“); `mcp-server.ts` meldet lange Aufrufe (`ask_user`, Bestätigungen) alle 20 s als `notifications/progress`, damit die CLI nicht nach 5 Minuten aufgibt; jedes dieser Werkzeuge lässt sich unter Einstellungen › Nexa-Werkzeuge einzeln abschalten (`tools.disabled`, Katalog in `shared/nexa-tools.ts`, den `nexa-tools.test.ts` mit dem Server abgleicht): der Server listet es dann nicht und lehnt Aufrufe ab; `tool-grant.ts` legt fest, welche Werkzeuge die CLIs ohne Rückfrage nutzen; `call-log.ts` merkt sich die Argumente der Aufrufe eines ACP-Chats für Agents, die sie nicht nennen (Antigravity nennt sie, Nexa leert das Protokoll dort nur) |
+| `mcp/*` | Nexa-MCP-Server (Streamable HTTP): `render_*`, `browser_*`, `chat_*` mit `sessions_search` und `limits` (`nexa-tools.ts`), ein Token je Run nennt den Chat (`McpCaller`); `chat-tools.ts` lässt die Agents andere Chats beim Namen finden, durchsuchen (`SessionService.search`), lesen, anschreiben und anlegen (über `SessionService.sendFromChat`, auch Claude ↔ Codex), auch die der gekoppelten Geräte („Gerät › Titel“, ID `<Instanz>:<Session>`, über `DeviceChatPeers` aus `remote/remote-chats.ts`), wobei ein Name zuerst unter den eigenen Chats gesucht wird; `limits-tool.ts` nennt die Limits des Accounts, mit dem der Chat läuft, und die der anderen Accounts (dabei, solange der Server läuft); `ask-tool.ts` zeigt mit `ask_user` ein Formular im Chat des Aufrufers und wartet auf die Antwort (`SessionService.ask`, ebenso dabei); `notify-tool.ts` schickt mit `notify` eine Benachrichtigung, die zum Chat führt, auf Wunsch mit Knöpfen, deren Wahl der Agent abwartet (`NotificationService.fromAgent`, ebenso dabei); `manage-tools.ts` ordnet Nexa (Projekte, Trenner, Chats verschieben, archivieren, löschen, Projekte umziehen, andere Chats anhalten, Papierkorb, Programme schließen; Schalter „Nexa ordnen“, siehe „Nexa ordnen“) und fragt vor allem, was sich nicht einfach zurücknehmen lässt, im Chat des Aufrufers; `reload-tool.ts` startet mit `nexa_reload` die CLI des eigenen Chats nach dem Turn neu (`SessionService.reloadAfterTurn`, wie „Neu laden“); `mcp-server.ts` meldet lange Aufrufe (`ask_user`, Bestätigungen) alle 20 s als `notifications/progress`, damit die CLI nicht nach 5 Minuten aufgibt, beendet jeden Stream mit einer Antwort und bricht einen Aufruf ab, den der Client mit `notifications/cancelled` aufgibt (dazu `SessionService.callSignal`, wenn Nexa den Turn anhält); jedes dieser Werkzeuge lässt sich unter Einstellungen › Nexa-Werkzeuge einzeln abschalten (`tools.disabled`, Katalog in `shared/nexa-tools.ts`, den `nexa-tools.test.ts` mit dem Server abgleicht): der Server listet es dann nicht und lehnt Aufrufe ab; `tool-grant.ts` legt fest, welche Werkzeuge die CLIs ohne Rückfrage nutzen; `call-log.ts` merkt sich die Argumente der Aufrufe eines ACP-Chats für Agents, die sie nicht nennen (Antigravity nennt sie, Nexa leert das Protokoll dort nur) |
 | `services/manage-ops.ts` | Was die Werkzeuge zum Ordnen auf diesem Gerät tun (`ManageOps.run`): Antwort in Worten oder ein Formular zum Bestätigen, die zweite Ausführung mit der Antwort handelt; nie eine Ausnahme |
-| `accounts/project-relocate.ts` | Was die CLIs von einem Ordner halten, der umzieht: Projektordner von Claude Code samt Memory (umbenannt oder zusammengeführt, `relocated`-Einträge), `.claude.json`, Vertrauenseinträge von Codex in `config.toml`; erst geplant (Probelauf), dann Schritt für Schritt mit Rückbau (`runSteps`); `moveFolder` verschiebt oder kopiert über Laufwerke |
-| `lib/programs.ts` | Laufende Programme (Windows `Win32_Process`, sonst `ps`), nach Name, PID oder Ordner gewählt, ohne Nexa und seine Kindprozesse; schließen über `taskkill` bzw. Signale |
+| `accounts/project-relocate.ts` | Was die CLIs von einem Ordner halten, der umzieht: Projektordner von Claude Code samt Memory (umbenannt oder zusammengeführt, `relocated`-Einträge), `.claude.json` mit den Pfaden der MCP-Server, `.mcp.json` und `.claude/settings*.json` im Ordner, Vertrauen und MCP-Server von Codex in `config.toml`, `safe.directory` und `includeIf "gitdir:…"` der globalen Git-Konfiguration; erst geplant (Probelauf), dann Schritt für Schritt mit Rückbau (`runSteps`); `moveFolder` verschiebt oder kopiert über Laufwerke |
+| `accounts/claude-merge.ts` | Bringt einen Projektordner von Claude Code in einen, den es schon gibt (Umzug auf einen vorhandenen, Memory beim Verschieben eines Chats): Datei für Datei, nie über eine vorhandene, `MEMORY.md` als Vereinigung, Konflikte gemeldet, mit Rückbau |
+| `lib/path-spelling.ts` | Pfade in der Schreibweise der Festplatte (`trueCase`, Windows) und `replaceFolder`, das einen Ordner in Text als ganzen Pfad ersetzt (`\\`, `\`, `/`) |
+| `lib/git-repos.ts` | Git-Repositorys und Worktrees in einem Ordner, `git worktree repair` nach einem Umzug in beide Richtungen, Zustand eines Repos für `project_check` |
+| `lib/folder-lockers.ts` | Welche Prozesse einen Ordner offen halten (Windows: `NtQueryInformationFile` über PowerShell), für Umzug und `programs_close` |
+| `lib/programs.ts` | Laufende Programme (Windows `Win32_Process`, sonst `ps`), nach Name, PID, Ordner oder als Halter gewählt, ohne Nexa selbst; was Nexa gestartet hat (Terminals, MCP-Server unter den CLIs) nur auf Wunsch und ohne die CLIs; schließen über `taskkill` bzw. Signale |
 | `browser/browser-tabs.ts` | Tabs der Browser je Chat (`browser-tabs.json`): welche Seiten, welche gezeigt, wer sie geöffnet hat |
 | `browser/browser-control.ts` | Aus dem Claude Manager: steuert die Seiten für die Agents über das DevTools-Protokoll (`page-driver.ts`, Frames, Netzwerk, Routen, Dialoge, Emulation), Protokoll, Übernehmen |
 | `browser/browser-tools/*` | Die `browser_*`-Werkzeuge (aus dem Claude Manager), `BROWSER_INSTRUCTIONS` für den Server |
@@ -312,19 +317,27 @@ Chats eines anderen Geräts („Gerät › Titel“) geht über `manage.run` dor
   (`SessionService.afterTurn`): Dann endet die CLI, damit sie den Ordner loslässt, und die Arbeit läuft.
   Ein angehaltener Turn lässt sie fallen, mit Hinweis. Das Ergebnis eines Umzugs kommt als nächster
   Prompt („Mach weiter.“).
-- **Umziehen** (`project_relocate`): Probelauf (`dryRun`) zeigt den Plan; der Umzug beendet die
-  ruhenden CLIs und `!`-Befehle im Ordner (`releaseFolder`), lässt die Dateibäume los, plant die
-  Dateien der CLIs neu, verschiebt den Ordner (anderes Laufwerk: kopiert, der alte in den Papierkorb),
-  passt Projekte, Trenner und Chats an (`remapFolders`) und repariert Git-Worktrees. Scheitert ein
-  Schritt, baut Nexa alle davor in umgekehrter Reihenfolge zurück. Chats, die im Ordner arbeiten,
-  verhindern den Umzug; `moveFolder: false` ändert nur die Pfade.
+- **Umziehen** (`project_relocate`): Probelauf (`dryRun`) zeigt den Plan und wer den Ordner hält
+  (`lib/folder-lockers.ts`, `lib/programs.ts`); das Formular bietet Terminals von Nexa und was Nexa sonst
+  im Ordner gestartet hat (MCP-Server unter einer CLI) zum Beenden an. Der Umzug beendet die ruhenden
+  CLIs und `!`-Befehle im Ordner (`releaseFolder`) und die angehakten Terminals und Prozesse, lässt die
+  Dateibäume los, plant die Dateien der CLIs neu, verschiebt den Ordner (anderes Laufwerk: kopiert, der
+  alte in den Papierkorb; nur andere Groß- und Kleinschreibung: umbenannt), passt Projekte, Trenner und
+  Chats an (`remapFolders`), repariert Git-Worktrees und prüft am Ende wie `project_check`. Scheitert ein
+  Schritt, baut Nexa alle davor in umgekehrter Reihenfolge zurück und nennt bei einem gesperrten Ordner,
+  wer ihn hält. Chats, die im Ordner arbeiten, verhindern den Umzug; `moveFolder: false` ändert nur die
+  Pfade und holt nach, was ein früherer Lauf liegen ließ.
+- **Prüfen** (`project_check`): `SessionService.checkChats` sagt je Chat, ob sein Ordner da ist und ob
+  das Transkript von Claude Code dort liegt, wo Claude Code es sucht, und holt es mit `repair` dorthin;
+  `lib/git-repos.ts` gibt Zweig, Änderungen und verlorene Worktrees der Repos.
 - **Ruhe herstellen** (`chats_pause`): Die CLIs aller anderen Chats enden, keiner startet, bis der
   Halter `chats_resume` ruft, sein Turn endet oder 60 Minuten vergehen (`pauseOthers`, `pausedBy`).
   Mit `interrupt` werden auch arbeitende Chats unterbrochen; sie machen danach mit dem Prompt nach
   einem Limit weiter. Ein Halter auf einem anderen Gerät hält unter `device:<Gerät>:<Chat>`.
 - **Neu laden** (`nexa_reload`, Gruppe „Nexa“): startet die CLI des eigenen Chats nach dem Turn neu,
   damit Werkzeuge und Einstellungen gelten, die eine CLI nur beim Start liest, und schickt danach den
-  Prompt des Agents oder den zum Weitermachen.
+  Prompt des Agents oder den zum Weitermachen. Hat der Nutzer den Turn angehalten, startet sie trotzdem
+  neu (der Agent erwartet es), macht aber nicht von selbst weiter (`afterTurn` mit `whenStopped`).
 
 ## Übernahme aus dem Claude Manager
 
@@ -381,7 +394,14 @@ Nur eingeschaltete, installierte CLIs zählen, Accounts mit demselben Ordner nur
 Nexa schon kennt (`knownCliSessions`), bleiben draußen; liegt dieselbe Session in mehreren Ordnern
 (nach einem Account-Wechsel), gilt die zuletzt geänderte Kopie. `planGroups` (`import-plan.ts`, auch für
 den Claude Manager) ordnet jede Session dem innersten Projekt über ihrem Ordner zu; ohne eines wird ihr
-Ordner ein neues Projekt unter „Projekte“. In der Vorschau wählt man die Gruppen aus.
+Ordner ein neues Projekt unter „Projekte“. In der Vorschau wählt man die Gruppen aus. Später noch
+einmal gelesen, bietet sie nur an, was seitdem dazukam; neue Sessions gehen in die Projekte von damals.
+
+Sessions aus Claude Desktop sind Transkripte wie die aus dem Terminal. `claude-desktop.ts` liest dazu
+dessen eigene Liste (Format in `docs/PROTOCOLS.md`) und gibt jedem dieser Chats Namen, Archiv, Modell,
+Aufwand und Modus von dort mit (`CliSession.extra`). Seine eigenen Ordner für Sessions ohne Ordner des
+Nutzers (`scratch-workspaces`) wären sonst je ein Projekt; `CliSessionImport.place` legt sie in ein
+Projekt „Claude Desktop“ über allen. Hat Nexa es schon (auch umbenannt), kommen neue dort hinein.
 
 Wie beim Claude Manager liest `SessionService` den Chat erst beim ersten Öffnen: Claude aus dem
 Transkript in `importedFrom`, Codex mit `thread/read` über den App-Server des Accounts in `cli.codex`

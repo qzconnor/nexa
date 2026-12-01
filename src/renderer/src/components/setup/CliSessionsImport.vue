@@ -101,8 +101,9 @@ const resultText = computed(() => {
           Übernommen: {{ resultText }}. Die Chats gehen in ihrer CLI dort weiter, wo sie aufgehört haben.
         </p>
         <p v-else class="text-xs text-muted-foreground">
-          Was du mit Claude Code, Codex oder Antigravity CLI außerhalb von Nexa angefangen hast, im Terminal, in der IDE oder in ihren Apps, kommt als Chat
-          ins Projekt seines Ordners und geht dort weiter. Nexa liest die Sessions nur, in den CLIs ändert sich nichts.
+          Was du mit Claude Code, Codex oder Antigravity CLI außerhalb von Nexa angefangen hast, im Terminal, in der IDE, in Claude Desktop oder in ihren Apps,
+          kommt als Chat ins Projekt seines Ordners und geht dort weiter. Nexa liest die Sessions nur, in den CLIs ändert sich nichts. Später noch einmal
+          gelesen, kommt nur Neues dazu.
         </p>
       </div>
       <Button v-if="step === 'idle'" size="sm" variant="outline" @click="scan">Sessions lesen</Button>
@@ -160,6 +161,10 @@ const resultText = computed(() => {
       <p v-for="line in preview.failed" :key="line" class="text-xs text-destructive">Nicht gelesen: {{ line }}</p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs text-muted-foreground">
+          <template v-if="preview.desktop">
+            {{ preview.desktop === 1 ? '1 Session ist aus Claude Desktop und behält' : `${preview.desktop} Sessions sind aus Claude Desktop und behalten` }}
+            Namen, Archiv und Einstellungen von dort.
+          </template>
           <template v-if="preview.known">{{ sessionsText(preview.known) }} hat Nexa schon. </template>
           <template v-if="preview.skipped">{{ sessionsText(preview.skipped) }} ohne Inhalt oder Ordner {{ preview.skipped === 1 ? 'bleibt' : 'bleiben' }} weg.</template>
         </p>

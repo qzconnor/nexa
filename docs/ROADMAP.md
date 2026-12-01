@@ -175,6 +175,9 @@
       aus allen Accounts, nach Ordnern auf Projekte verteilt und auswählbar (Einrichtung, Einstellungen →
       Accounts, Befehlsliste). Der Verlauf kommt beim ersten Öffnen aus der CLI, der Chat geht in
       derselben Session weiter
+- [x] Sessions aus Claude Desktop mit ihrer Struktur übernehmen: Namen, Archiv, Modell, Aufwand und Modus
+      von dort, die Sessions ohne eigenen Ordner zusammen im Projekt „Claude Desktop“. Erneut gelesen
+      kommt nur Neues dazu, in die Projekte von damals
 - [x] „Plugins ›“ im „+“-Menü: die installierten Plugins der CLI für den Ordner mit Suche und Schalter, in
       den Einstellungen der CLI (Claude Code `claude plugin enable|disable`, laufende Chats laden mit
       `reload_plugins` neu; Codex `[plugins."<id>"] enabled`, ab dem nächsten Prompt). Unter „Konnektoren“
@@ -317,6 +320,15 @@
   - [x] Projekt umziehen (`project_relocate`): Ordner verschieben (auch über Laufwerke), Chats, Projekte
         und Trenner anpassen, Projektordner von Claude Code samt Memory umbenennen, `.claude.json` und die
         Vertrauenseinträge von Codex umschreiben, Git-Worktrees reparieren; mit Probelauf und Rückbau
+  - [x] Umzug robuster (Fehlerbericht Workspace-Umzug): Projektordner von Claude Code mit Leerzeichen und
+        anderer Groß- und Kleinschreibung finden, keine fremden mehr zusammenführen, auf einen vorhandenen
+        Datei für Datei ohne Überschreiben; MCP-Server in `.claude.json`, `.mcp.json` und Codex,
+        `safe.directory` und `includeIf` in Git, Worktrees in beide Richtungen; wer den Ordner hält, mit PID
+        und Chat, Terminals und MCP-Server von Nexa zum Beenden im Formular
+  - [x] Prüfen (`project_check`): Ordner und Transkript jedes Chats, Git-Repos und verlorene Worktrees,
+        mit `repair`; läuft auch am Ende jedes Umzugs
+  - [x] `chat_move` mit dem Ordner in der Schreibweise der Festplatte und Memory zum Mitnehmen,
+        `section_create` mit `createFolder`
   - [x] Ruhe herstellen (`chats_pause`): die CLIs der anderen Chats beenden und danach weiterlaufen lassen
   - [x] In den Papierkorb und Programme schließen, jeweils nach einer Checkliste
   - [x] Auf gekoppelten Geräten: Projekte und Chats dort ordnen (`manage.run`), gefragt wird hier

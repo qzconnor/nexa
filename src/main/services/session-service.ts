@@ -63,7 +63,8 @@ import type {
 } from '@shared/types'
 import { firstLine, searchTerms } from '@shared/utils'
 import type { AccountService } from '../accounts/account-service'
-import { claudePaths, codexPaths } from '../accounts/cli-files'
+import { emptyMergeLog, mergeFolder } from '../accounts/claude-merge'
+import { claudePaths, claudeProjectKey, codexPaths } from '../accounts/cli-files'
 import { claudeSessionFiles, codexRollouts, codexThreadFiles, diskSize, antigravityResumable, antigravitySessionFiles } from '../accounts/conversation-files'
 import { relocateClaudeSession } from '../accounts/session-move'
 import { copyClaudeSession, copyCodexThread, ensureClaudeSession, ensureCodexThread, findClaudeTranscript, findCodexRollout } from '../accounts/session-transfer'
@@ -84,7 +85,7 @@ import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
 import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
 import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
-import { chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, userShellContext } from './instructions'
+import { chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
 import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
@@ -129,6 +130,20 @@ interface SessionState {
 }
 
 /** A chat as the agents of other chats see it (Nexa's chat tools, mcp/chat-tools.ts). */
+/** A chat as `checkChats` found it. */
+export interface ChatCheck {
+  id: string
+  title: string
+  archived: boolean
+  folder: string
+  folderExists: boolean
+  /**
+   * Claude Code's transcript: where Claude Code looks for it, and, when it isn't there, where it lies
+   * (null: nowhere); `repaired` once it moved there, `error` when that failed.
+   */
+  transcript?: { expected: string; found?: string | null; repaired?: boolean; error?: string }
+}
+
 export interface PeerChat {
   id: string
   title: string
@@ -248,6 +263,12 @@ export class SessionService extends TypedEmitter<Events> {
   private readonly userShells = new UserShells()
   /** Forms of `ask_user` waiting for the user, by the id of their item: Nexa asks them, not a CLI. */
   private readonly asks = new Map<string, { sessionId: string; settle: (response: InteractionResponse | null) => void }>()
+  /**
+   * Per chat, what ends the calls of Nexa's tools that wait (a notification's buttons, the browser
+   * while the user has it) once its turn is stopped or its CLI ends (`callSignal`). The CLI may not say
+   * that it gave up on them: Codex is stopped by Nexa, and nothing guarantees a `notifications/cancelled`.
+   */
+  private readonly callStops = new Map<string, AbortController>()
   /** The prompts and answers of every chat for the search, by session, while `stamp` says the chat is unchanged. */
   private readonly searchCache = new Map<string, { stamp: string; texts: Promise<ChatText[]> }>()
   /** The artifacts each saved chat names, by session, while `stamp` says it is unchanged. */
@@ -261,7 +282,7 @@ export class SessionService extends TypedEmitter<Events> {
   /** The pause one chat's agent holds over the others (`pauseOthers`); `interrupted`: chats cut off mid-turn. */
   private paused: { by: string; title: string; until: number; interrupted: Set<string> } | null = null
   /** Work for after a chat's turn, by session (`afterTurn`). */
-  private readonly afterTurnTasks = new Map<string, { label: string; task: () => Promise<void> }[]>()
+  private readonly afterTurnTasks = new Map<string, { label: string; task: () => Promise<void>; whenStopped?: () => Promise<void> }[]>()
   private saveTimer: NodeJS.Timeout | null = null
   /** The save of `sessions.json` under way; one at a time, so that an older one never lands last. */
   private saving: Promise<void> = Promise.resolve()
@@ -748,7 +769,7 @@ export class SessionService extends TypedEmitter<Events> {
       delete meta.cli.claude
       return
     }
-    const paths = link.configDir ? claudePaths(link.configDir, true) : this.accounts.claudePaths(this.accountFor(meta, 'claude'))
+    const paths = this.claudePathsOf(meta)
     const transcript = await findClaudeTranscript(paths.projectsDir, link.sessionId, from)
     if (transcript && !(await relocateClaudeSession(paths.projectsDir, transcript, link.sessionId, to))) {
       console.warn('[sessions] a copy of the conversation lies in the new folder already, Claude Code resumes that one', meta.id)
@@ -822,6 +843,89 @@ export class SessionService extends TypedEmitter<Events> {
       if ([own, ...(s.meta.dirs ?? []), s.meta.worktree?.path].some((dir) => dir && inFolder(dir, folder))) ids.push(s.meta.id)
     }
     return ids
+  }
+
+  /** The process of each chat's CLI that runs: what it started (MCP servers, shells) runs below it. */
+  runPids(): { sessionId: string; pid: number }[] {
+    return [...this.sessions.values()].flatMap((s) => (s.run?.alive && s.run.pid ? [{ sessionId: s.meta.id, pid: s.run.pid }] : []))
+  }
+
+  /** The Claude Code folders of the chat's account. */
+  private claudePathsOf(meta: SessionMeta) {
+    const link = meta.cli.claude
+    return link?.configDir ? claudePaths(link.configDir, true) : this.accounts.claudePaths(this.accountFor(meta, 'claude'))
+  }
+
+  /**
+   * For the chats in `folder` (all without one): whether their folder is there, and whether Claude
+   * Code's transcript lies where Claude Code looks for it (the project folder of the working directory),
+   * else where it lies. After folders moved, a chat whose transcript stayed behind starts anew.
+   * `repair`: such a transcript moves to where it belongs (as `move` does), unless the chat is at work.
+   */
+  async checkChats(folder?: string, repair = false): Promise<ChatCheck[]> {
+    const wanted = folder ? new Set(this.chatsIn(folder)) : null
+    const checks: ChatCheck[] = []
+    for (const s of this.sessions.values()) {
+      const meta = s.meta
+      const project = this.projects.get(meta.projectId)
+      if (!project || (wanted && !wanted.has(meta.id))) continue
+      const cwd = this.cwdOf(meta, project)
+      const check: ChatCheck = {
+        id: meta.id,
+        title: meta.title,
+        archived: !!meta.archived,
+        folder: cwd,
+        folderExists: await stat(cwd).then(
+          (st) => st.isDirectory(),
+          () => false,
+        ),
+      }
+      const link = meta.cli.claude
+      // A fork reads the other chat's transcript; one in WSL lies in the distribution.
+      if (link && !link.fork && !wslLocation(cwd)) {
+        const { projectsDir } = this.claudePathsOf(meta)
+        const expected = join(projectsDir, claudeProjectKey(cwd), `${link.sessionId}.jsonl`)
+        const there = await stat(expected).then(
+          (st) => st.isFile(),
+          () => false,
+        )
+        check.transcript = there ? { expected } : { expected, found: await findClaudeTranscript(projectsDir, link.sessionId, cwd) }
+        const found = check.transcript.found
+        if (repair && found && !this.isBusy(meta.id)) {
+          try {
+            // Its CLI has the transcript open where it was.
+            if (s.run) await this.stop(meta.id)
+            await relocateClaudeSession(projectsDir, found, link.sessionId, cwd)
+            check.transcript.repaired = true
+          } catch (error) {
+            check.transcript.error = error instanceof Error ? error.message : String(error)
+          }
+        }
+      }
+      checks.push(check)
+    }
+    return checks
+  }
+
+  /**
+   * Claude Code's memory of the folder `from` into that of the folder the chat works in now (after it
+   * moved): copied, or moved; never over a memory file there (claude-merge.ts). Null when there was none.
+   */
+  async takeMemory(id: string, from: string, mode: 'copy' | 'move'): Promise<{ files: number; conflicts: string[] } | null> {
+    const meta = (await this.loaded(id)).meta
+    const project = this.projects.get(meta.projectId)
+    if (!project || (meta.provider !== 'claude' && !meta.cli.claude)) return null
+    const { projectsDir } = this.claudePathsOf(meta)
+    const source = join(projectsDir, claudeProjectKey(from), 'memory')
+    const target = join(projectsDir, claudeProjectKey(this.cwdOf(meta, project)), 'memory')
+    const isDirectory = await stat(source).then(
+      (st) => st.isDirectory(),
+      () => false,
+    )
+    if (folderKey(source) === folderKey(target) || !isDirectory) return null
+    const log = emptyMergeLog()
+    await mergeFolder(source, target, log, { copy: mode === 'copy' })
+    return { files: log.moved.length + log.copied.length + log.appended.length, conflicts: log.conflicts }
   }
 
   /**
@@ -917,12 +1021,13 @@ export class SessionService extends TypedEmitter<Events> {
 
   /**
    * Work for after the chat's turn, once its CLI ended (moving the folder it works in: its own process
-   * holds it). Runs when the turn is over and no prompt waits; a turn the user stopped drops it, with a note.
+   * holds it). Runs when the turn is over and no prompt waits; a turn the user stopped drops it, with a
+   * note, or runs `whenStopped` instead.
    */
-  afterTurn(id: string, label: string, task: () => Promise<void>): void {
+  afterTurn(id: string, label: string, task: () => Promise<void>, whenStopped?: () => Promise<void>): void {
     this.get(id)
     const tasks = this.afterTurnTasks.get(id) ?? []
-    tasks.push({ label, task })
+    tasks.push({ label, task, whenStopped })
     this.afterTurnTasks.set(id, tasks)
   }
 
@@ -930,13 +1035,18 @@ export class SessionService extends TypedEmitter<Events> {
   private async turnOver(id: string, stopped: boolean): Promise<void> {
     const tasks = this.afterTurnTasks.get(id) ?? []
     this.afterTurnTasks.delete(id)
-    if (tasks.length && stopped) {
-      this.notice(id, tasks.length === 1 ? `Nicht ausgeführt: ${tasks[0]!.label}` : `${tasks.length} Aufgaben nicht ausgeführt`, 'Der Turn wurde angehalten.', 'warning')
-    } else if (tasks.length) {
+    const dropped = stopped ? tasks.filter((t) => !t.whenStopped) : []
+    if (dropped.length) {
+      this.notice(id, dropped.length === 1 ? `Nicht ausgeführt: ${dropped[0]!.label}` : `${dropped.length} Aufgaben nicht ausgeführt`, 'Der Turn wurde angehalten.', 'warning')
+    }
+    const due = tasks.filter((t) => !dropped.includes(t))
+    if (due.length) {
       // Its own process lets go of the folder.
       await this.stop(id).catch(() => undefined)
-      for (const { label, task } of tasks) {
-        await task().catch((error: unknown) => this.notice(id, `Fehlgeschlagen: ${label}`, error instanceof Error ? error.message : String(error), 'warning'))
+      for (const { label, task, whenStopped } of due) {
+        await (stopped && whenStopped ? whenStopped : task)().catch((error: unknown) =>
+          this.notice(id, `Fehlgeschlagen: ${label}`, error instanceof Error ? error.message : String(error), 'warning'),
+        )
       }
     }
     if (this.paused?.by === id) await this.resumeOthers(id)
@@ -1397,9 +1507,13 @@ export class SessionService extends TypedEmitter<Events> {
     const appContext = mcpAppContext(pages.map(([, page]) => page))
     // What this CLI hasn't seen of the chat yet (another CLI answered meanwhile); nothing from before a `/clear`.
     const link = meta.cli[provider]
+    // Prompts that came while the CLI worked but never reached it (it ended first): they go with this one.
+    const undelivered = s.items.slice(meta.contextFrom ?? 0).filter((i): i is UserItem => i.kind === 'user' && !!i.undelivered)
+    const missed = undeliveredContext(undelivered)
+    const images = [...undelivered.flatMap((u) => u.images ?? []), ...(input.images ?? [])]
     const unseen = s.items
       .slice(Math.max(link?.seenItems ?? 0, meta.contextFrom ?? 0))
-      .filter((i) => (i.provider !== provider || !link) && !shells.includes(i as ToolItem))
+      .filter((i) => (i.provider !== provider || !link) && !shells.includes(i as ToolItem) && !undelivered.includes(i as UserItem))
     const context = unseen.length && s.items.length ? handoffContext(unseen, provider) : null
 
     // Into a turn of the same CLI that still runs: it doesn't wait for the answer to end.
@@ -1441,9 +1555,17 @@ export class SessionService extends TypedEmitter<Events> {
       const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
       // Not before the checkpoint: the agent would change files before they are kept.
       await checkpoint
-      await run.send({ id: user.id, text: [context, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'), images: input.images })
+      await run.send({
+        id: user.id,
+        text: [context, missed, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'),
+        images: images.length ? images : input.images,
+      })
       // Only what went: a page that said something new meanwhile keeps it for the next prompt.
       for (const [itemId, page] of pages) if (s.appContexts?.get(itemId) === page) s.appContexts.delete(itemId)
+      for (const item of undelivered) {
+        const { undelivered: _, ...delivered } = item
+        this.put(s, delivered)
+      }
     } catch (error) {
       // It never reached the CLI: it stays in the chat as written, as any prompt that failed.
       this.takeQueued(s, user.id)
@@ -1590,13 +1712,23 @@ export class SessionService extends TypedEmitter<Events> {
     this.setRuntime(s, rest.length ? { ...runtime, queued: rest } : runtime)
   }
 
-  /** Prompts the CLI never took up (it ended): into the chat as written, the user's words aren't lost. */
+  /**
+   * Prompts the CLI never took up (it ended): into the chat as written, marked, so that they go to the
+   * CLI with the chat's next prompt. A message of another chat's agent was promised to be taken up.
+   */
   private releaseQueued(s: SessionState): void {
     const queued = s.runtime.queued
     if (!queued?.length) return
     const { queued: _, ...runtime } = s.runtime
     s.runtime = runtime
-    for (const user of queued) this.put(s, user)
+    for (const user of queued) this.put(s, { ...user, undelivered: true })
+    const cli = PROVIDERS[queued[0]!.provider].name
+    this.notice(
+      s.meta.id,
+      queued.length === 1 ? `Eine Nachricht kam nicht mehr bei ${cli} an` : `${queued.length} Nachrichten kamen nicht mehr bei ${cli} an`,
+      'Die CLI endete, bevor sie sie aufnahm. Sie gehen mit dem nächsten Prompt mit.',
+      'warning',
+    )
   }
 
   /** The account a CLI answers this chat with: the chosen one, else the one its conversation lies with, else the default. */
@@ -1817,7 +1949,7 @@ export class SessionService extends TypedEmitter<Events> {
       },
       exited: (error) => {
         if (!current()) return
-        this.cancelAsks(meta.id)
+        this.cancelCalls(meta.id)
         this.markOwn(s, provider)
         s.run = null
         s.runProvider = null
@@ -1876,7 +2008,7 @@ export class SessionService extends TypedEmitter<Events> {
   }
 
   async interrupt(id: string): Promise<void> {
-    this.cancelAsks(id)
+    this.cancelCalls(id)
     await this.get(id).run?.interrupt()
   }
 
@@ -2171,9 +2303,22 @@ export class SessionService extends TypedEmitter<Events> {
     })
   }
 
-  /** The forms of chat `id` go unanswered: its turn or run ended. */
-  private cancelAsks(id: string): void {
+  /** The forms of chat `id` go unanswered and its other waiting tool calls end: its turn or run ended. */
+  private cancelCalls(id: string): void {
     for (const ask of [...this.asks.values()]) if (ask.sessionId === id) ask.settle(null)
+    this.callStops.get(id)?.abort()
+    this.callStops.delete(id)
+  }
+
+  /** Aborts when the turn of chat `id` is stopped or its CLI ends; a chat that isn't there has none to wait for. */
+  callSignal(id: string): AbortSignal {
+    if (!this.sessions.has(id)) return AbortSignal.abort()
+    let stop = this.callStops.get(id)
+    if (!stop) {
+      stop = new AbortController()
+      this.callStops.set(id, stop)
+    }
+    return stop.signal
   }
 
   async respond(id: string, itemId: string, response: InteractionResponse): Promise<void> {
@@ -2314,12 +2459,18 @@ export class SessionService extends TypedEmitter<Events> {
   /**
    * What „Neu laden“ does, for the chat's own agent (`nexa_reload`): once its turn is over, its CLI
    * starts anew on the same conversation with the settings and tools of now, and goes on with `prompt`.
+   * A turn the user stopped still restarts it, as the agent was told, but doesn't go on by itself.
    */
   reloadAfterTurn(id: string, prompt: string | null): void {
-    this.afterTurn(id, 'Neu laden', async () => {
-      this.notice(id, 'Neu geladen', 'Werkzeuge und Einstellungen von jetzt gelten.')
-      await this.send(id, { text: prompt?.trim() || this.settings().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT })
-    })
+    this.afterTurn(
+      id,
+      'Neu laden',
+      async () => {
+        this.notice(id, 'Neu geladen', 'Werkzeuge und Einstellungen von jetzt gelten.')
+        await this.send(id, { text: prompt?.trim() || this.settings().chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT })
+      },
+      async () => this.notice(id, 'Neu geladen', 'Werkzeuge und Einstellungen von jetzt gelten ab deinem nächsten Prompt; der Turn wurde angehalten.'),
+    )
   }
 
   /**
@@ -2343,7 +2494,7 @@ export class SessionService extends TypedEmitter<Events> {
 
   async stop(id: string): Promise<void> {
     const s = this.get(id)
-    this.cancelAsks(id)
+    this.cancelCalls(id)
     const run = s.run
     if (run && s.runProvider) this.markOwn(s, s.runProvider)
     s.run = null

@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claudeProjectKey, type ClaudePaths, type CodexPaths } from './cli-files'
-import { moveFolder, planCliRelocation, remapCodexProjects, runSteps } from './project-relocate'
+import { moveFolder, planCliRelocation, remapCodexProjects, remapGitConfig, runSteps } from './project-relocate'
 
 let root: string
 let from: string
@@ -93,6 +93,156 @@ describe('planCliRelocation', () => {
     expect(readFileSync(join(target, 'neu.jsonl'), 'utf8')).toBe(transcript(to))
   })
 
+  it('takes along the folders of subfolders with spaces, also when a transcript began elsewhere', async () => {
+    const einzug = join(from, 'Haus Slaveevo', 'Einzug')
+    const outlander = join(from, '3D', 'Mitsubishi Outlander')
+    mkdirSync(einzug, { recursive: true })
+    mkdirSync(outlander, { recursive: true })
+    const threeD = projectDir(join(from, '3D'), { 'a.jsonl': transcript(join(from, '3D')) })
+    // Moved here by chat_move: its first line still names the folder it began in.
+    const moved = `${transcript(join(root, 'irgendwo'))}${JSON.stringify({ type: 'relocated', relocatedCwd: einzug })}\n`
+    const einzugDir = projectDir(einzug, { 'b.jsonl': moved })
+    const outlanderDir = projectDir(outlander, { 'c.jsonl': transcript(outlander) })
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [] }, from, to)
+    expect(plan.skipped).toEqual([])
+    await plan.apply()
+
+    for (const dir of [threeD, einzugDir, outlanderDir]) expect(existsSync(dir)).toBe(false)
+    expect(lastLine(join(claude.projectsDir, claudeProjectKey(join(to, 'Haus Slaveevo', 'Einzug')), 'b.jsonl'))).toMatchObject({ relocatedCwd: join(to, 'Haus Slaveevo', 'Einzug') })
+    expect(existsSync(join(claude.projectsDir, claudeProjectKey(join(to, '3D', 'Mitsubishi Outlander')), 'c.jsonl'))).toBe(true)
+  })
+
+  it('puts a subfolder’s Claude Code folder where its own folder goes, not into its parent’s', async () => {
+    mkdirSync(join(from, 'repo'), { recursive: true })
+    projectDir(from, { 'parent.jsonl': transcript(from) })
+    // A chat moved from the parent into `repo`: the transcript starts with the parent.
+    projectDir(join(from, 'repo'), { 'child.jsonl': `${transcript(from)}${JSON.stringify({ type: 'relocated', relocatedCwd: join(from, 'repo') })}\n` })
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [] }, from, to)
+    await plan.apply()
+
+    expect(existsSync(join(claude.projectsDir, claudeProjectKey(join(to, 'repo')), 'child.jsonl'))).toBe(true)
+    expect(existsSync(join(claude.projectsDir, claudeProjectKey(to), 'child.jsonl'))).toBe(false)
+  })
+
+  it('finds the folders by the transcripts when the subfolder is gone, and says which it leaves', async () => {
+    projectDir(join(from, 'weg'), { 'd.jsonl': transcript(join(from, 'weg')) })
+    const unknown = projectDir(join(from, 'leer'), { 'memory/MEMORY.md': '# Merken' })
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [] }, from, to)
+    await plan.apply()
+
+    expect(existsSync(join(claude.projectsDir, claudeProjectKey(join(to, 'weg')), 'd.jsonl'))).toBe(true)
+    expect(existsSync(unknown)).toBe(true)
+    expect(plan.skipped).toEqual([expect.stringContaining(`„${claudeProjectKey(join(from, 'leer'))}“`)])
+  })
+
+  it('finds the folders where the folder is already, with moveFolder: false', async () => {
+    mkdirSync(join(to, 'sub'), { recursive: true })
+    const own = projectDir(from, { 'a.jsonl': transcript(from) })
+    const sub = projectDir(join(from, 'sub'), { 'b.jsonl': transcript(join(from, 'sub')) })
+
+    await (await planCliRelocation({ claude: [claude], codex: [] }, from, to)).apply()
+
+    expect(existsSync(own) || existsSync(sub)).toBe(false)
+    expect(existsSync(join(claude.projectsDir, claudeProjectKey(join(to, 'sub')), 'b.jsonl'))).toBe(true)
+  })
+
+  it.runIf(process.platform === 'win32')('compares the names without case on Windows and takes the new spelling', async () => {
+    mkdirSync(join(from, 'Ortrud'), { recursive: true })
+    // Begun with a lower case drive letter and another spelling of the subfolder.
+    const lower = (path: string) => path.charAt(0).toLowerCase() + path.slice(1)
+    const own = projectDir(lower(from), { 'a.jsonl': transcript(lower(from)) })
+    const ortrud = projectDir(join(lower(from), 'ortrud'), { 'b.jsonl': transcript(join(lower(from), 'ortrud')) })
+    const upper = to.charAt(0).toUpperCase() + to.slice(1)
+
+    await (await planCliRelocation({ claude: [claude], codex: [] }, from, upper)).apply()
+
+    expect(existsSync(own) && readFileSync(join(own, 'a.jsonl'), 'utf8') === transcript(lower(from))).toBe(false)
+    const names = readdirSync(claude.projectsDir)
+    expect(names).toContain(claudeProjectKey(upper))
+    expect(names).toContain(claudeProjectKey(join(upper, 'Ortrud')))
+    expect(existsSync(ortrud)).toBe(false)
+  })
+
+  it.runIf(process.platform === 'win32')('renames a folder whose name changes only in case', async () => {
+    const lower = join(root, 'work', 'ortrud')
+    mkdirSync(lower, { recursive: true })
+    projectDir(join(root, 'work', 'Ortrud'), { 'a.jsonl': transcript(join(root, 'work', 'Ortrud')) })
+
+    await (await planCliRelocation({ claude: [claude], codex: [] }, join(root, 'work', 'Ortrud'), lower)).apply()
+
+    expect(readdirSync(claude.projectsDir)).toEqual([claudeProjectKey(lower)])
+    expect(lastLine(join(claude.projectsDir, claudeProjectKey(lower), 'a.jsonl'))).toMatchObject({ relocatedCwd: lower })
+  })
+
+  it('merges file by file, joins the memory indexes, reports conflicts and undoes it', async () => {
+    const own = projectDir(from, {
+      'neu.jsonl': transcript(from),
+      'gleich.jsonl': transcript(to),
+      'streit.jsonl': transcript(from),
+      's1/subagents/a.jsonl': 'a',
+      'memory/MEMORY.md': '# Memory\n- [A](a.md) — alt\n- [B](b.md) — von hier\n',
+      'memory/b.md': 'B',
+    })
+    const target = projectDir(to, { 'gleich.jsonl': transcript(to), 'streit.jsonl': transcript(to), 's1/subagents/b.jsonl': 'b', 'memory/MEMORY.md': '# Memory\n- [A](a.md) — alt' })
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [] }, from, to)
+    expect(plan.lines[0]).toContain('zusammengeführt')
+    const done = await plan.apply()
+
+    expect(readFileSync(join(target, 'memory', 'MEMORY.md'), 'utf8')).toBe('# Memory\n- [A](a.md) — alt\n- [B](b.md) — von hier\n')
+    expect(readFileSync(join(target, 'memory', 'b.md'), 'utf8')).toBe('B')
+    expect(readdirSync(join(target, 's1', 'subagents')).sort()).toEqual(['a.jsonl', 'b.jsonl'])
+    expect(readFileSync(join(target, 'streit.jsonl'), 'utf8')).toBe(transcript(to))
+    expect(lastLine(join(target, 'neu.jsonl'))).toMatchObject({ type: 'relocated', relocatedCwd: to })
+    // Only the conflict is left.
+    expect(readdirSync(own)).toEqual(['streit.jsonl'])
+    expect(plan.skipped).toEqual([expect.stringContaining('Konflikt: „streit.jsonl“')])
+
+    await done.undo()
+    expect(readFileSync(join(own, 'gleich.jsonl'), 'utf8')).toBe(transcript(to))
+    expect(readFileSync(join(own, 'memory', 'MEMORY.md'), 'utf8')).toContain('von hier')
+    expect(readFileSync(join(own, 'neu.jsonl'), 'utf8')).toBe(transcript(from))
+    expect(readFileSync(join(target, 'memory', 'MEMORY.md'), 'utf8')).toBe('# Memory\n- [A](a.md) — alt')
+    expect(readdirSync(join(target, 's1', 'subagents'))).toEqual(['b.jsonl'])
+  })
+
+  it('moves the paths of MCP servers, of the projects’ own files and of Git along', async () => {
+    mkdirSync(join(from, 'mail-mcp'), { recursive: true })
+    const slash = (path: string) => path.replaceAll('\\', '/')
+    const server = { command: 'uv', args: ['--directory', join(from, 'mail-mcp'), 'run', 'mail'], env: { DATA: `${join(from, 'daten')};${join(root, 'x')}` } }
+    writeFileSync(claude.globalConfigFile, JSON.stringify({ mcpServers: { mail: server }, projects: { [slash(root)]: { mcpServers: { local: { command: join(from, 'tool.exe') } } } } }))
+    writeFileSync(join(from, '.mcp.json'), JSON.stringify({ mcpServers: { docs: { command: 'node', args: [join(from, 'docs', 'server.js')] } } }))
+    writeFileSync(codex.configFile, `[mcp_servers.mail]\ncommand = "uv"\nargs = ["--directory", ${JSON.stringify(join(from, 'mail-mcp'))}]\n\n[other]\npath = ${JSON.stringify(from)}\n`)
+    const gitconfig = join(root, '.gitconfig')
+    const git = `[safe]\n\tdirectory = ${slash(from)}\n\tdirectory = ${slash(root)}/anderes\n[includeIf "gitdir:${slash(from)}/"]\n\tpath = ${slash(join(from, '.gitconfig-work'))}\n[user]\n\tname = ${slash(from)}\n`
+    writeFileSync(gitconfig, git)
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [codex], gitConfigs: [gitconfig], home: join(root, 'home') }, from, to)
+    expect(plan.notes.join('\n')).toContain('mail, local')
+    mkdirSync(join(to, '..'), { recursive: true })
+    await moveFolder(from, to)
+    const done = await plan.apply()
+
+    const written = JSON.parse(readFileSync(claude.globalConfigFile, 'utf8')) as { mcpServers: { mail: typeof server }; projects: Record<string, { mcpServers: { local: { command: string } } }> }
+    expect(written.mcpServers.mail.args[1]).toBe(join(to, 'mail-mcp'))
+    expect(written.mcpServers.mail.env.DATA).toBe(`${join(to, 'daten')};${join(root, 'x')}`)
+    expect(written.projects[slash(root)]!.mcpServers.local.command).toBe(join(to, 'tool.exe'))
+    expect(readFileSync(join(to, '.mcp.json'), 'utf8')).toContain(JSON.stringify(join(to, 'docs', 'server.js')))
+    const toml = readFileSync(codex.configFile, 'utf8')
+    expect(toml).toContain(JSON.stringify(join(to, 'mail-mcp')))
+    expect(toml).toContain(`path = ${JSON.stringify(from)}`)
+    expect(readFileSync(gitconfig, 'utf8')).toBe(
+      `[safe]\n\tdirectory = ${slash(to)}\n\tdirectory = ${slash(root)}/anderes\n[includeIf "gitdir:${slash(to)}/"]\n\tpath = ${slash(join(to, '.gitconfig-work'))}\n[user]\n\tname = ${slash(from)}\n`,
+    )
+
+    await done.undo()
+    expect(JSON.parse(readFileSync(claude.globalConfigFile, 'utf8')).mcpServers.mail).toEqual(server)
+    expect(readFileSync(gitconfig, 'utf8')).toBe(git)
+  })
+
   it('plans nothing where the CLIs know nothing of the folder', async () => {
     const plan = await planCliRelocation({ claude: [claude], codex: [codex] }, from, to)
     expect(plan.lines).toEqual([])
@@ -111,6 +261,17 @@ describe('remapCodexProjects', () => {
   it('leaves a header whose new path has an entry already', () => {
     const text = `[projects.'C:\\alt']\n[projects.'C:\\neu']\n`
     expect(remapCodexProjects(text, move)).toBe(text)
+  })
+})
+
+describe('remapGitConfig', () => {
+  it('moves Git’s folders in the home folder written with ~ too', () => {
+    const home = 'C:\\Users\\flori'
+    const text = '[safe]\n\tdirectory = ~/Documents/FlowTech/WebSites\n[includeIf "gitdir/i:~/Documents/FlowTech/"]\n\tpath = ~/.gitconfig-flowtech\n'
+    expect(remapGitConfig(text, 'C:\\Users\\flori\\Documents\\FlowTech', 'C:\\Users\\flori\\Workspace\\FlowTech', home)).toBe(
+      '[safe]\n\tdirectory = ~/Workspace/FlowTech/WebSites\n[includeIf "gitdir/i:~/Workspace/FlowTech/"]\n\tpath = ~/.gitconfig-flowtech\n',
+    )
+    expect(remapGitConfig(text, 'C:\\Users\\flori\\Documents\\FlowTech', 'D:\\Arbeit', home)).toContain('directory = D:/Arbeit/WebSites')
   })
 })
 

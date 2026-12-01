@@ -27,6 +27,8 @@ export interface CliSession {
   /** When it was written to last, for sessions whose summary doesn't say. */
   mtimeMs: number
   summary: SessionSummary
+  /** What another app that showed it knew of it (Claude Desktop: its name, archive, settings). */
+  extra?: Partial<SessionMeta>
 }
 
 export interface PlacedGroup<T> extends ImportGroup {
@@ -113,6 +115,7 @@ export function importedSessionMeta(session: CliSession, project: Project, setti
     ...(accountId ? { accounts: { [provider]: accountId } } : {}),
     ...(folderKey(cwd) !== folderKey(project.path) ? { cwd } : {}),
     importedFrom: session.file ?? session.id,
+    ...session.extra,
     ...extra,
   }
 }

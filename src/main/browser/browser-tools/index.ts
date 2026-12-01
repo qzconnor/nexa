@@ -63,7 +63,8 @@ export class BrowserTools {
     }))
   }
 
-  async call(sessionId: string, name: string, args: Args): Promise<McpToolResult> {
+  /** `signal`: the agent no longer waits for it (its turn stopped); an action that hasn't started then doesn't. */
+  async call(sessionId: string, name: string, args: Args, signal?: AbortSignal): Promise<McpToolResult> {
     const definition = TOOLS.find((t) => t.name === name) as ToolDefinition<unknown> | undefined
     if (!definition) throw new ToolError(`Unknown tool: ${name}`)
     const params = definition.parse(args)
@@ -98,7 +99,7 @@ export class BrowserTools {
         reply.text = `New console errors (browser_console_messages has their stacks):\n${lines.join('\n')}\n\n${reply.text}`
       }
       return reply
-    })
+    }, signal)
     const content: McpContent[] = [{ type: 'text', text: reply.text }]
     for (const image of [reply.image, ...(reply.images ?? [])]) {
       if (image) content.push({ type: 'image', data: image.toJPEG(85).toString('base64'), mimeType: 'image/jpeg' })

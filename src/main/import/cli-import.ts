@@ -14,14 +14,20 @@ import { summarizeClaudeTranscript } from '../providers/claude/claude-transcript
 import type { ProjectService } from '../services/project-service'
 import type { ProviderService } from '../services/provider-service'
 import type { SessionService } from '../services/session-service'
+import { desktopMeta, readDesktopSessions, scratchFolder, type DesktopSession } from './claude-desktop'
 import { findTranscript, listTranscripts } from './claude-sessions'
 import { importedSessionMeta, isDirectory, planGroups, type CliSession, type PlacedGroup } from './import-plan'
+
+/** The project the sessions in Claude Desktop's own folders (`scratch-workspaces`) come into together. */
+const DESKTOP_PROJECT = 'Claude Desktop'
 
 /**
  * Takes over the sessions the CLIs saved in the folders of Nexa's accounts (from the terminal, an IDE,
  * their own apps): each becomes a chat in the project of its folder (one Nexa has, else a new one under
  * „Projekte“) that goes on with the CLI's conversation. Claude Code's are its transcripts, Codex's its
  * app-server lists, Antigravity CLI's its ACP server (`session/list`); the CLIs' files are only read.
+ * A transcript Claude Desktop shows keeps its name, archive and settings there (claude-desktop.ts), and
+ * those in its own folders come into one project. Read again later, it offers only what is new.
  */
 export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] }> {
   private last: PlacedGroup<CliSession>[] | null = null
@@ -32,8 +38,38 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
     private readonly accounts: AccountService,
     private readonly providers: ProviderService,
     private readonly settings: () => AppSettings,
+    /** Claude Desktop's data folder (`claudeDesktopDir`); null: not looked at. */
+    private readonly desktopDir: string | null = null,
   ) {
     super()
+  }
+
+  private async desktopSessions(): Promise<Map<string, DesktopSession>> {
+    return this.desktopDir ? readDesktopSessions(this.desktopDir).catch(() => new Map()) : new Map()
+  }
+
+  /** A Claude Code session with what Claude Desktop knows of it. */
+  private withDesktop(session: CliSession, desktop: ReadonlyMap<string, DesktopSession>): CliSession {
+    const known = session.provider === 'claude' ? desktop.get(session.id) : undefined
+    return known ? { ...session, extra: desktopMeta(known) } : session
+  }
+
+  /**
+   * The projects the sessions go to (`planGroups`), Claude Desktop's own folders all into one: each of
+   * its sessions without a folder of the user's has one of its own, which would be a project each.
+   */
+  private place(sessions: readonly CliSession[]): PlacedGroup<CliSession>[] {
+    const projects = this.projects.list()
+    const scratch = this.desktopDir ? scratchFolder(this.desktopDir) : null
+    const scratchKey = scratch ? folderKey(scratch) : null
+    const groups = planGroups(sessions, [], scratch ? [...projects, { path: scratch }] : projects, isDirectory)
+    for (const group of groups) {
+      if (folderKey(group.path) !== scratchKey) continue
+      const project = projects.find((p) => folderKey(p.path) === scratchKey)
+      group.name = project?.name ?? DESKTOP_PROJECT
+      if (!project) group.kind = 'folder'
+    }
+    return groups
   }
 
   /** The accounts of a CLI in use, one per config folder (two accounts may share one). */
@@ -59,6 +95,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
 
   async scan(): Promise<CliImportPreview> {
     const known = this.sessions.knownCliSessions()
+    const desktop = await this.desktopSessions()
     const claude = this.accountsOf('claude')
     const codex = this.accountsOf('codex')
     const antigravity = this.accountsOf('antigravity')
@@ -89,7 +126,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
     await pool(todo, 3, async (file) => {
       const text = await readFile(file.file, 'utf8').catch(() => null)
       const summary = text === null ? null : summarizeClaudeTranscript(text)
-      if (summary && summary.messages > 0 && summary.cwd) found.push({ provider: 'claude', ...file, summary })
+      if (summary && summary.messages > 0 && summary.cwd) found.push(this.withDesktop({ provider: 'claude', ...file, summary }, desktop))
       else skipped++
       tick()
     })
@@ -114,7 +151,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
     }
     found.push(...threads.values())
 
-    const groups = planGroups(found, [], this.projects.list(), isDirectory).filter((g) => g.sessions > 0)
+    const groups = this.place(found).filter((g) => g.sessions > 0)
     this.last = groups
     return {
       groups: groups.map(({ members, ...group }): CliImportGroup => ({
@@ -124,6 +161,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
       })),
       known: knownCount,
       skipped,
+      desktop: found.filter((session) => session.extra).length,
       failed,
     }
   }
@@ -139,7 +177,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
       if (!chosen.has(folderKey(group.path)) || !group.exists) continue
       // Its folder is gone meanwhile: the CLI couldn't go on there anyway.
       const project = await this.projects
-        .create({ path: group.path, sectionId: DEFAULT_SECTION_ID }, { at: group.updatedAt ?? undefined, collapsed: true, end: true })
+        .create({ path: group.path, name: group.name, sectionId: DEFAULT_SECTION_ID }, { at: group.updatedAt ?? undefined, collapsed: true, end: true })
         .catch(() => null)
       if (!project) continue
       for (const session of group.members) metas.push(importedSessionMeta(session, project, settings))
@@ -154,11 +192,12 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
    * its folder lies in (else one of its own); the chat's id, or null when no account's folder has it.
    */
   async takeOver(id: string): Promise<string | null> {
-    const session = (await this.findClaude(id)) ?? (await this.findListed('codex', id)) ?? (await this.findListed('antigravity', id))
-    if (!session) return null
-    const [group] = planGroups([session], [], this.projects.list(), isDirectory)
+    const found = (await this.findClaude(id)) ?? (await this.findListed('codex', id)) ?? (await this.findListed('antigravity', id))
+    if (!found) return null
+    const session = this.withDesktop(found, await this.desktopSessions())
+    const [group] = this.place([session])
     if (!group?.exists) throw new Error(`Den Ordner „${session.summary.cwd}“ dieser Session gibt es nicht mehr.`)
-    const project = await this.projects.create({ path: group.path })
+    const project = await this.projects.create({ path: group.path, name: group.name })
     this.sessions.adopt([importedSessionMeta(session, project, this.settings())])
     return this.sessions.list().find((meta) => meta.cli[session.provider]?.sessionId === id)?.id ?? null
   }

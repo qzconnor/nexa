@@ -8,7 +8,8 @@ const run = promisify(execFile)
 /**
  * The programs running on this computer, for `programs_close`: by name, id, or whether they run from
  * or in a folder (their executable or command line names it), which is what keeps a folder from
- * moving more often than not. Nexa itself and what it started stay out of it.
+ * moving more often than not. Nexa itself stays out of it; what it started only when asked for
+ * (`nexaChildren`), without the CLIs of its chats, which `chats_pause` ends.
  */
 
 export interface ProgramInfo {
@@ -74,18 +75,30 @@ export interface ProgramFilter {
   pids?: readonly number[]
   /** Programs whose executable lies in this folder or whose command line names it. */
   folder?: string
+  /** Programs that hold the folder otherwise (their working directory, an open file): picked too. */
+  holders?: readonly number[]
+  /**
+   * What Nexa started that may be picked too (its terminals and what runs in them, MCP servers of the
+   * CLIs): all but these. Without it, nothing Nexa started is picked.
+   */
+  nexaChildren?: { except: ReadonlySet<number> }
 }
 
 const imageKey = (name: string) => name.toLowerCase().replace(/\.exe$/, '')
 
-/** The programs the filter picks, without the system's and Nexa's own. */
-export function pickPrograms(programs: readonly ProgramInfo[], filter: ProgramFilter, self = process.pid): ProgramInfo[] {
+/** The programs the filter picks, without the system's and Nexa's own (Nexa itself never). */
+export function pickPrograms(programs: readonly ProgramInfo[], filter: ProgramFilter, self = process.pid, nexaImage = process.execPath): ProgramInfo[] {
   const own = ownProcesses(programs, self)
   const names = new Set((filter.names ?? []).map(imageKey))
-  const pids = new Set(filter.pids ?? [])
+  const pids = new Set([...(filter.pids ?? []), ...(filter.holders ?? [])])
   const folder = filter.folder ? folderKey(filter.folder) : null
   return programs.filter((p) => {
-    if (own.has(p.pid) || SYSTEM.has(p.name.toLowerCase())) return false
+    if (SYSTEM.has(p.name.toLowerCase())) return false
+    if (own.has(p.pid)) {
+      // Nexa's own processes (its windows, GPU, helpers) run from its executable.
+      const nexa = p.pid === self || (!!p.path && folderKey(p.path) === folderKey(nexaImage))
+      if (nexa || !filter.nexaChildren || filter.nexaChildren.except.has(p.pid)) return false
+    }
     if (pids.has(p.pid) || names.has(imageKey(p.name))) return true
     if (!folder) return false
     if (p.path && inFolder(p.path, filter.folder!)) return true

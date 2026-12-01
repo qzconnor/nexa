@@ -80,7 +80,12 @@ export function claudePaths(configDir: string, viaEnv: boolean): ClaudePaths {
 }
 
 /** Claude Code shortens the name of a project folder longer than this, with a hash of the path. */
-const MAX_PROJECT_KEY = 200
+export const MAX_PROJECT_KEY = 200
+
+/** The name of `claudeProjectKey` before it is shortened: each character but letters and digits a `-`. */
+export function claudeKeyUnshortened(folder: string): string {
+  return (wslLocation(folder)?.path ?? folder).replace(/[^a-zA-Z0-9]/g, '-')
+}
 
 /**
  * Claude Code's project folder name for a working directory. A WSL folder by its Linux path: Claude
@@ -88,7 +93,7 @@ const MAX_PROJECT_KEY = 200
  */
 export function claudeProjectKey(folder: string): string {
   const cwd = wslLocation(folder)?.path ?? folder
-  const key = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  const key = claudeKeyUnshortened(folder)
   if (key.length <= MAX_PROJECT_KEY) return key
   // As Claude Code hashes it.
   let hash = 0

@@ -225,7 +225,7 @@ const TREE = [
         id: 'accounts.cliImport',
         title: 'Sessions der CLIs übernehmen',
         keywords:
-          'Import importieren übernehmen Sessions Unterhaltungen Verlauf Terminal IDE VS Code Claude Code Codex Desktop App vorhandene bestehende alte fortsetzen resume projects sessions Rollouts',
+          'Import importieren nachimportieren übernehmen Sessions Unterhaltungen Verlauf Terminal IDE VS Code Claude Code Claude Desktop Codex Desktop App vorhandene bestehende alte fortsetzen resume projects sessions Rollouts',
       },
       {
         id: 'accounts.import',

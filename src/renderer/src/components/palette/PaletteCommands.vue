@@ -280,7 +280,7 @@ const switchChoices = computed(() => {
         </CommandItem>
         <CommandItem
           value="import-cli-sessions"
-          filter-text="Sessions der CLIs übernehmen importieren Import Claude Code Codex Terminal IDE vorhandene bestehende Unterhaltungen"
+          filter-text="Sessions der CLIs übernehmen importieren nachimportieren Import Claude Code Claude Desktop Codex Terminal IDE vorhandene bestehende Unterhaltungen"
           @select="run(() => ui.openSettings('accounts', 'accounts.cliImport'), true)"
         >
           <HistoryIcon />
