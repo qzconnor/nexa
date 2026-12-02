@@ -127,6 +127,11 @@ interface SessionState {
   chatChain?: number
   /** What pages of MCP tools want the agent to know with the next prompt, by their tool item (`setMcpAppContext`). */
   appContexts?: Map<string, { tool: string; text: string }>
+  /**
+   * Pictures of prompts taken back from the queue (`withdrawQueued`), by `folderKey`: no prompt holds
+   * them any more, but the composer of the device that took them back still fetches them (`promptImage`).
+   */
+  recalledImages?: Set<string>
 }
 
 /** A chat as the agents of other chats see it (Nexa's chat tools, mcp/chat-tools.ts). */
@@ -1731,7 +1736,9 @@ export class SessionService extends TypedEmitter<Events> {
     for (const user of own) {
       if (!run?.alive || !run.withdraw || !(await run.withdraw(user.id).catch(() => false))) continue
       const taken = this.unqueue(s, user.id)
-      if (taken) back.push(taken)
+      if (!taken) continue
+      back.push(taken)
+      for (const image of taken.images ?? []) (s.recalledImages ??= new Set()).add(folderKey(image))
     }
     return back
   }
@@ -2809,13 +2816,15 @@ export class SessionService extends TypedEmitter<Events> {
 
   /**
    * A picture of the chat's prompts, for the window of another device (Remote Control): only one a
-   * prompt of this chat has, so a device that may read the chat can't read other files with it.
+   * prompt of this chat has or had while it waited, so a device that may read the chat can't read other
+   * files with it.
    */
   async promptImage(id: string, path: string): Promise<{ type: string; data: string } | null> {
     const s = await this.loaded(id)
     const key = folderKey(path)
     const prompts = [...(s.items ?? []), ...(s.runtime.queued ?? [])]
-    if (!prompts.some((i) => i.kind === 'user' && i.images?.some((image) => folderKey(image) === key))) return null
+    const known = s.recalledImages?.has(key) || prompts.some((i) => i.kind === 'user' && i.images?.some((image) => folderKey(image) === key))
+    if (!known) return null
     const type = PROMPT_IMAGE_TYPES[extname(path).toLowerCase()]
     const info = type ? await stat(path).catch(() => null) : null
     if (!type || !info?.isFile() || info.size > MAX_PROMPT_IMAGE_BYTES) return null

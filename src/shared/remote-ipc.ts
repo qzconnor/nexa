@@ -27,6 +27,7 @@ export const RemoteInvoke = {
   invoke: 'remote:invoke',
   watch: 'remote:watch',
   uploadImage: 'remote:upload-image',
+  downloadImage: 'remote:download-image',
   controllers: 'remote:controllers',
   disconnect: 'remote:disconnect',
 } as const
@@ -50,6 +51,8 @@ export interface RemoteApi {
   watch(list: RemoteWatch[]): Promise<void>
   /** A picture of this device for a prompt there: the path it has there. */
   uploadImage(instance: string, path: string): Promise<string>
+  /** A picture of a prompt of the device's chat, copied to this one: the path here; null when the device doesn't give it. */
+  downloadImage(instance: string, sessionId: string, path: string): Promise<string | null>
   /** The devices that watch this one now. */
   controllers(): Promise<RemoteController[]>
   /** „Trennen“: the device may do nothing here any more until its level is raised again. */

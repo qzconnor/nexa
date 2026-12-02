@@ -1673,8 +1673,11 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   base64; der Host legt sie zu seinen Anhängen und gibt den Pfad zurück, der dann im Prompt steht. Im
   Verlauf bleiben die Pfade des Hosts; das Fenster lädt sie über `nexa-file://device?instance=…&session=…&path=…`,
   main holt sie mit `invoke` von `sessions:image { id, path }` (`read`): `{ type, data }` mit den Bytes als
-  base64, nur für ein Bild, das ein Prompt dieses Chats hat (sonst `null`), höchstens 20 MB. main hält
-  zuletzt gezeigte bis 64 MB.
+  base64, nur für ein Bild, das ein Prompt dieses Chats hat oder als wartende Nachricht hatte, die
+  zurückgeholt wurde (sonst `null`), höchstens 20 MB. main hält zuletzt gezeigte bis 64 MB. Holt das
+  steuernde Gerät wartende Nachrichten zurück (`sessions:withdraw-queued`), kopiert es ihre Bilder mit
+  `remote:download-image { instance, sessionId, path }` zu seinen eigenen Anhängen; das Eingabefeld zeigt
+  und schickt nur Dateien dieses Geräts.
 - **MCP Apps** eines Chats des Hosts: `mcp-apps:page { id, itemId }` (`read`) gibt die Seite (`html`,
   `meta`) und das Ergebnis des Werkzeugs (`result`, das `slimItem` aus dem Item lässt). Das steuernde Gerät
   prüft die Seite wie eine eigene (`appPageOf`) und stellt sie unter seiner eigenen Adresse

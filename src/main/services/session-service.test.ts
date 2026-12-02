@@ -474,6 +474,25 @@ describe('SessionService prompt pictures', () => {
     expect(await sessions.promptImage('chat', picture)).toEqual({ type: 'image/png', data: Buffer.from('PNG').toString('base64') })
     expect(await sessions.promptImage('chat', other)).toBeNull()
   })
+
+  it('still gives the pictures of waiting prompts taken back, for the composer that took them', async () => {
+    const picture = join(root, 'zurueck.png')
+    await put(picture, 'PNG')
+    let sink: RunSink | null = null
+    const run = { alive: true, send: async () => {}, withdraw: async () => true, stop: async () => {} } as unknown as AgentRun
+    const sessions = await start([meta('chat', {})], {
+      start: async (_options, s) => {
+        sink = s
+        return run
+      },
+    })
+    await sessions.send('chat', { text: 'erste' })
+    sink!.runtime({ status: 'running' })
+    await sessions.send('chat', { text: 'zweite', images: [picture] })
+
+    expect(await sessions.withdrawQueued('chat')).toHaveLength(1)
+    expect(await sessions.promptImage('chat', picture)).toEqual({ type: 'image/png', data: Buffer.from('PNG').toString('base64') })
+  })
 })
 
 describe('SessionService with checkpoints', () => {

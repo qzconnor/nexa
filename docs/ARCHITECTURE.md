@@ -930,7 +930,9 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   das Gerät den Faden verlor (`onResync`). Von einem Gerät bleiben höchstens 4 Chats geladen. Bilder in
   Prompts eines anderen Geräts lädt das Fenster über `nexa-file://device?…` (`fileImageUrl` mit
   `ImageSource`); main holt sie dort mit `sessions:image`, das nur Bilder aus Prompts dieses Chats
-  herausgibt (`SessionService.promptImage`).
+  herausgibt (`SessionService.promptImage`, auch die zurückgeholter wartender Nachrichten). Zurückgeholte
+  wartende Nachrichten bringen ihre Bilder als Kopien mit (`remote:download-image`, `remoteImageData`),
+  denn das Eingabefeld zeigt und schickt nur Dateien dieses Geräts.
   `useShownDeviceStore` merkt sich, wessen Chat oder Startseite der Hauptbereich zeigt; ein Chat eines
   Geräts schließt den offenen der anderen. Welche Geräte gerade die Chats dieses Geräts offen haben,
   steht unter Einstellungen › Geräte › Fernsteuerung, mit „Trennen“ (Stufe „Aus“). Ein Gerät lässt sich

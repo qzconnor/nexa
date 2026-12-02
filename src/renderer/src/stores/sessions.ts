@@ -1,4 +1,5 @@
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { isUnread, type ChatItem, type InteractionResponse, type SessionEvent, type SessionRuntime, type UserItem } from '@shared/chat'
 import { SESSIONS_OLDER, type RemoteItems } from '@shared/remote'
 import type { SendInput, SessionCreateInput, SessionMeta, SessionMoveInput, SessionRemoveResult, SessionUpdateInput } from '@shared/types'
@@ -105,7 +106,30 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
       const left = queued.filter((u) => !gone.has(u.id))
       runtimes.set(id, left.length ? { ...rest, queued: left } : rest)
     }
-    return back
+    if (!device) return back
+    const here = await Promise.all(back.map((user) => withImagesHere(device, id, user)))
+    const lost = back.reduce((n, user, i) => n + (user.images?.length ?? 0) - (here[i].images?.length ?? 0), 0)
+    if (lost) toast.warning(lost === 1 ? 'Ein Bild ließ sich nicht vom anderen Gerät holen' : `${lost} Bilder ließen sich nicht vom anderen Gerät holen`)
+    return here
+  }
+
+  /**
+   * Another device's prompt names its pictures by paths there, but the composer shows and sends files
+   * of this one (`imagesFor`): they come here as copies, through the device (`promptImage` there).
+   */
+  async function withImagesHere(device: string, id: string, user: UserItem): Promise<UserItem> {
+    if (!user.images?.length) return user
+    const copies = await Promise.all(
+      user.images.map((path) =>
+        window.api.remote.downloadImage(device, id, path).catch((error: unknown) => {
+          console.warn('[sessions] picture of another device not copied', error)
+          return null
+        }),
+      ),
+    )
+    const images = copies.filter((path): path is string => !!path)
+    const { images: _, ...rest } = user
+    return images.length ? { ...rest, images } : rest
   }
 
   function get(id: string | null | undefined): SessionMeta | undefined {
