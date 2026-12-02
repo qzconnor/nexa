@@ -158,7 +158,7 @@ export const readingTools: ToolDefinition<never>[] = [
       let evaluation: Evaluation | undefined
       await untilBlocked(ctx, async () => {
         evaluation = await withTimeout(
-          ctx.page.cdp<Evaluation>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }),
+          ctx.page.cdp<Evaluation>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }, null),
           30_000,
           'The script did not finish within 30 s.',
         )

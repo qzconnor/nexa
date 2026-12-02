@@ -426,6 +426,7 @@ export function registerIpc(ctx: AppContext): void {
     sessions.edit(str(id, 'Die Session'), str(itemId, 'Der Prompt'), input as never),
   )
   handle(IpcInvoke.sessionsInterrupt, (_e, id: unknown) => sessions.interrupt(str(id, 'Die Session')))
+  handle(IpcInvoke.sessionsWithdrawQueued, (_e, id: unknown) => sessions.withdrawQueued(str(id, 'Die Session')))
   handle(IpcInvoke.sessionsRespond, (_e, id: unknown, itemId: unknown, response: unknown) =>
     sessions.respond(str(id, 'Die Session'), str(itemId, 'Die Frage'), response as never),
   )

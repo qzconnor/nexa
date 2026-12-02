@@ -12,7 +12,7 @@ export function promptsOf(items: readonly ChatItem[], queued: readonly UserItem[
   const out: string[] = []
   const seen = new Set<string>()
   const take = (item: ChatItem): void => {
-    if (item.kind !== 'user' || item.handoff || item.from || item.parentId) return
+    if (item.kind !== 'user' || !isOwnPrompt(item)) return
     const text = item.text.trim()
     if (!text || seen.has(text)) return
     seen.add(text)
@@ -21,6 +21,29 @@ export function promptsOf(items: readonly ChatItem[], queued: readonly UserItem[
   for (let i = queued.length - 1; i >= 0 && out.length < HISTORY_MAX; i--) take(queued[i])
   for (let i = items.length - 1; i >= 0 && out.length < HISTORY_MAX; i--) take(items[i])
   return out
+}
+
+/** Written by the user, not sent by Nexa (a handoff), another chat's agent or for a subagent. */
+export function isOwnPrompt(item: UserItem): boolean {
+  return !item.handoff && !item.from && !item.parentId
+}
+
+/**
+ * The field once prompts that waited for the agent came back into it (↑, as in Claude Code): their
+ * texts oldest first, ahead of what was written, and their pictures ahead of those attached.
+ * `caret`: the end of what came back, where the changing starts.
+ */
+export function withRecalled(
+  draft: { text: string; images: readonly string[] },
+  recalled: readonly UserItem[],
+): { text: string; images: string[]; caret: number } {
+  const back = recalled
+    .map((u) => u.text.trim())
+    .filter(Boolean)
+    .join('\n\n')
+  const rest = draft.text.trim() ? draft.text : ''
+  const images = [...recalled.flatMap((u) => u.images ?? []), ...draft.images]
+  return { text: back && rest ? `${back}\n\n${rest}` : back || rest, images: [...new Set(images)], caret: back.length }
 }
 
 /** A walk through earlier prompts: taken when it starts, with what was written before it. */

@@ -227,10 +227,10 @@ describe('SessionService.remove', () => {
 
 describe('SessionService.send while the agent works', () => {
   /** A CLI that takes what it is sent; the test reports for it through `sink`. */
-  async function working() {
+  async function working(withdraw?: (id: string) => Promise<boolean>) {
     let sink: RunSink | null = null
     const sent: RunInput[] = []
-    const run = { alive: true, send: async (input: RunInput) => void sent.push(input), stop: async () => {} } as unknown as AgentRun
+    const run = { alive: true, send: async (input: RunInput) => void sent.push(input), withdraw, stop: async () => {} } as unknown as AgentRun
     const sessions = await start([meta('chat', {})], {
       start: async (_options, s) => {
         sink = s
@@ -284,6 +284,36 @@ describe('SessionService.send while the agent works', () => {
     // Once it went, it doesn't go again.
     await sessions.send('chat', { text: 'vierte' })
     expect(sent.at(-1)!.text).not.toContain('nexa-undelivered')
+  })
+
+  it('gives the user’s waiting prompts back to change them, but not one the CLI took up', async () => {
+    const tookUp = new Set<string>()
+    const { sessions, sink, sent, runtime, texts } = await working(async (id) => !tookUp.has(id))
+    await sessions.send('chat', { text: 'zweite' })
+    await sessions.send('chat', { text: 'dritte', images: ['C:\\bild.png'] })
+    await sessions.send('chat', { text: 'vierte' })
+    tookUp.add(sent[3]!.id)
+
+    const back = await sessions.withdrawQueued('chat')
+    expect(back.map((u) => [u.text, u.images])).toEqual([
+      ['zweite', undefined],
+      ['dritte', ['C:\\bild.png']],
+    ])
+    expect(runtime().queued?.map((u) => u.text)).toEqual(['vierte'])
+    // Taken back, they never were in the chat.
+    sink().taken(sent[1]!.id)
+    expect(await texts()).toEqual(['erste'])
+  })
+
+  it('puts a prompt the CLI let go into the chat, to go with the next prompt', async () => {
+    const { sessions, sink, sent, runtime } = await working()
+    await sessions.send('chat', { text: 'zweite' })
+    sink().dropped!(sent[1]!.id)
+
+    const items = (await sessions.history('chat'))!.items as ChatItem[]
+    expect(items[1]).toMatchObject({ kind: 'user', text: 'zweite', undelivered: true })
+    expect(items[2]).toMatchObject({ kind: 'notice', text: 'Eine Nachricht kam nicht bei Claude Code an' })
+    expect(runtime()).not.toHaveProperty('queued')
   })
 })
 
@@ -443,6 +473,25 @@ describe('SessionService prompt pictures', () => {
     await sessions.send('chat', { text: 'schau', images: [picture] })
     expect(await sessions.promptImage('chat', picture)).toEqual({ type: 'image/png', data: Buffer.from('PNG').toString('base64') })
     expect(await sessions.promptImage('chat', other)).toBeNull()
+  })
+
+  it('still gives the pictures of waiting prompts taken back, for the composer that took them', async () => {
+    const picture = join(root, 'zurueck.png')
+    await put(picture, 'PNG')
+    let sink: RunSink | null = null
+    const run = { alive: true, send: async () => {}, withdraw: async () => true, stop: async () => {} } as unknown as AgentRun
+    const sessions = await start([meta('chat', {})], {
+      start: async (_options, s) => {
+        sink = s
+        return run
+      },
+    })
+    await sessions.send('chat', { text: 'erste' })
+    sink!.runtime({ status: 'running' })
+    await sessions.send('chat', { text: 'zweite', images: [picture] })
+
+    expect(await sessions.withdrawQueued('chat')).toHaveLength(1)
+    expect(await sessions.promptImage('chat', picture)).toEqual({ type: 'image/png', data: Buffer.from('PNG').toString('base64') })
   })
 })
 

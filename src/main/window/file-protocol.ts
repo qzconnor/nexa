@@ -29,27 +29,34 @@ export function setRemoteImages(fetch: RemoteImages | null): void {
   remoteCacheBytes = 0
 }
 
-async function remoteImage(url: URL): Promise<Response> {
-  const device = url.searchParams.get('instance')
-  const sessionId = url.searchParams.get('session')
-  const path = url.searchParams.get('path')
-  if (!device || !sessionId || !path || !remoteImages) return new Response('Not found', { status: 404 })
+/** A picture of a prompt of another device's chat; null when the device doesn't give it. */
+export async function remoteImageData(device: string, sessionId: string, path: string): Promise<RemoteImage | null> {
+  if (!remoteImages) return null
   const key = `${device}\0${sessionId}\0${path}`
   let image = remoteCache.get(key) ?? null
   if (image) {
     remoteCache.delete(key)
     remoteCache.set(key, image)
-  } else {
-    image = await remoteImages(device, sessionId, path).catch(() => null)
-    if (!image || typeof image.data !== 'string' || !/^image\/[\w.+-]+$/.test(image.type)) return new Response('Not found', { status: 404 })
-    remoteCache.set(key, image)
-    remoteCacheBytes += image.data.length
-    for (const [old, kept] of remoteCache) {
-      if (remoteCacheBytes <= REMOTE_CACHE_BYTES) break
-      remoteCache.delete(old)
-      remoteCacheBytes -= kept.data.length
-    }
+    return image
   }
+  image = await remoteImages(device, sessionId, path).catch(() => null)
+  if (!image || typeof image.data !== 'string' || !/^image\/[\w.+-]+$/.test(image.type)) return null
+  remoteCache.set(key, image)
+  remoteCacheBytes += image.data.length
+  for (const [old, kept] of remoteCache) {
+    if (remoteCacheBytes <= REMOTE_CACHE_BYTES) break
+    remoteCache.delete(old)
+    remoteCacheBytes -= kept.data.length
+  }
+  return image
+}
+
+async function remoteImage(url: URL): Promise<Response> {
+  const device = url.searchParams.get('instance')
+  const sessionId = url.searchParams.get('session')
+  const path = url.searchParams.get('path')
+  const image = device && sessionId && path ? await remoteImageData(device, sessionId, path) : null
+  if (!image) return new Response('Not found', { status: 404 })
   return new Response(Buffer.from(image.data, 'base64'), { headers: { 'content-type': image.type } })
 }
 

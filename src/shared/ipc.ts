@@ -5,7 +5,7 @@ import type { CliConfigApi, CliConfigTarget } from './cli-config'
 import type { ChatChanges, RewindPreview, RewindResult } from './checkpoints'
 import type { FileDiff } from './files'
 import type { InboxEntry } from './inbox'
-import type { ContextDetail, InteractionResponse, ProviderId, SessionEvent, SessionRuntime } from './chat'
+import type { ContextDetail, InteractionResponse, ProviderId, SessionEvent, SessionRuntime, UserItem } from './chat'
 import type { McpAppsApi } from './mcp-apps'
 import type { AgentNotification, AgentNotificationAnswer } from './notify'
 import type { ScheduledApi } from './scheduled-tasks'
@@ -139,6 +139,7 @@ export const IpcInvoke = {
   sessionsSend: 'sessions:send',
   sessionsEdit: 'sessions:edit',
   sessionsInterrupt: 'sessions:interrupt',
+  sessionsWithdrawQueued: 'sessions:withdraw-queued',
   sessionsRespond: 'sessions:respond',
   sessionsShellOutput: 'sessions:shell-output',
   sessionsStopShell: 'sessions:stop-shell',
@@ -436,6 +437,11 @@ export interface NexaApi {
      */
     edit(id: string, itemId: string, input: SendInput): Promise<void>
     interrupt(id: string): Promise<void>
+    /**
+     * The user's prompts that wait for the CLI (`SessionRuntime.queued`), taken back from it to be
+     * changed, oldest first; those it took up meanwhile stay.
+     */
+    withdrawQueued(id: string): Promise<UserItem[]>
     respond(id: string, itemId: string, response: InteractionResponse): Promise<void>
     /** The end of a shell's output (`itemId`: its tool item, see `ToolItem.shell`). */
     shellOutput(id: string, itemId: string): Promise<ShellOutput>

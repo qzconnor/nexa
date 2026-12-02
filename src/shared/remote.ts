@@ -170,6 +170,7 @@ const CHANNELS: Record<string, ChannelRule> = {
   [IpcInvoke.sessionsSend]: 'prompt',
   [IpcInvoke.sessionsEdit]: 'prompt',
   [IpcInvoke.sessionsInterrupt]: 'prompt',
+  [IpcInvoke.sessionsWithdrawQueued]: 'prompt',
   [IpcInvoke.sessionsSync]: 'prompt',
   // Looking at a chat: whoever may read it may have read it.
   [IpcInvoke.sessionsSeen]: 'read',

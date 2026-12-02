@@ -930,7 +930,9 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   das Gerät den Faden verlor (`onResync`). Von einem Gerät bleiben höchstens 4 Chats geladen. Bilder in
   Prompts eines anderen Geräts lädt das Fenster über `nexa-file://device?…` (`fileImageUrl` mit
   `ImageSource`); main holt sie dort mit `sessions:image`, das nur Bilder aus Prompts dieses Chats
-  herausgibt (`SessionService.promptImage`).
+  herausgibt (`SessionService.promptImage`, auch die zurückgeholter wartender Nachrichten). Zurückgeholte
+  wartende Nachrichten bringen ihre Bilder als Kopien mit (`remote:download-image`, `remoteImageData`),
+  denn das Eingabefeld zeigt und schickt nur Dateien dieses Geräts.
   `useShownDeviceStore` merkt sich, wessen Chat oder Startseite der Hauptbereich zeigt; ein Chat eines
   Geräts schließt den offenen der anderen. Welche Geräte gerade die Chats dieses Geräts offen haben,
   steht unter Einstellungen › Geräte › Fernsteuerung, mit „Trennen“ (Stufe „Aus“). Ein Gerät lässt sich
@@ -1083,7 +1085,11 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   ab dem nächsten Prompt. Läuft eine Antwort, geht Text in sie hinein (`UserItem.steer`): Er wartet in
   `SessionRuntime.queued` unter dem Chat, bis die CLI ihn aufnimmt (`RunSink.taken`: Claude Code meldet
   `command_lifecycle`, Codex nimmt ihn mit `turn/steer` sofort), und steht dann an dieser Stelle im
-  Verlauf. Endet die CLI vorher, kommt er so in den Verlauf, wie er geschrieben wurde.
+  Verlauf. Endet die CLI vorher oder verwirft sie ihn (`RunSink.dropped`), kommt er so in den Verlauf, wie
+  er geschrieben wurde, und geht mit dem nächsten Prompt mit. ↑ am Anfang des Eingabefelds holt die
+  eigenen wartenden Nachrichten zurück, vor das Geschriebene (`sessions:withdraw-queued` →
+  `SessionService.withdrawQueued` → `AgentRun.withdraw`: Claude Code `cancel_async_message`, Antigravity
+  aus Nexas Warteschlange); was die CLI inzwischen aufgenommen hat, bleibt.
 - **Kontext** (`ContextCard`): Beim Hover über den Ring holt `sessions.context` die Aufschlüsselung der
   laufenden CLI (`AgentRun.contextDetail`, nur Claude Code); den Ring selbst speist `runtime.context`.
 - **Am Ende bleiben** (`useStickToBottom`): Der Chat folgt dem Neuen, bis der Nutzer nach oben scrollt

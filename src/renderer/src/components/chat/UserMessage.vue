@@ -228,7 +228,14 @@ function onKey(event: KeyboardEvent): void {
       </div>
     </div>
     <div v-if="queued" class="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground">
-      <span class="flex items-center gap-1" v-tooltip="'Gesendet, während der Agent arbeitet: Er nimmt sie bei seinem nächsten Schritt auf.'">
+      <span
+        class="flex items-center gap-1"
+        v-tooltip="
+          item.from
+            ? 'Gesendet, während der Agent arbeitet: Er nimmt sie bei seinem nächsten Schritt auf.'
+            : 'Gesendet, während der Agent arbeitet: Er nimmt sie bei seinem nächsten Schritt auf. ↑ am Anfang des Eingabefelds holt sie zum Ändern zurück.'
+        "
+      >
         <ClockIcon class="size-3" />
         Wartet
       </span>

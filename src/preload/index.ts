@@ -62,6 +62,7 @@ const api: NexaApi = {
     invoke: (instance, channel, args) => invoke(RemoteInvoke.invoke, instance, channel, args),
     watch: (list) => invoke(RemoteInvoke.watch, list),
     uploadImage: (instance, path) => invoke(RemoteInvoke.uploadImage, instance, path),
+    downloadImage: (instance, sessionId, path) => invoke(RemoteInvoke.downloadImage, instance, sessionId, path),
     controllers: () => invoke(RemoteInvoke.controllers),
     disconnect: (instance) => invoke(RemoteInvoke.disconnect, instance),
     onEvents: (cb) => subscribe(RemoteIpcEvent.events, cb),

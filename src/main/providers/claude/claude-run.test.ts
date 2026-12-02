@@ -24,6 +24,7 @@ const binary: CliLaunch = { file: 'claude', args: [], cwd: 'F:\\app', env: {} }
 
 describe('ClaudeRun prompts', () => {
   let taken: string[]
+  let dropped: string[]
   let runtime: Partial<SessionRuntime>
   let run: ClaudeRun
   const stream = (message: unknown) => fake.options!.onMessage(message)
@@ -31,6 +32,7 @@ describe('ClaudeRun prompts', () => {
   beforeEach(() => {
     fake.written = []
     taken = []
+    dropped = []
     runtime = {}
     const sink: RunSink = {
       item: () => {},
@@ -39,9 +41,42 @@ describe('ClaudeRun prompts', () => {
       cliSession: () => {},
       usage: () => {},
       taken: (id) => taken.push(id),
+      dropped: (id) => dropped.push(id),
       exited: () => {},
     }
     run = new ClaudeRun(binary, options, sink)
+  })
+
+  /** The last control request Nexa wrote, answered with `response`. */
+  const answerLast = (subtype: string, response: Record<string, unknown>) => {
+    const request = fake.written.findLast((m) => (m as { request?: { subtype?: string } }).request?.subtype === subtype) as { request_id: string }
+    stream({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id, response } })
+  }
+
+  it('takes a waiting prompt back from Claude Code’s queue', async () => {
+    const withdrawn = run.withdraw('p2')
+    expect(fake.written.at(-1)).toMatchObject({ type: 'control_request', request: { subtype: 'cancel_async_message', message_uuid: 'p2' } })
+    // Its end comes as well; it isn't lost, Nexa took it back.
+    stream({ type: 'command_lifecycle', command_uuid: 'p2', state: 'cancelled' })
+    answerLast('cancel_async_message', { cancelled: true, message_uuid: 'p2' })
+    expect(await withdrawn).toBe(true)
+    expect(dropped).toEqual([])
+  })
+
+  it('leaves a prompt that a turn took up already', async () => {
+    const withdrawn = run.withdraw('p2')
+    answerLast('cancel_async_message', { cancelled: false })
+    expect(await withdrawn).toBe(false)
+  })
+
+  it('hears of a prompt that ended without starting', () => {
+    // Claude Code may report the end alone; one taken up joins the chat, one let go goes with the next prompt.
+    stream({ type: 'command_lifecycle', command_uuid: 'p3', state: 'completed' })
+    stream({ type: 'command_lifecycle', command_uuid: 'p4', state: 'discarded' })
+    stream({ type: 'command_lifecycle', command_uuid: 'p5', state: 'refused' })
+    stream({ type: 'command_lifecycle', command_uuid: 'p6', state: 'cancelled' })
+    expect(taken).toEqual(['p3'])
+    expect(dropped).toEqual(['p4', 'p5', 'p6'])
   })
 
   /** Claude Code answers the `initialize` the run sent at its start. */

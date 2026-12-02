@@ -5,6 +5,7 @@ import { channelLevel } from '@shared/remote'
 import { RemoteInvoke, RemoteIpcEvent, type RemoteWatch } from '@shared/remote-ipc'
 import { broadcast, handle, invokeHandler, onBroadcast } from '../ipc'
 import { endRemoteSender, perWindow } from '../lib/per-window'
+import { remoteImageData } from '../window/file-protocol'
 import { createRemote, type RemoteDeps, type RemoteLink } from './remote'
 import type { RemoteClient } from './remote-client'
 
@@ -67,6 +68,11 @@ export function registerRemote(deps: RegisterRemoteDeps): { client: RemoteClient
     if ((await stat(file)).size > MAX_IMAGE_BYTES) throw new Error('Das Bild ist zu groß (höchstens 20 MB).')
     const data = (await readFile(file)).toString('base64')
     return client.invoke(text(instance, 'instance', 64), IpcInvoke.appSaveImage, [data, mime])
+  })
+  handle(RemoteInvoke.downloadImage, async (_e, instance: unknown, sessionId: unknown, path: unknown) => {
+    const image = await remoteImageData(text(instance, 'instance', 64), text(sessionId, 'sessionId'), text(path, 'path', 4096))
+    // Saved like a picture pasted here, so the composer sends it as one of this device's (`uploadImage`).
+    return image ? invokeHandler(IpcInvoke.appSaveImage, [Buffer.from(image.data, 'base64'), image.type]) : null
   })
   handle(RemoteInvoke.controllers, () => host.controllers())
   handle(RemoteInvoke.disconnect, (_e, instance: unknown) => host.disconnect(text(instance, 'instance', 64)))
