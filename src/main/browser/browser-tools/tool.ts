@@ -64,8 +64,18 @@ export async function pageState(ctx: ActionContext, changes = true): Promise<str
   if (dialog) return `${describeDialog(dialog)} Answer it with browser_handle_dialog.`
   const login = ctx.login()
   if (login) return describeLogin(login)
-  return ctx.snapshot(changes)
+  try {
+    return await ctx.snapshot(changes)
+  } catch (error) {
+    // While a navigation is under way the page answers nothing: say so, rather than that it failed.
+    if (!ctx.page.contents.isLoading()) throw error
+    return STILL_LOADING
+  }
 }
+
+/** A page that doesn't answer while it loads, for Claude. */
+export const STILL_LOADING =
+  'The page is still loading and answers nothing until it has. If its server does not answer, the load may never end: check the server, open another address with browser_navigate, or take a browser_snapshot in a moment.'
 
 /** A site's request for a user name and password, for Claude: only the user answers it. */
 function describeLogin(login: BrowserLoginRequest): string {

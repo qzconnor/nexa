@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
-import { isUnread, type ChatItem, type InteractionResponse, type SessionEvent, type SessionRuntime } from '@shared/chat'
+import { isUnread, type ChatItem, type InteractionResponse, type SessionEvent, type SessionRuntime, type UserItem } from '@shared/chat'
 import { SESSIONS_OLDER, type RemoteItems } from '@shared/remote'
 import type { SendInput, SessionCreateInput, SessionMeta, SessionMoveInput, SessionRemoveResult, SessionUpdateInput } from '@shared/types'
 import { chatKey } from '@/lib/session-tree'
@@ -90,6 +90,22 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
 
   function runtime(id: string): SessionRuntime {
     return runtimes.get(id) ?? IDLE
+  }
+
+  /**
+   * The user's waiting prompts, taken back to change them: gone from below the chat at once, not only
+   * when the runtime of another device's chat comes over the server.
+   */
+  async function withdrawQueued(id: string): Promise<UserItem[]> {
+    const back = await api.sessions.withdrawQueued(id)
+    const current = runtimes.get(id)
+    if (back.length && current?.queued) {
+      const gone = new Set(back.map((u) => u.id))
+      const { queued, ...rest } = current
+      const left = queued.filter((u) => !gone.has(u.id))
+      runtimes.set(id, left.length ? { ...rest, queued: left } : rest)
+    }
+    return back
   }
 
   function get(id: string | null | undefined): SessionMeta | undefined {
@@ -386,6 +402,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     remove,
     forget,
     interrupt: (id: string) => api.sessions.interrupt(id),
+    withdrawQueued,
     stop: (id: string) => api.sessions.stop(id),
     restart: (id: string) => api.sessions.restart(id),
   }

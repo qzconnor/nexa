@@ -1083,7 +1083,11 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   ab dem nächsten Prompt. Läuft eine Antwort, geht Text in sie hinein (`UserItem.steer`): Er wartet in
   `SessionRuntime.queued` unter dem Chat, bis die CLI ihn aufnimmt (`RunSink.taken`: Claude Code meldet
   `command_lifecycle`, Codex nimmt ihn mit `turn/steer` sofort), und steht dann an dieser Stelle im
-  Verlauf. Endet die CLI vorher, kommt er so in den Verlauf, wie er geschrieben wurde.
+  Verlauf. Endet die CLI vorher oder verwirft sie ihn (`RunSink.dropped`), kommt er so in den Verlauf, wie
+  er geschrieben wurde, und geht mit dem nächsten Prompt mit. ↑ am Anfang des Eingabefelds holt die
+  eigenen wartenden Nachrichten zurück, vor das Geschriebene (`sessions:withdraw-queued` →
+  `SessionService.withdrawQueued` → `AgentRun.withdraw`: Claude Code `cancel_async_message`, Antigravity
+  aus Nexas Warteschlange); was die CLI inzwischen aufgenommen hat, bleibt.
 - **Kontext** (`ContextCard`): Beim Hover über den Ring holt `sessions.context` die Aufschlüsselung der
   laufenden CLI (`AgentRun.contextDetail`, nur Claude Code); den Ring selbst speist `runtime.context`.
 - **Am Ende bleiben** (`useStickToBottom`): Der Chat folgt dem Neuen, bis der Nutzer nach oben scrollt

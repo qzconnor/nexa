@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 import { webContents, type WebContents } from 'electron'
 import { trimLog } from '@shared/browser'
+import { unlessAborted } from '@shared/utils'
 import type { BrowserActivity, BrowserControlState, BrowserDownload, BrowserEmulation, BrowserHighlight, BrowserLoginRequest, BrowserViewport } from '@shared/browser'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { browserDownloads } from '../window/browser-downloads'
@@ -39,6 +40,8 @@ const TAKE_OVER_WAIT_MS = 10 * 60_000
 const ATTACH_WAIT_MS = 20_000
 const LOG_LIMIT = 300
 const CONSOLE_LIMIT = 300
+/** How long the page may take to set up catching its dialogs before the action goes on without. */
+const DIALOG_SETUP_MS = 2000
 
 const PAGE_EVENT_LIMIT = 50
 /** Steps of a session's recording (browser_generate_test); older ones go. */
@@ -117,6 +120,7 @@ interface Browser {
 const TAKEN_OVER =
   'The user is using the browser themselves right now (they took it over in Nexa) and has not handed it back. Ask them to hand it back with "Zurückgeben", or wait.'
 const CANCELLED = 'The call was cancelled (the turn was stopped) before the action ran; it was NOT performed.'
+const STOPPED = 'The call was cancelled (the turn was stopped) while the action ran; it may have been performed in part.'
 const HANDED_BACK =
   'The user had taken the browser over and has now handed it back. Your action was NOT performed, the page may have changed. Current page:\n'
 
@@ -347,7 +351,8 @@ export class BrowserControl extends TypedEmitter<Events> {
   /**
    * Runs one action of a session in its browser: opens the browser next to the session when it has
    * none, waits while the user has taken it over, logs the action and shows it as busy. Once `signal`
-   * aborts (nobody waits for the result any more), an action that waits in line or for the user doesn't run.
+   * aborts (nobody waits for the result any more), an action that waits in line or for the user doesn't
+   * run, and one that runs no longer holds up the actions after it.
    */
   async perform<T>(sessionId: string, step: ActionStep, work: (ctx: ActionContext) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const browser = this.state(this.browserFor(sessionId))
@@ -386,7 +391,8 @@ export class BrowserControl extends TypedEmitter<Events> {
     const cleanups: Array<() => void> = []
     /** The lines of a Playwright test the action recorded; they count once it is done. */
     const recorded: Recorded = { before: [], code: [], beforeLast: [] }
-    try {
+    let startUrl = ''
+    const act = async (): Promise<T> => {
       const contents = await this.contentsOf(browser)
       // A page that was hidden gets its size from the window first.
       if (!wasActive) await delay(300)
@@ -396,12 +402,15 @@ export class BrowserControl extends TypedEmitter<Events> {
         throw new ToolError(`${describeDialog(browser.dialog)} Answer it with browser_handle_dialog first.`)
       }
       if (!browser.dialog) await this.catchDialogs(browser, page)
-      const startUrl = contents.getURL()
+      startUrl = contents.getURL()
       const ctx = this.context(browser, page, activity, cleanups, recorded, {
         note: (text) => (detail = text),
         image: (data) => (image = data),
       })
-      const result = await work(ctx)
+      return work(ctx)
+    }
+    try {
+      const result = await unlessAborted(act(), signal, STOPPED)
       this.updateActivity(browser, activity, { status: 'done', detail, image, durationMs: Date.now() - started })
       this.commitRecording(sessionId, browser.id, startUrl, recorded)
       return result
@@ -438,15 +447,32 @@ export class BrowserControl extends TypedEmitter<Events> {
     if (browser.disarmTimer) clearTimeout(browser.disarmTimer)
     browser.disarmTimer = null
     const source = dialogShim(browser.dialogAnswer)
+    // The page takes commands in order: the old script is gone before the new one comes.
+    const old = browser.dialogScript
+    browser.dialogScript = null
+    if (old) void page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: old }).catch(() => undefined)
+    // A page held up by a navigation answers no command until it ends, maybe never (a server that
+    // doesn't answer): the action goes on without, and a script that comes through later goes again.
+    const adding = page.cdp<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source }, null)
+    let added = false
     try {
-      if (browser.dialogScript) await page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: browser.dialogScript })
-      browser.dialogScript = null
-      const { identifier } = await page.cdp<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source })
-      browser.dialogScript = identifier
-      await withTimeout(page.cdp('Runtime.evaluate', { expression: source }), 2000, 'busy')
+      browser.dialogScript = (await withTimeout(adding, DIALOG_SETUP_MS, 'busy')).identifier
+      added = true
+      await withTimeout(page.cdp('Runtime.evaluate', { expression: source }), DIALOG_SETUP_MS, 'busy')
     } catch {
       // A page that is busy gets it with its next document; a dialog then comes the usual way.
+      if (!added) void adding.then(({ identifier }) => this.dropLateDialogScript(browser, page, identifier)).catch(() => undefined)
     }
+  }
+
+  /**
+   * The script of an action that went on without it: left in place, it would answer the user's
+   * dialogs in every page after. Off in the page as well, unless an action catches them right now.
+   */
+  private dropLateDialogScript(browser: Browser, page: PageDriver, identifier: string): void {
+    if (page.contents.isDestroyed() || identifier === browser.dialogScript) return
+    void page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined)
+    if (!browser.control?.busy) void page.cdp('Runtime.evaluate', { expression: DIALOG_SHIM_OFF }).catch(() => undefined)
   }
 
   private releaseDialogs(browser: Browser): void {

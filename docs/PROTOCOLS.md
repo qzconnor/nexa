@@ -34,6 +34,16 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   für den alten Befehl und `started` für den wartenden, der als eigener Turn läuft. Nexa zeigt eine
   solche Nachricht bis `started` unter dem Chat und setzt sie dann an dieser Stelle in den Verlauf.
   „Jetzt senden“ an der ersten wartenden schickt genau dieses `interrupt` (wie Strg+X Strg+S in der TUI).
+  Ab 2.1.332 kann ein Endzustand auch ohne `started` kommen (laut Claude Code selbst): `completed` (dann
+  aufgenommen), `cancelled`, `discarded` (Sitzung endete) oder `refused` (nie in der Warteschlange). Nexa
+  nimmt `completed` als aufgenommen und setzt eine wartende Nachricht bei den anderen als
+  nicht zugestellt in den Verlauf (`RunSink.dropped`), sonst stünde sie für immer auf „Wartet“.
+- **Wartende Nachricht zurückholen** (geprüft mit 2.1.332): `control_request`
+  `{subtype: "cancel_async_message", message_uuid}` → `{cancelled: true, message_uuid}`, solange sie
+  wartet, `{cancelled: false}`, wenn ein Turn sie schon aufnahm. Das `command_lifecycle` `cancelled` dazu
+  kommt **vor** der Antwort; Nexa merkt sich die zurückgeholten (`ClaudeRun.withdrawn`), damit es nicht als
+  verworfen zählt. ↑ am Anfang des Eingabefelds holt so die eigenen wartenden Nachrichten zum Ändern zurück
+  (`sessions:withdraw-queued`), wie ↑ in der TUI.
   `--replay-user-messages` würde die Nachricht beim Aufnehmen noch einmal ausgeben (`isReplay: true`),
   Nexa braucht das nicht.
 - **Turn ohne Prompt** (geprüft mit 2.1.331): Endet eine Shell oder ein Agent im Hintergrund, nachdem der
@@ -1261,7 +1271,15 @@ eigenen `POST`. Der Server merkt sich die laufenden Aufrufe je Token und `id` un
 (`AbortSignal` von `callTool`). Dasselbe Signal endet, wenn Nexa den Turn des Chats anhält oder seine CLI
 endet (`SessionService.callSignal`): Formulare, Bestätigungen und Benachrichtigungen mit Knöpfen verfallen
 dann, und eine Browser-Aktion, die noch auf ihren Platz oder auf die Rückgabe des Browsers wartet, läuft
-nicht mehr.
+nicht mehr. Eine, die schon läuft, gibt den Platz frei: Die Aktionen eines Tabs laufen nacheinander, und
+eine hängende hielte sonst jede nach ihr auf.
+
+**Seite, die nicht antwortet** (geprüft mit Electron 45): Solange eine Navigation läuft, beantwortet
+Chromium keinen Befehl des DevTools-Protokolls an die Seite (auch nicht `Runtime.evaluate`,
+`DOM.getDocument` oder `Page.addScriptToEvaluateOnNewDocument`), und `executeJavaScript` wartet aufs Ende
+des Ladens. Antwortet der Server nie (ein hängender Dev-Server), endet das nie. Darum hat jeder Befehl ein
+Zeitlimit (`PageDriver.cdp`, 20 s), das Skript gegen Dialoge 2 s (kommt es später doch an, nimmt Nexa es
+wieder heraus), und ein Snapshot einer ladenden Seite sagt Claude, dass sie noch lädt, statt zu scheitern.
 
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,

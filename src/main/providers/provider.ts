@@ -56,6 +56,8 @@ export interface RunSink {
   usage(usage: RunUsage): void
   /** The CLI took up a prompt (`RunInput.id`); one sent while it worked joins the chat here. */
   taken(promptId: string): void
+  /** The CLI let a prompt go that it hadn't taken up (and Nexa didn't take back): it will never run. */
+  dropped?(promptId: string): void
   /** The CLI process ended (crash, logout, killed); the next prompt starts it again. */
   exited(error?: string): void
 }
@@ -119,6 +121,11 @@ export interface RunOptions {
 export interface AgentRun {
   send(input: RunInput): Promise<void>
   interrupt(): Promise<void>
+  /**
+   * Takes a prompt back that waits for the CLI (`RunInput.id`, sent while it worked), for CLIs that
+   * queue them: true when it is gone, false once the CLI took it up.
+   */
+  withdraw?(promptId: string): Promise<boolean>
   /** Answer to an interaction item the run created. */
   respond(itemId: string, response: InteractionResponse): Promise<void>
   setModel(model: string | undefined, effort: string | undefined): Promise<void>

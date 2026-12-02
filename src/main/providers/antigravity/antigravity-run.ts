@@ -387,6 +387,14 @@ export class AntigravityRun implements AgentRun {
     for (const waiter of [...this.titleWaiters]) waiter(title)
   }
 
+  /** A prompt waits in Nexa's own queue until the turn before it ends: taken out of it. */
+  async withdraw(promptId: string): Promise<boolean> {
+    const index = this.queue.findIndex((p) => p.id === promptId)
+    if (index < 0) return false
+    this.queue.splice(index, 1)
+    return true
+  }
+
   async interrupt(): Promise<void> {
     if (!this.prompting) {
       this.cancelOpen()

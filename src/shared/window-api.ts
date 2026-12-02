@@ -87,6 +87,7 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       send: (id, input) => invoke(IpcInvoke.sessionsSend, id, input),
       edit: (id, itemId, input) => invoke(IpcInvoke.sessionsEdit, id, itemId, input),
       interrupt: (id) => invoke(IpcInvoke.sessionsInterrupt, id),
+      withdrawQueued: (id) => invoke(IpcInvoke.sessionsWithdrawQueued, id),
       respond: (id, itemId, response) => invoke(IpcInvoke.sessionsRespond, id, itemId, response),
       shellOutput: (id, itemId) => invoke(IpcInvoke.sessionsShellOutput, id, itemId),
       stopShell: (id, itemId) => invoke(IpcInvoke.sessionsStopShell, id, itemId),

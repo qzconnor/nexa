@@ -202,6 +202,8 @@ export class ClaudeRun implements AgentRun {
   private readonly appLookups = new Set<string>()
   /** Guesses of the next prompt are wanted (`setPromptSuggestions`). */
   private suggestions: boolean
+  /** Prompts Nexa took back (`withdraw`): their `cancelled` is no loss. */
+  private readonly withdrawn = new Set<string>()
 
   /** A path Claude Code names, as Nexa reads it (in WSL its files are under `\\wsl.localhost\`). */
   private readonly hostPath: (path: string) => string
@@ -284,6 +286,16 @@ export class ClaudeRun implements AgentRun {
     if (!this.process.alive) return
     this.interrupting = true
     await this.request({ subtype: 'interrupt' }).catch(() => undefined)
+  }
+
+  /** Takes a prompt back that waits in Claude Code's queue; false once a turn took it up. */
+  async withdraw(promptId: string): Promise<boolean> {
+    if (!this.process.alive) return false
+    this.withdrawn.add(promptId)
+    const answer = await this.request({ subtype: 'cancel_async_message', message_uuid: promptId }).catch(() => null)
+    const cancelled = answer?.cancelled === true
+    if (!cancelled) this.withdrawn.delete(promptId)
+    return cancelled
   }
 
   async shellOutput(taskId: string): Promise<ShellOutput> {
@@ -545,13 +557,21 @@ export class ClaudeRun implements AgentRun {
   /**
    * A prompt from stdin goes `queued` → `started` → `completed` (or `cancelled`). One sent during a turn
    * starts at the next step of it, or after an interrupt as a turn of its own: then Claude Code works
-   * again without a prompt of Nexa's.
+   * again without a prompt of Nexa's. An end may come without `started` (Claude Code says so itself):
+   * `completed` was taken up all the same; `cancelled`, `discarded` and `refused` never run, and one
+   * still waiting in Nexa would wait there for good.
    */
   private onLifecycle(m: Json): void {
     const id = str(m.command_uuid)
-    if (!id || m.state !== 'started') return
-    this.turnStarted()
-    this.sink.taken(id)
+    if (!id) return
+    if (m.state === 'started') {
+      this.turnStarted()
+      this.sink.taken(id)
+    } else if (m.state === 'completed') {
+      this.sink.taken(id)
+    } else if (m.state === 'cancelled' || m.state === 'discarded' || m.state === 'refused') {
+      if (!this.withdrawn.has(id)) this.sink.dropped?.(id)
+    }
   }
 
   private parentOf(m: Json): string | null {

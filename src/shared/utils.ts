@@ -50,6 +50,21 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message = 'ZeitÃ
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
+/**
+ * `promise`, unless `signal` aborts first: then rejects with `message`. What the promise stands for
+ * goes on; only nobody waits for it any more.
+ */
+export function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined, message: string): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new Error(message))
+  let onAbort: (() => void) | undefined
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error(message))
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', onAbort!))
+}
+
 /** The last segment of a path, for Windows and POSIX separators. */
 export function baseName(path: string): string {
   const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/)

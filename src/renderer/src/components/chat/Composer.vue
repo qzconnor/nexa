@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpIcon, ChevronDownIcon, FolderIcon, MicIcon, SettingsIcon, SquareIcon, TerminalIcon, XIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import type { ContextUsage, PermissionMode, ProviderId } from '@shared/chat'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
 import type { CommandOption, ModelDefaults } from '@shared/types'
@@ -19,7 +20,7 @@ import { effortLabel, effortTone } from '@/lib/effort'
 import { attempt } from '@/lib/errors'
 import { isWindows } from '@/lib/platform'
 import { FILE_TREE_DRAG_TYPE, mentionOf } from '@/lib/file-tree'
-import { promptsOf, stepHistory, type HistoryWalk } from '@/lib/prompt-history'
+import { isOwnPrompt, promptsOf, stepHistory, withRecalled, type HistoryWalk } from '@/lib/prompt-history'
 import { fileImageUrl } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { tooltipAt } from '@/lib/tooltip'
@@ -43,8 +44,8 @@ import VoiceMeter from './VoiceMeter.vue'
  * Where prompts are written: text, pasted or dropped images (a click shows one large), commands,
  * skills, files and other chats (`#`, marked in the field) completed as they are typed; below it the CLI and account, and by the send button
  * the gear with model, effort, Ultracode and permission mode. While the agent works a prompt is sent
- * as any other and waits in the chat until the agent takes it up; with the field empty, the button
- * stops the turn. `!` at the start turns it into the shell mode, as in Claude Code: the line runs
+ * as any other and waits in the chat until the agent takes it up (↑ takes the waiting ones back into
+ * the field); with the field empty, the button stops the turn. `!` at the start turns it into the shell mode, as in Claude Code: the line runs
  * as a command in the chat's folder (on the start page in a new chat, as a first prompt would).
  * The microphone (Ctrl+M) writes what is said at the cursor while one speaks, for every CLI; it is
  * there while a Claude account is signed in (the recognition is Claude's).
@@ -549,6 +550,55 @@ watch(
   () => (walk = null),
 )
 
+// ── Prompts that wait for the agent, back into the field with ↑ to change them, as in Claude Code ──
+
+/** The user's own prompts waiting below the chat; those of other chats' agents aren't theirs to change. */
+const ownQueued = computed(() => (props.sessionId ? (sessions.runtime(props.sessionId).queued ?? []).filter(isOwnPrompt) : []))
+let recalling = false
+
+/** ↑ at the very start of the field, before a walk through earlier prompts, while prompts wait. */
+function recallKey(event: KeyboardEvent): boolean {
+  if (event.key !== 'ArrowUp' || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
+  if (walk || shellMode.value || dictating.value || !props.sessionId || !ownQueued.value.length) return false
+  const el = input.value
+  if (!el || el.selectionStart !== 0 || el.selectionEnd !== 0) return false
+  event.preventDefault()
+  void recallQueued(props.sessionId)
+  return true
+}
+
+/** The waiting prompts leave the queue (the CLI lets go of them) and come back ahead of what is written. */
+async function recallQueued(sessionId: string): Promise<void> {
+  if (recalling) return
+  recalling = true
+  const key = props.draftKey
+  try {
+    const back = await attempt(() => sessions.withdrawQueued(sessionId), 'Wartende Nachrichten ließen sich nicht zurückholen')
+    if (!back) return
+    if (!back.length) {
+      toast(`${PROVIDERS[props.provider].name} hat die Nachricht schon aufgenommen`)
+      return
+    }
+    // Another chat is open by now: what came back goes into the draft of the one it waited in.
+    if (key && key !== props.draftKey) {
+      const draft = composer.draftOf(key)
+      const next = withRecalled({ text: draft?.text ?? '', images: draft?.images ?? [] }, back)
+      composer.saveDraft(key, { text: next.text, images: next.images })
+      return
+    }
+    const next = withRecalled({ text: text.value, images: images.value }, back)
+    text.value = next.text
+    images.value = next.images
+    if (key) composer.saveDraft(key, { text: next.text, images: [...next.images] })
+    await nextTick()
+    resize()
+    input.value?.focus()
+    input.value?.setSelectionRange(next.caret, next.caret)
+  } finally {
+    recalling = false
+  }
+}
+
 // Another CLI, account or folder has other commands.
 watch(
   () => [props.provider, props.account, projectRoot.value] as const,
@@ -660,7 +710,7 @@ function onKeydown(event: KeyboardEvent): void {
     takeSuggestion()
     return
   }
-  if (historyKey(event)) return
+  if (recallKey(event) || historyKey(event)) return
   if (shellMode.value) {
     const el = input.value
     const atStart = !!el && el.selectionStart === 0 && el.selectionEnd === 0

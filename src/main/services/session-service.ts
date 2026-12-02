@@ -1703,13 +1703,45 @@ export class SessionService extends TypedEmitter<Events> {
 
   /** A prompt sent while the CLI worked joins the chat where the CLI took it up. */
   private takeQueued(s: SessionState, id: string): void {
+    const user = this.unqueue(s, id)
+    if (user) this.put(s, { ...user, ts: Date.now() })
+  }
+
+  /** Out of the prompts that wait for the CLI; the one taken out, if it waited. */
+  private unqueue(s: SessionState, id: string): UserItem | null {
     const queued = s.runtime.queued
     const user = queued?.find((u) => u.id === id)
-    if (!user) return
-    this.put(s, { ...user, ts: Date.now() })
+    if (!user) return null
     const rest = queued!.filter((u) => u !== user)
     const { queued: _, ...runtime } = s.runtime
     this.setRuntime(s, rest.length ? { ...runtime, queued: rest } : runtime)
+    return user
+  }
+
+  /**
+   * The user's prompts that wait for the CLI, taken back to change them (↑ in the composer, as in
+   * Claude Code), oldest first. One the CLI took up meanwhile stays; so do messages of other chats'
+   * agents, which aren't the user's to change.
+   */
+  async withdrawQueued(id: string): Promise<UserItem[]> {
+    const s = this.get(id)
+    const run = s.run
+    const own = (s.runtime.queued ?? []).filter((u) => !u.from && !u.handoff)
+    const back: UserItem[] = []
+    for (const user of own) {
+      if (!run?.alive || !run.withdraw || !(await run.withdraw(user.id).catch(() => false))) continue
+      const taken = this.unqueue(s, user.id)
+      if (taken) back.push(taken)
+    }
+    return back
+  }
+
+  /** A prompt the CLI let go without taking it up: in the chat as written, it goes with the next prompt. */
+  private dropQueued(s: SessionState, id: string): void {
+    const user = this.unqueue(s, id)
+    if (!user) return
+    this.put(s, { ...user, undelivered: true })
+    this.notice(s.meta.id, `Eine Nachricht kam nicht bei ${PROVIDERS[user.provider].name} an`, 'Die CLI hat sie verworfen. Sie geht mit dem nächsten Prompt mit.', 'warning')
   }
 
   /**
@@ -1946,6 +1978,9 @@ export class SessionService extends TypedEmitter<Events> {
       usage: (usage) => this.providers.setUsage(accountId, usage),
       taken: (promptId) => {
         if (current()) this.takeQueued(s, promptId)
+      },
+      dropped: (promptId) => {
+        if (current()) this.dropQueued(s, promptId)
       },
       exited: (error) => {
         if (!current()) return

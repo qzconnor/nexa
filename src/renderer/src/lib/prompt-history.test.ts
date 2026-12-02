@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, UserItem } from '@shared/chat'
-import { promptsOf, stepHistory, type HistoryWalk } from './prompt-history'
+import { promptsOf, stepHistory, withRecalled, type HistoryWalk } from './prompt-history'
 
 const user = (id: string, text: string, extra: Partial<UserItem> = {}): UserItem => ({ id, kind: 'user', ts: 0, provider: 'claude', text, ...extra })
 
@@ -41,5 +41,21 @@ describe('stepHistory', () => {
     expect(stepHistory({ ...walk, index: 1 }, true)).toBeNull()
     expect(stepHistory(walk, false)).toBeNull()
     expect(stepHistory({ entries: [], index: -1, draft: '' }, true)).toBeNull()
+  })
+})
+
+describe('withRecalled', () => {
+  it('puts the waiting prompts into the empty field, oldest first, with their pictures', () => {
+    const back = [user('q1', 'mach das'), user('q2', '  und dann das  ', { images: ['C:\\a.png'] })]
+    expect(withRecalled({ text: '', images: [] }, back)).toEqual({ text: 'mach das\n\nund dann das', images: ['C:\\a.png'], caret: 22 })
+  })
+
+  it('keeps what was written after them, and the pictures attached', () => {
+    const next = withRecalled({ text: 'noch was', images: ['C:\\b.png'] }, [user('q1', 'mach das', { images: ['C:\\a.png', 'C:\\b.png'] })])
+    expect(next).toEqual({ text: 'mach das\n\nnoch was', images: ['C:\\a.png', 'C:\\b.png'], caret: 8 })
+  })
+
+  it('leaves out a field of blanks and prompts with pictures only', () => {
+    expect(withRecalled({ text: '  ', images: [] }, [user('q1', '', { images: ['C:\\a.png'] })])).toEqual({ text: '', images: ['C:\\a.png'], caret: 0 })
   })
 })

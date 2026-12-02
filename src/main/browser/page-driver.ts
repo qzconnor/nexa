@@ -37,6 +37,13 @@ const MAX_FULL_PAGE_HEIGHT = 8000
 /** Until the page has drawn itself after scrolling. */
 const REPAINT_MS = 120
 const SCRIPT_TIMEOUT_MS = 15_000
+/**
+ * The most a command of the DevTools protocol may take. While a navigation of the page is under way,
+ * Chromium answers none of them until it ends, and one to a server that never answers doesn't end:
+ * without a limit the action, and every one after it in that tab, would wait for good.
+ */
+export const CDP_TIMEOUT_MS = 20_000
+export const PAGE_NOT_ANSWERING = 'The page did not answer in time (is it still loading, busy or showing a dialog?).'
 /** The script world of the page driver in frames of other sites (see frames.ts). */
 const FRAME_WORLD = 'claude-manager'
 /** A frame's snapshot gets no more than this, so one frame can't fill the whole snapshot. */
@@ -95,20 +102,26 @@ export class PageDriver {
     private readonly frames?: PageFrames,
   ) {}
 
-  cdp<T = Record<string, unknown>>(method: string, params?: Record<string, unknown>): Promise<T> {
-    return this.contents.debugger.sendCommand(method, params) as Promise<T>
+  /** `timeoutMs`: null for a command whose caller limits the wait itself and needs its answer even later. */
+  cdp<T = Record<string, unknown>>(method: string, params?: Record<string, unknown>, timeoutMs: number | null = CDP_TIMEOUT_MS): Promise<T> {
+    return this.cdpIn<T>(undefined, method, params, timeoutMs)
   }
 
   /** A command for one DevTools session: a frame in a process of its own; undefined: the page. */
-  cdpIn<T = Record<string, unknown>>(session: string | undefined, method: string, params?: Record<string, unknown>): Promise<T> {
-    if (session === undefined) return this.cdp<T>(method, params)
-    return this.contents.debugger.sendCommand(method, params, session) as Promise<T>
+  cdpIn<T = Record<string, unknown>>(
+    session: string | undefined,
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs: number | null = CDP_TIMEOUT_MS,
+  ): Promise<T> {
+    const sent = (session === undefined ? this.contents.debugger.sendCommand(method, params) : this.contents.debugger.sendCommand(method, params, session)) as Promise<T>
+    return timeoutMs === null ? sent : withTimeout(sent, timeoutMs, PAGE_NOT_ANSWERING)
   }
 
   /** Calls a helper of page-scripts.ts in the page. */
   async call<T>(name: string, ...args: unknown[]): Promise<T> {
     const run = this.contents.executeJavaScriptInIsolatedWorld(SCRIPT_WORLD, [{ code: pageCall(name, ...args) }])
-    const result = (await withTimeout(run, SCRIPT_TIMEOUT_MS, 'The page did not answer in time (is it busy or showing a dialog?).')) as {
+    const result = (await withTimeout(run, SCRIPT_TIMEOUT_MS, PAGE_NOT_ANSWERING)) as {
       ok?: T
       error?: string
     } | null
