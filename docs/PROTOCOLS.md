@@ -31,9 +31,11 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   Werkzeugergebnis desselben Turns `started` (im Transkript `queue-operation` `remove` mit
   `reason: "absorbed_mid_turn"` und ein `attachment` vom Typ `queued_command`). Nach einem `interrupt`
   nennt die Antwort `still_queued: [uuid…]`; dann kommt das `result` des abgebrochenen Turns, `cancelled`
-  für den alten Befehl und `started` für den wartenden, der als eigener Turn läuft. Nexa zeigt eine
-  solche Nachricht bis `started` unter dem Chat und setzt sie dann an dieser Stelle in den Verlauf.
-  „Jetzt senden“ an der ersten wartenden schickt genau dieses `interrupt` (wie Strg+X Strg+S in der TUI).
+  für den alten Befehl und `started` für den wartenden, der als eigener Turn läuft. Warten mehrere, nimmt
+  Claude Code sie zusammen auf (geprüft mit 2.1.335): alle `started` zugleich, ein Turn, der auf alle
+  antwortet, ein `result`, dann alle `completed`. Nexa zeigt eine solche Nachricht bis `started` unter dem
+  Chat und setzt sie dann an dieser Stelle in den Verlauf. „Jetzt senden“ an der letzten wartenden schickt
+  genau dieses `interrupt` (wie Strg+X Strg+S in der TUI) und damit alle wartenden.
   Ab 2.1.332 kann ein Endzustand auch ohne `started` kommen (laut Claude Code selbst): `completed` (dann
   aufgenommen), `cancelled`, `discarded` (Sitzung endete) oder `refused` (nie in der Warteschlange). Nexa
   nimmt `completed` als aufgenommen und setzt eine wartende Nachricht bei den anderen als
@@ -903,10 +905,12 @@ Verlauf ab), `session/prompt { sessionId, prompt: ContentBlock[] }`, `session/se
   entscheidet selbst, was es fragt). `full` hat keinen eigenen Modus: Der Prozess startet mit
   `--dangerously-skip-permissions`, läuft in `auto`, und Fragen, die trotzdem kommen, erlaubt Nexa selbst.
   Ein Wechsel zu „Volle Rechte“ oder davon weg startet den Prozess neu und setzt die Sitzung fort.
-- **Prompt**: Nexa hält Prompts in einer eigenen Warteschlange und schickt den nächsten, wenn der Turn
-  endet. Die Antwort von `session/prompt` beendet ihn: `{ stopReason: end_turn | cancelled, usage {
-  inputTokens, outputTokens } }`. „Jetzt senden“ an einem wartenden Prompt schickt `session/cancel`;
-  nach `cancelled` geht der nächste aus der Warteschlange raus.
+- **Prompt**: Nexa hält Prompts in einer eigenen Warteschlange und schickt die wartenden, wenn der Turn
+  endet, zusammen als einen Prompt (Texte durch Leerzeilen getrennt, die Bilder aller), wie Claude Code
+  sie aufnimmt. Ein Befehl (`/goal`) geht allein, weil er am Anfang stehen muss, ebenso Nexas eigene
+  (Antwort auf einen Plan). Die Antwort von `session/prompt` beendet ihn: `{ stopReason: end_turn |
+  cancelled, usage { inputTokens, outputTokens } }`. „Jetzt senden“ an der letzten wartenden schickt
+  `session/cancel`; nach `cancelled` gehen die wartenden raus.
 - **Vorschläge für die Antwort**: ACP gibt keine weiter. Die Engine kennt einen Schritt
   `CortexStepSuggestedResponses { suggestions[] }` (Werkzeug `suggested_response`, abschaltbar über
   `SuggestedResponseConfig.force_disable`), in 1.5.17 nur in der Binärdatei gesehen; ob agy ihn nutzt

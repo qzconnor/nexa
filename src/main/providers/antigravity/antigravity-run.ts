@@ -74,6 +74,11 @@ const TURN_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'too
 
 const IMAGE_TYPES: Record<string, string> ={ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
+/** A command of the CLI's (`/goal`, `$skill`): it works only at the start of its prompt. */
+function isCommand(text: string): boolean {
+  return /^[/$]/.test(text.trimStart())
+}
+
 /** Nexa's instructions before the first prompt, for a version that can't add to its system prompt. */
 export function withInstructions(instructions: string, text: string): string {
   return `<nexa-instructions>\n${instructions}\n</nexa-instructions>\n\n${text}`
@@ -81,8 +86,8 @@ export function withInstructions(instructions: string, text: string): string {
 
 /**
  * One conversation with Antigravity CLI over ACP (`agy acp`), mapped onto Nexa's chat items. The
- * process serves this conversation only; prompts sent while it works wait here and go one after
- * another.
+ * process serves this conversation only; prompts sent while it works wait here and go together once
+ * the turn ends.
  */
 export class AntigravityRun implements AgentRun {
   sessionId = ''
@@ -269,12 +274,14 @@ export class AntigravityRun implements AgentRun {
   }
 
   private async pump(): Promise<void> {
-    const next = this.queue.shift()
-    if (!next || this.closed) return
+    const batch = this.takeBatch()
+    if (!batch.length || this.closed) return
+    const next: Prompt =
+      batch.length === 1 ? batch[0]! : { id: batch[0]!.id, text: batch.map((p) => p.text).join('\n\n'), images: batch.flatMap((p) => p.images ?? []) }
     this.prompting = true
     // A plan nobody answered: the next prompt is the answer.
     this.cancelOpen()
-    if (next.id) this.sink.taken(next.id)
+    for (const prompt of batch) if (prompt.id) this.sink.taken(prompt.id)
     const startedAt = Date.now()
     this.executorError = null
     this.plan = null
@@ -302,10 +309,24 @@ export class AntigravityRun implements AgentRun {
     else this.sink.runtime({ status: 'idle', turnStartedAt: undefined, model: this.model ?? this.currentModel })
   }
 
+  /**
+   * The next prompt off the queue, with the user's prompts that waited behind it: they go as one turn,
+   * as Claude Code takes its waiting ones up after an interrupt („Jetzt senden“ sends them all). A
+   * command (`/goal`) goes alone, since it must start its prompt; so does one of Nexa's own (a plan's answer).
+   */
+  private takeBatch(): Prompt[] {
+    const first = this.queue.shift()
+    if (!first) return []
+    const batch = [first]
+    if (!first.id || isCommand(first.text)) return batch
+    while (this.queue[0]?.id && !isCommand(this.queue[0].text)) batch.push(this.queue.shift()!)
+    return batch
+  }
+
   /** The prompt's content blocks; a command (`/goal`) must start the text, so instructions wait for the next one. */
   private async promptOf(prompt: Prompt): Promise<Json[]> {
     let text = prompt.text
-    if (this.instructionsPending && !/^[/$]/.test(text.trimStart())) {
+    if (this.instructionsPending && !isCommand(text)) {
       text = withInstructions(this.options.instructions, text)
       this.instructionsPending = false
     }

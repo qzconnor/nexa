@@ -730,22 +730,23 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
               <!-- Kept while a subagent's thread shows: back, the same older messages are there to return to. -->
               <MessageList v-show="!viewed" ref="list" :items="items" :session-id="meta.id" />
             </template>
-            <div v-if="working" class="flex items-center gap-2 py-2 text-[0.85rem] text-muted-foreground">
-              <Spinner class="size-3.5 text-primary" />
-              <span class="text-shimmer text-shimmer-accent">{{ working }}</span>
-              <span v-if="elapsed" class="tabular-nums opacity-70">{{ elapsed }}</span>
-            </div>
-            <!-- Under what the agent does, as in the CLIs: into the chat once it takes them up. -->
+            <!-- Into the chat once the agent takes them up; until then above the activity line below. „Jetzt senden“ on the last: it sends them all. -->
             <template v-if="!viewed">
               <UserMessage
                 v-for="(prompt, i) in runtime.queued"
                 :key="prompt.id"
                 :item="prompt"
                 :session-id="meta.id"
-                :send-now="i === 0"
+                :send-now="i === runtime.queued!.length - 1 ? runtime.queued!.length : 0"
                 queued
               />
             </template>
+            <!-- Last, right above the composer: what is happening now stays where the eye rests, queued prompts or not. -->
+            <div v-if="working" class="flex items-center gap-2 py-2 text-[0.85rem] text-muted-foreground">
+              <Spinner class="size-3.5 text-primary" />
+              <span class="text-shimmer text-shimmer-accent">{{ working }}</span>
+              <span v-if="elapsed" class="tabular-nums opacity-70">{{ elapsed }}</span>
+            </div>
             <div v-if="runError && !viewed" class="selectable my-2 rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">
               {{ runError }}
             </div>

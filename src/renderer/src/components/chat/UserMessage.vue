@@ -26,15 +26,15 @@ import MessageActions from './MessageActions.vue'
  * can be changed in place and sent anew: what came after it goes (`sessions.edit`), while the agent
  * works (`busy`) its answer too. A message from another chat's agent (`from`) is outlined instead of
  * filled and names that chat (with its device, if another one), which it opens. Other chats the prompt
- * names with `#` are marked and open with a click. The first one waiting can go now (`sendNow`): that stops
- * the turn, and the CLI takes the waiting prompts up at once (Claude Code as a turn of their own,
- * Antigravity CLI from Nexa's queue).
+ * names with `#` are marked and open with a click. The last one waiting sends them all now (`sendNow`, how
+ * many wait): that stops the turn, and the CLI takes the waiting prompts up at once, together as one
+ * turn (Claude Code by itself, Antigravity CLI from Nexa's queue).
  */
 const props = defineProps<{
   item: UserItem
   showProvider?: boolean
   queued?: boolean
-  sendNow?: boolean
+  sendNow?: number
   sessionId?: string
   editable?: boolean
   busy?: boolean
@@ -245,7 +245,11 @@ function onKey(event: KeyboardEvent): void {
           type="button"
           :disabled="stopping"
           class="rounded-sm font-medium text-foreground/80 outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-70"
-          v-tooltip="'Bricht ab, woran der Agent gerade arbeitet, und schickt die Nachricht sofort'"
+          v-tooltip="
+            sendNow > 1
+              ? `Bricht ab, woran der Agent gerade arbeitet, und schickt alle ${sendNow} wartenden Nachrichten sofort, zusammen`
+              : 'Bricht ab, woran der Agent gerade arbeitet, und schickt die Nachricht sofort'
+          "
           @click="sendNowClick"
         >
           {{ stopping ? 'Wird gesendet …' : 'Jetzt senden' }}

@@ -80,6 +80,7 @@ function setup(options: Partial<RunOptions> = {}, answers: Record<string, Answer
   const runtimes: Json[] = []
   const models: unknown[] = []
   const ended: boolean[] = []
+  const taken: string[] = []
   const sink: RunSink = {
     item: (item) => items.set(item.id, item),
     delta: (id, _field, text) => {
@@ -89,7 +90,7 @@ function setup(options: Partial<RunOptions> = {}, answers: Record<string, Answer
     runtime: (patch) => runtimes.push(patch as Json),
     cliSession: () => {},
     usage: () => {},
-    taken: () => {},
+    taken: (id) => void taken.push(id),
     exited: () => {},
   }
   const run = new AntigravityRun(
@@ -100,7 +101,7 @@ function setup(options: Partial<RunOptions> = {}, answers: Record<string, Answer
   )
   const update = (update: Json) => run.notification('session/update', { sessionId: SESSION, update })
   const of = <K extends ChatItem['kind']>(kind: K) => [...items.values()].filter((i): i is Extract<ChatItem, { kind: K }> => i.kind === kind)
-  return { run, requests, notified, responses, items, runtimes, models, ended, update, of, methods: () => requests.map((r) => r.method) }
+  return { run, requests, notified, responses, items, runtimes, models, ended, taken, update, of, methods: () => requests.map((r) => r.method) }
 }
 
 /** A prompt that waits until the test ends it. */
@@ -272,6 +273,29 @@ describe('AntigravityRun turns', () => {
     p.turn.resolve({ stopReason: 'cancelled' })
     await flush()
     expect(t.of('turn')[0]).toMatchObject({ status: 'interrupted' })
+  })
+
+  it('sends the prompts that waited as one, a command alone (as Claude Code after an interrupt)', async () => {
+    const turns = [deferred<Json>(), deferred<Json>(), deferred<Json>()]
+    let n = 0
+    const t = setup({}, { 'session/prompt': () => turns[n++]!.promise })
+    const taken = t.taken
+    await t.run.connect()
+    await t.run.send({ id: 'p1', text: 'Zähle' })
+    await flush()
+    await t.run.send({ id: 'p2', text: 'Erst das' })
+    await t.run.send({ id: 'p3', text: 'und das' })
+    await t.run.send({ id: 'p4', text: '/goal fertig' })
+    await t.run.interrupt()
+    turns[0]!.resolve({ stopReason: 'cancelled' })
+    await flush()
+    const prompts = () => t.requests.filter((r) => r.method === 'session/prompt').map((r) => (r.params.prompt as Json[])[0]!.text)
+    expect(prompts()).toEqual(['Zähle', 'Erst das\n\nund das'])
+    expect(taken).toEqual(['p1', 'p2', 'p3'])
+    turns[1]!.resolve(END_TURN)
+    await flush()
+    expect(prompts().at(-1)).toBe('/goal fertig')
+    expect(taken.at(-1)).toBe('p4')
   })
 })
 
