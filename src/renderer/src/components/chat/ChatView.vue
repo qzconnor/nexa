@@ -730,14 +730,14 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
               <!-- Kept while a subagent's thread shows: back, the same older messages are there to return to. -->
               <MessageList v-show="!viewed" ref="list" :items="items" :session-id="meta.id" />
             </template>
-            <!-- Into the chat once the agent takes them up; until then above the activity line below. -->
+            <!-- Into the chat once the agent takes them up; until then above the activity line below. „Jetzt senden“ on the last: it sends them all. -->
             <template v-if="!viewed">
               <UserMessage
                 v-for="(prompt, i) in runtime.queued"
                 :key="prompt.id"
                 :item="prompt"
                 :session-id="meta.id"
-                :send-now="i === 0"
+                :send-now="i === runtime.queued!.length - 1 ? runtime.queued!.length : 0"
                 queued
               />
             </template>
