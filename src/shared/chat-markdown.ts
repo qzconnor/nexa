@@ -142,8 +142,9 @@ export function chatMarkdown(info: ChatMarkdownInfo, items: readonly ChatItem[],
     if (item.parentId) continue
     switch (item.kind) {
       case 'user': {
-        // The context Nexa sent along when the chat went to the other CLI isn't the user's.
-        if (item.handoff) break
+        // The context Nexa sent along when the chat went to the other CLI isn't the user's, nor its
+        // prompt after `!` commands (they stand above it).
+        if (item.handoff || item.afterShell) break
         // A message another chat's agent sent isn't the user's either.
         heading(item.from ? `Nachricht von „${item.from.title}“` : 'Du', item.ts)
         const images = item.images?.length ? `\n\n*${item.images.length === 1 ? 'Ein Bild' : `${item.images.length} Bilder`} angehängt*` : ''

@@ -85,7 +85,7 @@ import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
 import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
 import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
-import { chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
+import { AFTER_SHELL_MESSAGE, chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
 import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
@@ -1481,8 +1481,12 @@ export class SessionService extends TypedEmitter<Events> {
     }
   }
 
-  /** `from`: the message comes from another chat's agent (`sendFromChat`), not from the user. */
-  async send(id: string, input: SendInput, from?: { origin: ChatOrigin; chain: number }): Promise<void> {
+  /**
+   * `from`: the message comes from another chat's agent (`sendFromChat`), not from the user.
+   * `afterShell`: Nexa's own prompt after the user's `!` commands (`continueAfterShell`); `input.text`
+   * only names them in the chat.
+   */
+  async send(id: string, input: SendInput, from?: { origin: ChatOrigin; chain: number }, afterShell = false): Promise<void> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
@@ -1496,15 +1500,17 @@ export class SessionService extends TypedEmitter<Events> {
     if (!s.run?.alive) this.requireNotPaused(id)
 
     const accountId = await this.useAccount(s, provider, this.cwdOf(meta, project))
+    // The commands the user ran with `!` since their last prompt go with this one, as in Claude Code's bash mode.
+    const since = Math.max(meta.contextFrom ?? 0, s.items.findLastIndex((i) => i.kind === 'user') + 1)
+    const shells = s.items.slice(since).filter((i): i is ToolItem => i.kind === 'tool' && !!i.byUser)
+    const shellContext = userShellContext(shells)
+    // Meanwhile a prompt of the user's took the commands along, or a turn began: it has them already.
+    if (afterShell && (!shellContext || this.atWork(s))) return
     // A prompt ends the wait for a limit's reset: the chat goes on now. The guess at it is done with.
     if (s.runtime.resume || s.runtime.suggestion) {
       const { resume: _ended, suggestion: _guess, ...runtime } = s.runtime
       this.setRuntime(s, runtime)
     }
-    // The commands the user ran with `!` since their last prompt go with this one, as in Claude Code's bash mode.
-    const since = Math.max(meta.contextFrom ?? 0, s.items.findLastIndex((i) => i.kind === 'user') + 1)
-    const shells = s.items.slice(since).filter((i): i is ToolItem => i.kind === 'tool' && !!i.byUser)
-    const shellContext = userShellContext(shells)
     // Files the user rewound since: what the CLI remembers having written is gone.
     const rewound = rewindContext(s.items.slice(since).filter((i): i is NoticeItem => i.kind === 'notice' && !!i.rewind))
     // What pages of MCP tools in the chat want the agent to know: once, with this prompt.
@@ -1533,6 +1539,7 @@ export class SessionService extends TypedEmitter<Events> {
       images: input.images?.length ? input.images : undefined,
       ...(steer ? { steer: true } : {}),
       ...(from ? { from: from.origin } : {}),
+      ...(afterShell ? { afterShell: true } : {}),
     }
     s.chatChain = from?.chain ?? 0
     // Into the chat where the CLI takes it up (`taken`), as in the CLIs: until then it waits below.
@@ -1542,9 +1549,9 @@ export class SessionService extends TypedEmitter<Events> {
     const checkpoint = steer ? null : this.beginCheckpoint(s, user.id, this.cwdOf(meta, project))
     // The first line stands until the model's title comes (autoTitle), or for good when that's off.
     // After a `/clear` the chat is about something new: its first prompt names it again, unless the user did.
-    const first = meta.titleSource === 'auto' && s.items.slice(meta.contextFrom ?? 0).filter((i) => i.kind === 'user').length === 1
+    const first = !afterShell && meta.titleSource === 'auto' && s.items.slice(meta.contextFrom ?? 0).filter((i) => i.kind === 'user').length === 1
     if (first) meta.title = firstLine(text, 60) || 'Bild'
-    meta.preview = firstLine(text, 100)
+    if (!afterShell) meta.preview = firstLine(text, 100)
     meta.updatedAt = Date.now()
     this.saveSoon()
     void this.projects.touch(project.id)
@@ -1554,9 +1561,9 @@ export class SessionService extends TypedEmitter<Events> {
       this.put(s, { kind: 'notice', id: randomUUID(), ts: Date.now(), provider, level: 'info', text: `${PROVIDERS[provider].name} übernimmt die Session`, detail: 'Mit dem bisherigen Verlauf als Kontext' })
     }
     try {
-      const message = from ? chatMessage(from.origin, text) : text
+      const message = afterShell ? AFTER_SHELL_MESSAGE : from ? chatMessage(from.origin, text) : text
       // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
-      const chatTools = !from && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
+      const chatTools = !from && !afterShell && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
       const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
       // Not before the checkpoint: the agent would change files before they are kept.
       await checkpoint
@@ -2077,7 +2084,8 @@ export class SessionService extends TypedEmitter<Events> {
 
   /**
    * Runs a command the user typed after `!`, in the chat's folder with the shell of the settings. Nexa
-   * runs it, not the CLI: the chat keeps it with its secrets masked, and the next prompt hands it on.
+   * runs it, not the CLI: the chat keeps it with its secrets masked, and the next prompt hands it on;
+   * once it ended, the chat goes on with it by itself (`continueAfterShell`).
    */
   async runShell(id: string, command: string): Promise<void> {
     const s = await this.loaded(id)
@@ -2144,8 +2152,30 @@ export class SessionService extends TypedEmitter<Events> {
           exitCode: stopped ? undefined : code,
           endedAt: Date.now(),
         })
+        // One the user stopped they didn't want to see through.
+        if (!stopped) this.continueAfterShell(s)
       },
     })
+  }
+
+  /**
+   * Once the user's `!` commands ended, the chat goes on with them (`chat.shellContinues`), as if they
+   * had said they ran them: often the agent asked for them. Only in a conversation at rest with an
+   * answer to go on from, once no other of its commands runs; else they go with the next prompt.
+   */
+  private continueAfterShell(s: SessionState): void {
+    const id = s.meta.id
+    if (!this.settings().chat.shellContinues || !s.items || this.userShells.runsFor(id)) return
+    // Waiting for a limit's reset: a prompt now would end that wait.
+    if (this.atWork(s) || s.runtime.resume) return
+    const from = s.meta.contextFrom ?? 0
+    if (!s.items.slice(from).some((i) => i.kind === 'assistant' && !i.parentId)) return
+    const since = Math.max(from, s.items.findLastIndex((i) => i.kind === 'user') + 1)
+    const last = s.items.slice(since).findLast((i): i is ToolItem => i.kind === 'tool' && !!i.byUser)
+    if (!last) return
+    void this.send(id, { text: `Weiter nach „${firstLine(last.detail ?? '', 60)}“` }, undefined, true).catch((error) =>
+      this.notice(id, 'Nach dem Befehl nicht weitergemacht', error instanceof Error ? error.message : String(error), 'warning'),
+    )
   }
 
   /**

@@ -339,7 +339,7 @@ export function chatTranscript(items: readonly ChatItem[], last: number): string
   const entries: string[] = []
   for (const item of items) {
     if (item.parentId) continue
-    if (item.kind === 'user' && !item.handoff && item.text.trim()) {
+    if (item.kind === 'user' && !item.handoff && !item.afterShell && item.text.trim()) {
       const where = item.from?.device ? ` on the device "${item.from.device.name}"` : ''
       const who = item.from ? `Message from the chat "${item.from.title}"${where} (${PROVIDERS[item.from.provider].short})` : 'User'
       entries.push(`${who}: ${clip(item.text.trim(), READ_ENTRY_MAX)}`)

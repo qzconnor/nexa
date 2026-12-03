@@ -184,6 +184,13 @@ export function userShellContext(items: readonly ToolItem[]): string | null {
   ].join('\n')
 }
 
+/**
+ * What the CLI is told when the chat goes on by itself after the user's `!` commands: often it asked
+ * for them (a push with the user's credentials, a login), so it should pick up from their result.
+ */
+export const AFTER_SHELL_MESSAGE =
+  'The commands above have finished. Nexa sends this on its own, the user wrote nothing else. Go on where you left off with their result in mind; if you asked for them, check whether they worked. If nothing is left to do, say so in a sentence.'
+
 /** Files named to the CLI after a rewind at most: the rest as a count. */
 const MAX_REWIND_FILES = 40
 
@@ -227,7 +234,8 @@ export function handoffContext(items: ChatItem[], to: ProviderId): string | null
     switch (item.kind) {
       case 'user':
         if (item.from) parts.push(`Message from the chat "${item.from.title}" (${PROVIDERS[item.from.provider].short}), not from the user: ${item.text}`)
-        else if (!item.handoff) parts.push(`User: ${item.text}`)
+        // Nexa's prompt after `!` commands: the commands themselves are listed.
+        else if (!item.handoff && !item.afterShell) parts.push(`User: ${item.text}`)
         break
       case 'assistant':
         if (item.text.trim()) parts.push(`${PROVIDERS[item.provider].short}: ${item.text.trim()}`)

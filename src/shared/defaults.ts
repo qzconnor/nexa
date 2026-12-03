@@ -82,6 +82,7 @@ export function defaultSettings(): AppSettings {
       deleteCliConversations: true,
       checkpoints: true,
       shell: 'powershell',
+      shellContinues: true,
       voiceLanguage: '',
       voiceAccount: '',
       voiceMicrophone: '',

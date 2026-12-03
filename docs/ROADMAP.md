@@ -109,6 +109,8 @@
       im Chat, Beenden; Schlüssel, Passwörter und Tokens in Befehl und Ausgabe werden durch •••• ersetzt,
       bevor sie gespeichert werden, und so bekommt der Agent sie mit dem nächsten Prompt. Auf der
       Startseite beginnt der Befehl einen neuen Chat
+- [x] Nach einem `!`-Befehl macht der Chat von selbst weiter: Der Agent bekommt Befehl und Ausgabe (Geheimnisse
+      maskiert), ohne dass man „hab ich“ schreiben muss; abschaltbar unter Chat › Eingabe
 - [x] Chatbreite „Normal“ und „Breit“ wächst auf großen Bildschirmen (4K, Ultrawide) mit: rund 40 % bzw.
       54 % der Chatspalte wie auf Full HD, nie schmaler als bisher (`--chat-width` mit `cqw`)
 - [x] Skalierung der ganzen Oberfläche von 67 % bis 200 % unter Einstellungen › Darstellung, mit Strg +

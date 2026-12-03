@@ -19,6 +19,7 @@ describe('promptsOf', () => {
     const items: ChatItem[] = [
       user('u1', 'meins'),
       user('h1', 'Kontext für die neue CLI', { handoff: true }),
+      user('w1', 'Weiter nach „git push“', { afterShell: true }),
       user('c1', 'von einem anderen Chat', { from: { sessionId: 's2', title: 'Anderer', provider: 'codex' } }),
       user('s1', 'an den Subagenten', { parentId: 'agent-1' }),
       user('e1', '   '),

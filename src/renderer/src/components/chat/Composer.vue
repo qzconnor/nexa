@@ -80,7 +80,7 @@ const emit = defineEmits<{
   send: [input: { text: string; images: string[] }]
   /** One of Nexa's own commands (lib/chat-commands.ts), in a chat only: the chat runs it, the CLI never sees it. */
   command: [input: { command: AppCommand; args: string }]
-  /** A command typed in the shell mode (`!`): Nexa runs it, the next prompt tells the CLI. */
+  /** A command typed in the shell mode (`!`): Nexa runs it, the CLI hears of it once it ended or with the next prompt. */
   shell: [command: string]
   /** Text put in from elsewhere (a file mentioned in the tree, review comments): it wants to be seen. */
   inserted: []
@@ -120,6 +120,13 @@ const viewing = ref<number | null>(null)
 const shellMode = ref(false)
 const SHELL_NAMES = { powershell: 'PowerShell', gitbash: 'Git Bash', cmd: 'cmd' } as const
 const shellName = computed(() => (isWindows ? SHELL_NAMES[settings.settings.chat.shell] : 'Shell'))
+/** A new chat has no answer to go on from: there the agent hears of the command with the first prompt. */
+const shellTip = computed(() => {
+  const name = PROVIDERS[props.provider].name
+  return props.sessionId && settings.settings.chat.shellContinues
+    ? `Nexa führt den Befehl aus; ist er fertig, macht ${name} mit Befehl und Ausgabe weiter.`
+    : `Nexa führt den Befehl aus; ${name} bekommt ihn samt Ausgabe mit dem nächsten Prompt.`
+})
 
 const canSend = computed(() => !props.disabled && (text.value.trim().length > 0 || (!shellMode.value && images.value.length > 0)))
 /** The guess at the next prompt stands in the field while nothing is written there. */
@@ -935,7 +942,7 @@ defineExpose({
     <div v-if="shellMode" class="flex min-h-9 items-center gap-2 px-4 pb-2 text-[0.8rem] text-muted-foreground">
       <TerminalIcon class="size-3.5 shrink-0 text-(--tool-shell)" />
       <span class="shrink-0 font-medium text-(--tool-shell)">Shell-Modus</span>
-      <span class="min-w-0 truncate" v-tooltip="`Nexa führt den Befehl aus; ${PROVIDERS[provider].name} bekommt ihn samt Ausgabe mit dem nächsten Prompt.`">
+      <span class="min-w-0 truncate" v-tooltip="shellTip">
         · {{ shellName }} {{ sessionId ? 'im Ordner des Chats' : 'im Projektordner, in einem neuen Chat' }}
       </span>
       <span class="ml-auto shrink-0 text-[0.75rem] opacity-80">Esc beendet</span>

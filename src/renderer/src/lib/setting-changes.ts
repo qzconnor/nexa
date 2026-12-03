@@ -56,6 +56,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'chat.spellcheckLanguages': { anchor: 'chat.spellcheckLanguages' },
   'chat.releaseIdleMinutes': { anchor: 'chat.releaseIdleMinutes', label: 'CLI nach Ruhe beenden' },
   'chat.shell': { anchor: 'chat.shell' },
+  'chat.shellContinues': { anchor: 'chat.shellContinues' },
   'chat.voiceMicrophone': { anchor: 'chat.voiceMicrophone', label: 'Mikrofon der Spracheingabe' },
   'chat.voiceLanguage': { anchor: 'chat.voiceLanguage', label: 'Sprache der Spracheingabe' },
   'chat.voiceAutoStop': { anchor: 'chat.voiceAutoStop', label: 'Spracheingabe automatisch beenden' },
