@@ -511,6 +511,15 @@ läuft, geht die Ausgabe nur an das Fenster; gespeichert wird sie (ihr Ende, 100
 endet. Der nächste Prompt bekommt alle `!`-Befehle seit dem letzten Prompt als `<nexa-shell>`
 (`userShellContext`) vorangestellt; beim Wechsel der CLI stehen ältere als eine Zeile im `<nexa-context>`.
 
+Ist ein Befehl fertig, macht der Chat von selbst damit weiter (`continueAfterShell`, Einstellung
+`chat.shellContinues`, Standard an): `send` mit `afterShell` schickt `<nexa-shell>` und
+`AFTER_SHELL_MESSAGE` an die CLI, als hätte der Nutzer „hab ich“ geschrieben. Das `UserItem` dazu trägt
+`afterShell` und als Text „Weiter nach „…““ (für die Checkpoints); Verlauf (`chatBlocks`), ↑-Historie,
+Markdown-Export, `chat_read` und der Übergabe-Kontext lassen es aus, weil der Befehl darüber steht. Nicht
+bei einem gestoppten Befehl, solange ein anderer `!`-Befehl des Chats läuft, der Agent arbeitet oder auf
+ein Limit wartet und nicht ohne eine Antwort seit Anfang oder `/clear`. Dann bleibt es beim nächsten Prompt.
+Hat ein Prompt des Nutzers die Befehle schon mitgenommen, schickt `send` nichts.
+
 ### Startbefehle
 
 Ein Projekt hat Startbefehle (`Project.startCommands`, `shared/start-commands.ts`), wie die Shells mit

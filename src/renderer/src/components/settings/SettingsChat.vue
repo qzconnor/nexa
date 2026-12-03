@@ -232,9 +232,16 @@ function cleanUp(): void {
         v-if="isWindows"
         anchor="chat.shell"
         label="Shell für „!“"
-        description="„!“ am Anfang des Eingabefelds führt die Zeile als Befehl im Ordner des Chats aus. PowerShell 7, wenn installiert, sonst Windows PowerShell. Der Agent bekommt Befehl und Ausgabe mit dem nächsten Prompt, Schlüssel und Passwörter durch •••• ersetzt. Auch die Startbefehle der Projekte laufen in dieser Shell."
+        description="„!“ am Anfang des Eingabefelds führt die Zeile als Befehl im Ordner des Chats aus. PowerShell 7, wenn installiert, sonst Windows PowerShell. Auch die Startbefehle der Projekte laufen in dieser Shell."
       >
         <SegmentedControl v-model="shell" :options="SHELLS" aria-label="Shell für „!“" />
+      </SettingField>
+      <SettingField
+        anchor="chat.shellContinues"
+        label="Nach „!“ weitermachen"
+        description="Ist ein Befehl mit „!“ fertig, macht der Agent von selbst weiter, als hättest du „hab ich“ geschrieben. Er bekommt Befehl und Ausgabe, Schlüssel und Passwörter durch •••• ersetzt. Nicht, wenn du den Befehl stoppst, noch einer läuft oder der Agent gerade arbeitet. Aus: Er bekommt sie mit deinem nächsten Prompt."
+      >
+        <Switch :model-value="s.chat.shellContinues" @update:model-value="(v: boolean) => update({ chat: { shellContinues: v } })" />
       </SettingField>
     </SettingsSection>
 

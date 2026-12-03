@@ -355,6 +355,7 @@ const TREE = [
           { id: 'chat.spellcheck', label: 'Rechtschreibprüfung', keywords: 'Rechtschreibung Tippfehler Spellcheck unterstrichen rot Wörterbuch Korrektur Vorschläge Rechtsklick' },
           { id: 'chat.spellcheckLanguages', label: 'Sprachen der Rechtschreibprüfung', keywords: 'Rechtschreibung Wörterbuch Deutsch Englisch Sprache Spellcheck', notMac: true },
           { id: 'chat.shell', label: 'Shell für „!“', keywords: 'Ausrufezeichen Befehl Terminal Konsole PowerShell pwsh Git Bash cmd Kommandozeile Shell-Modus Startbefehle Dev-Server', windowsOnly: true },
+          { id: 'chat.shellContinues', label: 'Nach „!“ weitermachen', keywords: 'Ausrufezeichen Befehl Shell-Modus Ausgabe Agent fortsetzen automatisch hab ich erledigt' },
         ],
       },
       {

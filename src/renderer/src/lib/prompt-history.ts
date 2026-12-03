@@ -23,9 +23,9 @@ export function promptsOf(items: readonly ChatItem[], queued: readonly UserItem[
   return out
 }
 
-/** Written by the user, not sent by Nexa (a handoff), another chat's agent or for a subagent. */
+/** Written by the user, not sent by Nexa (a handoff, going on after `!`), another chat's agent or for a subagent. */
 export function isOwnPrompt(item: UserItem): boolean {
-  return !item.handoff && !item.from && !item.parentId
+  return !item.handoff && !item.afterShell && !item.from && !item.parentId
 }
 
 /**

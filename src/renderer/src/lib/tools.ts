@@ -264,6 +264,8 @@ export function chatBlocks(
       continue
     }
     if (item.kind === 'assistant' && !item.streaming && !hasText(item)) continue
+    // Nexa's prompt after the user's `!` commands: they stand above it already.
+    if (item.kind === 'user' && item.afterShell) continue
     group = null
     browser = null
     blocks.push({ type: 'item', item })

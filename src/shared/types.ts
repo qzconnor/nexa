@@ -103,6 +103,11 @@ export interface ChatSettings {
    */
   shell: UserShell
   /**
+   * Once a `!` command ended, the chat goes on by itself with it, as if the user had said they ran it;
+   * off: the agent gets it with the next prompt.
+   */
+  shellContinues: boolean
+  /**
    * The language spoken into the microphone (`de`, `en` …, shared/voice.ts); `''`: the system's.
    * Claude's speech recognition takes one language per take.
    */

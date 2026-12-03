@@ -1360,6 +1360,95 @@ describe('SessionService.runShell', () => {
 
     expect(await ended(sessions)).toMatchObject({ status: 'denied', exitCode: undefined })
   }, 20_000)
+
+  describe('going on afterwards', () => {
+    /** A chat whose agent answered once and rests, as after „Bitte führe git push aus“. */
+    async function answered() {
+      projectPath = root
+      const sent: string[] = []
+      let sink: RunSink | null = null
+      const run = { alive: true, send: async (input: RunInput) => void (sent.push(input.text), sink!.cliSession(GONE)), stop: async () => {} } as unknown as AgentRun
+      const sessions = await start([meta('chat', {})], {
+        start: async (_options, s) => {
+          sink = s
+          return run
+        },
+      })
+      await sessions.send('chat', { text: 'Push bitte' })
+      sink!.item({ kind: 'assistant', id: 'a1', ts: Date.now(), provider: 'claude', parentId: null, text: 'Führe bitte `git push` aus.' })
+      sink!.item({ kind: 'turn', id: 'turn:1', ts: Date.now(), provider: 'claude', status: 'done' })
+      sink!.runtime({ status: 'idle' })
+      sent.length = 0
+      return { sessions, sent, sink: () => sink! }
+    }
+
+    async function until(check: () => boolean): Promise<void> {
+      for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20))
+    }
+
+    /** Once none of the user's commands runs any more. */
+    async function settled(sessions: SessionService): Promise<void> {
+      for (let i = 0; i < 400; i++) {
+        const items = (await sessions.history('chat'))!.items
+        if (!items.some((t) => t.kind === 'tool' && t.byUser && t.status === 'running')) return
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      throw new Error('a command did not end')
+    }
+
+    it('hands the command to the agent by itself once it ended', async () => {
+      const { sessions, sent } = await answered()
+      await sessions.runShell('chat', `echo ${TOKEN}`)
+      await ended(sessions)
+      await until(() => sent.length > 0)
+
+      expect(sent).toHaveLength(1)
+      expect(sent[0]).toMatch(/^<nexa-shell>\n[^]*\n\$ echo ••••\n••••\n\[exit code 0\]\n<\/nexa-shell>\n\nThe commands above have finished\./)
+      expect(sent[0]).not.toContain(TOKEN)
+      const users = (await sessions.history('chat'))!.items.filter((i) => i.kind === 'user')
+      expect(users.at(-1)).toMatchObject({ afterShell: true, text: 'Weiter nach „echo ••••“' })
+      expect((await sessions.list()).find((m) => m.id === 'chat')?.preview).not.toContain('Weiter nach')
+
+      // Gone with it: the next prompt doesn't bring the command again.
+      await sessions.send('chat', { text: 'Danke' })
+      expect(sent[1]).toBe('Danke')
+    }, 20_000)
+
+    it('waits for the next prompt when switched off, while the agent works or for a stopped command', async () => {
+      const { sessions, sent, sink } = await answered()
+      settings.chat.shellContinues = false
+      await sessions.runShell('chat', 'echo eins')
+      await ended(sessions)
+
+      settings.chat.shellContinues = true
+      sink().runtime({ status: 'running' })
+      await sessions.runShell('chat', 'echo zwei')
+      await settled(sessions)
+
+      sink().runtime({ status: 'idle' })
+      await sessions.runShell('chat', process.platform === 'win32' ? 'Start-Sleep -Seconds 30' : 'sleep 30')
+      await new Promise((r) => setTimeout(r, 500))
+      const running = (await sessions.history('chat'))!.items.findLast((t) => t.kind === 'tool' && t.byUser)!
+      await sessions.stopShell('chat', running.id)
+      await settled(sessions)
+      await new Promise((r) => setTimeout(r, 200))
+
+      expect(sent).toEqual([])
+      await sessions.send('chat', { text: 'Und?' })
+      expect(sent[0]).toContain('$ echo eins')
+      expect(sent[0]).toContain('$ echo zwei')
+      expect(sent[0]).toContain('[stopped by the user]')
+    }, 30_000)
+
+    it('doesn’t go on in a chat without an answer yet', async () => {
+      const { sessions, sent } = await chat()
+      await sessions.runShell('chat', 'echo hallo')
+      await ended(sessions)
+      await new Promise((r) => setTimeout(r, 200))
+
+      expect(sent).toEqual([])
+    }, 20_000)
+  })
 })
 
 describe('SessionService between chats', () => {

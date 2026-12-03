@@ -80,4 +80,9 @@ describe('chatBlocks', () => {
     const items = [tool({ id: 'a' }), tool({ id: 'mine', byUser: true }), tool({ id: 'b' })]
     expect(shape(items)).toEqual([['a'], 'mine', ['b']])
   })
+
+  it('leaves out Nexa’s prompt after the user’s commands: the command stands above it', () => {
+    const items: ChatItem[] = [tool({ id: 'mine', byUser: true }), { kind: 'user', id: 'go', ts: 0, provider: 'codex', text: 'Weiter nach „git push“', afterShell: true }, say('fertig')]
+    expect(shape(items)).toEqual(['mine', 'fertig'])
+  })
 })
