@@ -4,7 +4,6 @@ import type { TerminalInfo } from '@shared/terminals'
 import { attempt } from '@/lib/errors'
 import type { TerminalLook, TerminalSession } from '@/lib/terminal-session'
 import { terminalFontSize, terminalFontStack, xtermTheme } from '@/lib/terminal-theme'
-import { useBrowsersStore } from './browsers'
 import { useSettingsStore } from './settings'
 import { useThemesStore } from './themes'
 
@@ -24,13 +23,22 @@ function storedWidth(): number {
   }
 }
 
-/** A dev server's address opens beside the chat in its browser; everything else in the system's. */
-function isLocal(url: string): boolean {
+/**
+ * A link from the shell goes to the system's browser. Servers that listen on all interfaces print
+ * `0.0.0.0`, which Windows and Chromium do not connect to: it means this machine, so localhost.
+ */
+function openLink(url: string): void {
+  let target = url
   try {
-    return ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(new URL(url).hostname)
+    const parsed = new URL(url)
+    if (parsed.hostname === '0.0.0.0') {
+      parsed.hostname = 'localhost'
+      target = parsed.href
+    }
   } catch {
-    return false
+    // Not a URL main accepts either: it says so.
   }
+  void attempt(() => window.api.app.openExternal(target), 'Link konnte nicht geöffnet werden')
 }
 
 /**
@@ -41,7 +49,6 @@ function isLocal(url: string): boolean {
 export const useTerminalsStore = defineStore('terminals', () => {
   const settings = useSettingsStore(null)
   const themes = useThemesStore()
-  const browsers = useBrowsersStore()
 
   const list = ref<TerminalInfo[]>([])
   const openChats = ref(new Set<string>())
@@ -133,20 +140,12 @@ export const useTerminalsStore = defineStore('terminals', () => {
     // Made meanwhile, by another view of the same terminal.
     let found = sessions.get(info.id)
     if (!found) {
-      found = new TerminalSession(info.id, look.value, (url) => void openLink(info.sessionId, url))
+      found = new TerminalSession(info.id, look.value, openLink)
       const now = list.value.find((t) => t.id === info.id) ?? info
       if (now.status === 'exited') found.markExited(now.exitCode)
       sessions.set(info.id, found)
     }
     return found
-  }
-
-  async function openLink(sessionId: string, url: string): Promise<void> {
-    if (!isLocal(url)) {
-      await attempt(() => window.api.app.openExternal(url))
-      return
-    }
-    if (await browsers.openTab(sessionId, url)) browsers.setOpen(sessionId, true)
   }
 
   function setWidth(value: number): void {

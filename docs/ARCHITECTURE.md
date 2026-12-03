@@ -556,8 +556,8 @@ und Link-Addon) lebt im Store, nicht im Panel: `TerminalView` hängt sein Elemen
 bleibt der Bildschirm beim Wechsel des Chats. Farben aus der Terminal-Palette des Themes auf `--code-bg`
 (`lib/terminal-theme.ts`), Schrift aus der Code-Schrift der Einstellungen. Strg+C kopiert mit Auswahl
 (sonst bricht es ab), Strg+V fügt ein, die Kürzel des Fensters gehen am Terminal vorbei an die App
-(`lib/terminal-keys.ts`). Strg+Klick auf einen Link öffnet ihn, eine Adresse auf `localhost` im Browser
-des Chats.
+(`lib/terminal-keys.ts`). Strg+Klick auf einen Link öffnet ihn im Standardbrowser, auch eine Adresse
+auf `localhost` (`0.0.0.0` wird zu `localhost`, darauf verbindet Windows nicht).
 
 Im Renderer hält `stores/start-commands.ts` die Läufe. `StartCommandsMenu` im Kopf des Chats (nur mit
 Startbefehlen; ein Punkt in `--tool-run`, solange einer läuft) startet einen Befehl und klappt ihn im Dock
