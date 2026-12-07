@@ -29,7 +29,7 @@ import {
   Undo2Icon,
   XIcon,
 } from '@lucide/vue'
-import { useElementSize } from '@vueuse/core'
+import { createReusableTemplate, useElementSize } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { FileTouchKind, FileTreeSide, GitFileState, GitFileStatus } from '@shared/files'
 import {
@@ -154,6 +154,13 @@ const OVERSCAN = 10
 // ── Git ──
 
 const git = computed(() => model.value.git)
+/**
+ * Git answered and the folder is no repository: the branch row would hold the filters' button alone,
+ * so it goes up into the folder's row. Until git answers the row stays, so a repository's doesn't jump.
+ */
+const noRepo = computed(() => model.value.gitKnown && !git.value)
+/** The filters' button, in the folder's row or the branch row (`noRepo`). */
+const [DefineFilterButton, FilterButton] = createReusableTemplate()
 const decorations = computed(() => gitDecorations(git.value))
 const summary = computed(() =>
   GIT_STATUSES.flatMap((status) => {
@@ -978,6 +985,28 @@ const iconButton =
     aria-label="Dateibaum"
     class="flex min-w-0 flex-col overflow-visible text-foreground select-none"
   >
+    <!-- Unfolds the filters; while one holds, a dot on it says so. -->
+    <DefineFilterButton>
+      <Tooltip>
+        <TooltipTrigger as-child>
+          <button
+            type="button"
+            aria-label="Filter"
+            :aria-pressed="fileTree.filtersOpen"
+            :class="cn(iconButton, 'relative aria-pressed:bg-accent aria-pressed:text-foreground')"
+            @click="fileTree.filtersOpen = !fileTree.filtersOpen"
+          >
+            <ListFilterIcon class="size-[16px]" />
+            <span v-if="filtered" class="absolute top-[3px] right-[3px] size-[6px] rounded-full bg-primary" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent class="flex-col items-start gap-0.5">
+          <span>{{ fileTree.filtersOpen ? 'Filter zuklappen' : 'Filter' }}</span>
+          <span v-if="filtered" class="opacity-70">{{ filterLabel }}</span>
+        </TooltipContent>
+      </Tooltip>
+    </DefineFilterButton>
+
     <!-- The folder, like a section of VS Code's Explorer, with the tree's actions. -->
     <div class="flex h-[38px] shrink-0 items-center gap-0.5 pr-2 pl-3">
       <span class="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase" v-tooltip="target.root">
@@ -1005,6 +1034,7 @@ const iconButton =
         </TooltipTrigger>
         <TooltipContent>Alle Ordner zuklappen</TooltipContent>
       </Tooltip>
+      <FilterButton v-if="noRepo" />
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <button type="button" aria-label="Weitere Aktionen" :class="iconButton">
@@ -1041,9 +1071,9 @@ const iconButton =
     </div>
 
     <!-- Branch with how far it is from its upstream, and the changes by kind, like the plugin's branch row;
-         at its end the button for all changes one below the other, and the filters' one. Also without git,
-         so the filters' button has its place. -->
-    <div class="-mt-1 flex h-[24px] shrink-0 items-center gap-1.5 pr-2 pl-3 text-xs text-muted-foreground">
+         at its end the button for all changes one below the other, and the filters' one. Outside a
+         repository there is no branch and no change: the filters' button goes up (`noRepo`). -->
+    <div v-if="!noRepo" class="-mt-1 flex h-[24px] shrink-0 items-center gap-1.5 pr-2 pl-3 text-xs text-muted-foreground">
       <span v-if="git" class="flex min-w-0 items-center gap-2" v-tooltip="branchTooltip">
         <GitCommitHorizontalIcon v-if="!git.branch" class="size-3.5 shrink-0" />
         <GitBranchIcon v-else class="size-3.5 shrink-0" />
@@ -1071,25 +1101,7 @@ const iconButton =
         </TooltipTrigger>
         <TooltipContent>Alle Änderungen untereinander ansehen</TooltipContent>
       </Tooltip>
-      <!-- Unfolds the filters; while one holds, a dot on it says so. -->
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <button
-            type="button"
-            aria-label="Filter"
-            :aria-pressed="fileTree.filtersOpen"
-            :class="cn(iconButton, 'relative aria-pressed:bg-accent aria-pressed:text-foreground')"
-            @click="fileTree.filtersOpen = !fileTree.filtersOpen"
-          >
-            <ListFilterIcon class="size-[16px]" />
-            <span v-if="filtered" class="absolute top-[3px] right-[3px] size-[6px] rounded-full bg-primary" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent class="flex-col items-start gap-0.5">
-          <span>{{ fileTree.filtersOpen ? 'Filter zuklappen' : 'Filter' }}</span>
-          <span v-if="filtered" class="opacity-70">{{ filterLabel }}</span>
-        </TooltipContent>
-      </Tooltip>
+      <FilterButton />
     </div>
 
     <FileTreeFilters

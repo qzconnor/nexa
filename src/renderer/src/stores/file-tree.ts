@@ -103,6 +103,8 @@ export interface TreeModel {
   expanded: Set<string>
   /** Git's view of the folder; null outside a repository (and until it is known). */
   git: GitTreeStatus | null
+  /** Git answered once: a `git` of null now means no repository, not „not asked yet“. */
+  gitKnown: boolean
   /** The files for the search; null until it was searched once. */
   search: FileSearchList | null
   searchLoading: boolean
@@ -305,6 +307,7 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
       errors: shallowReactive(new Map()),
       expanded: reactive(new Set(rememberedOf(root))),
       git: null,
+      gitKnown: false,
       search: null,
       searchLoading: false,
       searchStale: false,
@@ -418,6 +421,7 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
     statusBusy.add(root)
     try {
       const status = await api.files.status(root).catch(() => null)
+      if (models.get(root) === model) model.gitKnown = true
       if (models.get(root) === model && !sameData(model.git, status)) {
         model.git = status ? Object.freeze(status) : null
         // Files came or went, maybe in a folder that isn't watched (e.g. in a new one).
