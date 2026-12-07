@@ -150,7 +150,12 @@ function onKey(event: KeyboardEvent): void {
       <span class="truncate">Nachricht von „{{ sender.title }}“<template v-if="sender.device"> auf {{ sender.device.name }}</template></span>
     </button>
     <!-- Images of different heights sit on the message, not centred in their row above it. -->
-    <div v-if="item.images?.length" :class="cn('flex max-w-[85%] flex-wrap items-end justify-end gap-2', queued && 'opacity-60')">
+    <!-- `data-bubble`: what a jump to the prompt marks (main.css), the pictures of one without text. -->
+    <div
+      v-if="item.images?.length"
+      :data-bubble="item.text ? undefined : ''"
+      :class="cn('flex max-w-[85%] flex-wrap items-end justify-end gap-2 rounded-lg', queued && 'opacity-60')"
+    >
       <button
         v-for="(image, i) in item.images"
         :key="image"
@@ -188,6 +193,7 @@ function onKey(event: KeyboardEvent): void {
     </div>
     <div
       v-else-if="item.text"
+      data-bubble
       :class="
         cn(
           'group relative max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5',

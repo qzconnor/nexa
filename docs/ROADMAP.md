@@ -347,6 +347,10 @@
       Checklisten mit bis zu 2000 Zeilen, Formulare auch auf anderen Geräten beantworten
 - [x] `nexa_reload`: der Agent startet seine CLI selbst neu, wenn Werkzeuge oder Einstellungen fehlen
 - [x] Frühere Prompts mit ↑ und ↓ im Eingabefeld; den Vorschlag der CLI nimmt auch →
+- [x] Zu einem Prompt springen: Die Sprechblase im Kopf des Chats listet die gesendeten Prompts seit dem
+      letzten `/clear` (gekürzt, neueste oben, der gerade sichtbare markiert) mit Suche im ganzen Text;
+      einer gewählt, gleitet der Chat zu ihm und hebt ihn kurz hervor, auch aus älteren, noch nicht
+      gerenderten Seiten
 - [x] Agents und Shells im Hintergrund in der Seitenleiste (Kreisel am Chat, die Anzahl im Tooltip); die
       Farbe des Accounts als Punkt am Logo der CLI
 - [x] Behoben: Claude Code fand in Nexa-Chats seine Artifact-Werkzeuge nicht (für SDK-Starts ab Werk aus)

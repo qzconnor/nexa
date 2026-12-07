@@ -114,11 +114,20 @@ const chat = computed(() => sessions.chats.get(props.sessionId))
 const olderThere = computed(() => (props.parentId ? 0 : (chat.value?.older ?? 0)))
 
 let adding = false
+/** Until when the page above waits: a jump to a prompt glides there, and laying out a page would make it stutter. */
+let holdUntil = 0
+let holdTimer = 0
 /**
  * Adds the page before the shown blocks, keeping in view what the user was looking at. All of them
  * shown, another device's chat first gets the items before them from there.
  */
 async function showOlder(): Promise<void> {
+  const wait = holdUntil - performance.now()
+  if (wait > 0) {
+    window.clearTimeout(holdTimer)
+    holdTimer = window.setTimeout(watchTop, wait)
+    return
+  }
   // Folded, the page above the `/clear` comes only when the user opens it.
   if (adding || (folded.value && first.value <= clearedAt.value)) return
   if (!first.value && !olderThere.value) return
@@ -156,7 +165,10 @@ onMounted(() => {
   watchTop()
 })
 
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.clearTimeout(holdTimer)
+})
 // Another device's chat that came with its newest items: the top may be in reach already (a short last page).
 watch(olderThere, (count, before) => {
   if (count && !before) void nextTick(watchTop)
@@ -190,7 +202,35 @@ async function toggleEarlier(): Promise<void> {
 /** Blocks not shown yet (older ones above the page, or above a folded `/clear`). */
 const hidden = computed(() => start.value)
 
-defineExpose({ hidden, showAll })
+/** Blocks shown above a prompt jumped to, so that it doesn't land at the edge of what is rendered. */
+const REVEAL_AHEAD = 3
+/** How long the page above waits after a jump: the glide's longest (lib/scroll-jump) and some. */
+const JUMP_HOLD_MS = 700
+
+/**
+ * The element of a prompt, for a jump to it: rendered first if it is in a page further up (or above
+ * a folded `/clear`), what the user was looking at staying in view. Null if the thread hasn't got it.
+ */
+async function reveal(itemId: string): Promise<HTMLElement | null> {
+  const at = blocks.value.findIndex((b) => b.type === 'item' && b.item.id === itemId)
+  if (at < 0) return null
+  holdUntil = performance.now() + JUMP_HOLD_MS
+  if (at < start.value) {
+    const el = scroller
+    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
+    if (folded.value && at < clearedAt.value) earlierOpen.value = true
+    if (at < first.value) anchor.value = keyOf(blocks.value[Math.max(0, at - REVEAL_AHEAD)]!)
+    await nextTick()
+    if (el) el.scrollTop = el.scrollHeight - fromBottom
+    watchTop()
+    // The new pages' first frames are long (layout, pictures): the glide starts once they are through.
+    for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve))
+    holdUntil = performance.now() + JUMP_HOLD_MS
+  }
+  return root.value?.querySelector<HTMLElement>(`[data-prompt="${CSS.escape(itemId)}"]`) ?? null
+}
+
+defineExpose({ hidden, showAll, reveal })
 
 /** The newest browser card shows the page live; the others as it was when they ended. */
 const liveBrowser = computed(() => {
@@ -304,6 +344,7 @@ const providerChanges = computed(() => {
       <template v-else>
         <UserMessage
           v-if="block.item.kind === 'user'"
+          :data-prompt="block.item.id"
           :item="block.item"
           :show-provider="providerChanges.has(block.item.id)"
           :session-id="sessionId"
