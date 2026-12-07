@@ -1,4 +1,5 @@
 import type { ChatItem, UserItem } from '@shared/chat'
+import { matchSpans } from '@shared/search'
 
 /** How far back the arrow keys go. */
 export const HISTORY_MAX = 200
@@ -26,6 +27,51 @@ export function promptsOf(items: readonly ChatItem[], queued: readonly UserItem[
 /** Written by the user, not sent by Nexa (a handoff, going on after `!`), another chat's agent or for a subagent. */
 export function isOwnPrompt(item: UserItem): boolean {
   return !item.handoff && !item.afterShell && !item.from && !item.parentId
+}
+
+/**
+ * The user's prompts the agent still knows, oldest first: those of the main thread below the last
+ * `/clear`. Above it no CLI knows the chat any more, and the timeline keeps it folded.
+ */
+export function currentPrompts(items: readonly ChatItem[]): UserItem[] {
+  const cleared = items.findLastIndex((i) => i.kind === 'notice' && !!i.cleared && !i.parentId)
+  const out: UserItem[] = []
+  for (let i = cleared + 1; i < items.length; i++) {
+    const item = items[i]!
+    if (item.kind === 'user' && isOwnPrompt(item) && (item.text.trim() || item.images?.length)) out.push(item)
+  }
+  return out
+}
+
+/** How many characters of a prompt a list shows at most; the list clamps the lines as well. */
+export const PREVIEW_MAX = 140
+
+/**
+ * A prompt in one short line for a list: its whitespace folded, cut at a word near `max` with „…“. A
+ * prompt of pictures alone is named by them. With search `terms` whose first match lies past the
+ * start, the line begins a little before it, so the match is in sight.
+ */
+export function promptPreview(item: Pick<UserItem, 'text' | 'images'>, max = PREVIEW_MAX, terms: readonly string[] = []): string {
+  const text = item.text.replace(/\s+/g, ' ').trim()
+  if (!text) {
+    const count = item.images?.length ?? 0
+    return count > 1 ? `${count} Bilder` : 'Bild'
+  }
+  const hit = terms.length ? (matchSpans(text, [...terms])[0]?.[0] ?? 0) : 0
+  let from = 0
+  if (hit > max / 2 && text.length > max) {
+    // From the word a third of the line before the match: some of what leads up to it shows.
+    const lead = Math.max(0, hit - Math.round(max / 3))
+    const space = text.indexOf(' ', lead)
+    from = space >= 0 && space < hit ? space + 1 : lead
+  }
+  const rest = text.slice(from)
+  const start = from ? '… ' : ''
+  if (rest.length <= max) return start + rest
+  const cut = rest.slice(0, max)
+  // At a word, unless that loses too much (a long path or URL without spaces).
+  const space = cut.lastIndexOf(' ')
+  return `${start}${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()} …`
 }
 
 /**

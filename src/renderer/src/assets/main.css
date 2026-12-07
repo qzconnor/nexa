@@ -325,6 +325,44 @@
   }
 }
 
+/* A prompt jumped to from the header's list: once the chat glided there, it swells a little towards
+   its side and a ring around it fades, so the eye finds it among the others. */
+[data-prompt][data-revealed] [data-bubble] {
+  transform-origin: right center;
+  animation: prompt-reveal 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes prompt-reveal {
+  from {
+    scale: 1;
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+  18% {
+    scale: 1.025;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 65%, transparent);
+  }
+  45% {
+    scale: 1;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@keyframes prompt-reveal-still {
+  from,
+  40% {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 60%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-prompt][data-revealed] [data-bubble] {
+    animation-name: prompt-reveal-still;
+  }
+}
+
 /* The agent's click in the browser beside the chat: a soft ripple that widens from the pointer's tip and fades. */
 @keyframes browser-click {
   from {

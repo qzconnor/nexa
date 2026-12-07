@@ -3,8 +3,8 @@ import { locate, matchSpans } from '@/lib/search'
 
 /** The name the style sheet colors (`::highlight(search-match)` in main.css). */
 const NAME = 'search-match'
-/** Text in an option that is no label: shortcuts. */
-const SKIPPED = '[data-slot=command-shortcut]'
+/** Text in an option that is no label: shortcuts, and what an option marks so (a number, a time). */
+const SKIPPED = '[data-slot=command-shortcut], [data-match-skip]'
 
 /**
  * Colors where the search terms occur in the options (`role=option`) under `root`, like VS Code's

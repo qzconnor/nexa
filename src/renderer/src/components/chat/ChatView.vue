@@ -63,6 +63,7 @@ import { isChatWindow } from '@/lib/chat-window'
 import { attempt } from '@/lib/errors'
 import { andList, formatDuration } from '@/lib/format'
 import { runErrorToShow } from '@/lib/run-error'
+import { glideTo } from '@/lib/scroll-jump'
 import { dockShells } from '@/lib/shells'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
@@ -81,6 +82,7 @@ import AgentThread from './AgentThread.vue'
 import ChatSkeleton from './ChatSkeleton.vue'
 import ChatStatusDialog from './ChatStatusDialog.vue'
 import PromptChangesDialog from './PromptChangesDialog.vue'
+import PromptJumpMenu from './PromptJumpMenu.vue'
 import { provideChatChanges } from '@/composables/useChatChanges'
 import Composer from './Composer.vue'
 import LimitBanner from './LimitBanner.vue'
@@ -324,6 +326,7 @@ const elapsed = computed(() => {
 watch(
   () => sessions.activeId,
   async () => {
+    stopGlide?.()
     mainScroll = null
     ui.agentId = null
     ui.shellId = null
@@ -563,6 +566,61 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     else openFind()
   }
 })
+
+// ── Back to a prompt sent earlier, from the list in the header ──
+
+/** Room (px) the prompt jumped to keeps above it, under the header. */
+const JUMP_MARGIN = 16
+/** How long a prompt jumped to stays marked (its animation in main.css). */
+const REVEAL_MS = 1400
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+let stopGlide: (() => void) | null = null
+let revealed: { el: HTMLElement; timer: number } | null = null
+
+/** The prompt the user is reading at: the last one above the upper third of the view. */
+function promptInView(): string | null {
+  const el = viewport.value
+  if (!el || viewed.value || diff.value) return null
+  const line = el.getBoundingClientRect().top + el.clientHeight / 3
+  let here: string | null = null
+  for (const node of el.querySelectorAll<HTMLElement>('[data-prompt]')) {
+    if (node.getBoundingClientRect().top > line) break
+    here = node.dataset.prompt ?? null
+  }
+  return here
+}
+
+/** Marks it for a moment, anew if it still was from a jump before. */
+function markPrompt(el: HTMLElement): void {
+  if (revealed) {
+    window.clearTimeout(revealed.timer)
+    delete revealed.el.dataset.revealed
+  }
+  // The animation starts again only after a layout without the mark.
+  void el.offsetWidth
+  el.dataset.revealed = ''
+  revealed = { el, timer: window.setTimeout(() => delete el.dataset.revealed, REVEAL_MS) }
+}
+
+/** Glides the main chat to a prompt (back from a subagent's work or a file's changes first) and marks it there. */
+async function jumpToPrompt(id: string): Promise<void> {
+  const sessionId = meta.value?.id
+  if (!sessionId) return
+  stopGlide?.()
+  if (diff.value) fileTree.closeDiff(sessionId)
+  if (ui.agentId) {
+    ui.agentId = null
+    // Its watcher puts the main chat back where the user left it, after the render: the glide starts from there.
+    await nextTick()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  }
+  const target = await list.value?.reveal(id)
+  const el = viewport.value
+  if (!target || !el || meta.value?.id !== sessionId) return
+  // Not pulled back down by an answer that streams meanwhile.
+  atBottom.value = false
+  stopGlide = glideTo(el, target, { margin: JUMP_MARGIN, instant: reducedMotion.matches, done: () => markPrompt(target) })
+}
 </script>
 
 <template>
@@ -636,6 +694,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
         </span>
         <div class="ml-auto flex shrink-0 items-center gap-1">
           <StartCommandsMenu v-if="project && !device" :project-id="project.id" />
+          <PromptJumpMenu :items="items" :here="promptInView" @jump="jumpToPrompt" />
           <Button
             v-if="!device"
             variant="ghost"
