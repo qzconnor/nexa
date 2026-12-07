@@ -285,9 +285,9 @@ describe('the tree of another device’s chat', () => {
   it('looks like the trees of this device, but keeps its open folders to itself', async () => {
     const { own, remote } = await loadDevice()
     own.setWidth(420)
-    own.open = true
+    own.setOpen('r1', true)
     expect(remote.width).toBe(420)
-    expect(remote.open).toBe(true)
+    expect(remote.isOpen('r1')).toBe(true)
     const model = remote.hold('/home/me/dev')
     remote.setExpanded(model, 'src', true)
     remote.release('/home/me/dev')

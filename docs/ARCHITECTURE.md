@@ -128,7 +128,10 @@ Alles, was im Chat steht, ist ein `ChatItem` (`src/shared/chat.ts`):
 - `tool` (Art, Titel, Detail, Eingabe, Ausgabe, Diffs, Status). Aufrufe von Nexas eigenem MCP-Server
   (`mcp__nexa__*`, `nexa.*`) und Claudes `ToolSearch`, das sie lädt, zeigt `ToolRow` als Teil der App:
   mit dem Nexa-Logo und in Worten (`nexaToolView` in `lib/tools.ts`), ohne Server-Badge. Das Laden
-  allein lässt sich nicht aufklappen und zählt in der Zusammenfassung einer Gruppe nicht mit.
+  allein lässt sich nicht aufklappen und zählt in der Zusammenfassung einer Gruppe nicht mit. Das
+  Detail eines Befehls ist der ganze Befehl auf einer Zeile (`commandLine` in `shared/utils.ts`),
+  aufgeklappt steht er mit allen Zeilen da (`shellCommand` in `lib/shells.ts`). Ab 10 s zeigt die Zeile
+  rechts, wie lange der Schritt läuft bzw. lief; kürzere nur beim Darüberfahren.
 - `interaction` (Freigabe, Frage, Plan, Formular; offen oder beantwortet)
 - `agent` (Subagent mit eigenem Verlauf über `parentId`)
 - `todo`, `render` (Element des MCP-Servers), `turn` (Dauer, Tokens, Kosten; die Kosten, die die CLIs
@@ -794,7 +797,7 @@ nur er, ohne Seitenleiste, Startseite und Schnellsuche.
   und lässt weg, was nur das Hauptfenster hat. Main baut es mit `createChatWindow` (kleinere
   Mindestgröße, Material, Zoom und Härtung der `<webview>`s wie beim Hauptfenster) und richtet es mit
   `setUpWindow` in `index.ts` ein wie jedes Fenster der App.
-- **Übergabe** (`ChatHandoff`: Entwurf, Terminal und Browser offen oder nicht): beim Lösen schickt das
+- **Übergabe** (`ChatHandoff`: Entwurf, Terminal, Browser und Dateien offen oder nicht): beim Lösen schickt das
   Hauptfenster sie mit `chat-windows:open`, Main hält sie, bis das neue Fenster sie holt
   (`takeHandoff`, nur das Fenster des Chats). Das Hauptfenster leert vorher Entwurf und Terminal-Panel des
   Chats und zeigt die Startseite, damit nichts doppelt steht. Zurück geht es mit „Zurück ins
@@ -1009,7 +1012,10 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   `DiffView`/`ChangesView` über dem ganzen Verlauf samt Eingabefeld (das nur unsichtbar wird, sein Entwurf
   bleibt). Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
   kommt (Erwähnung aus dem Baum, Review-Kommentare), schließt die Ansicht ebenfalls. Die Auswahl im Baum
-  folgt der gezeigten Datei und geht mit ihr. `stores/file-tree.ts` hält je Ordner einen Baum (geteilt von
+  folgt der gezeigten Datei und geht mit ihr. Offen ist das Panel je Chat wie das Terminal
+  (`stores/file-panels.ts`, über Neustarts in localStorage, beim Speichern frisch gelesen, weil auch das
+  Fenster eines Chats es ändert); Breite, Filter und Darstellung gelten für alle Chats.
+  `stores/file-tree.ts` hält je Ordner einen Baum (geteilt von
   allen Chats des Projekts) und je Session die Aktivität: live über `files.onTouched`, beim ersten
   Anzeigen ergänzt um `files.history(sessionId)`. Main leitet beides aus den `tool`-Items ab
   (`SessionService` meldet `tool` und `turnEnded`, `FileActivityTracker` wertet sie aus,

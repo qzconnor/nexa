@@ -18,6 +18,7 @@ import {
 import { useAppStore } from './app'
 import { apiOf, scopedStore } from './device'
 import { useDevicesStore } from './devices'
+import { useFilePanelsStore } from './file-panels'
 import { useProjectsStore } from './projects'
 import { useSessionsStore } from './sessions'
 import { useSettingsStore } from './settings'
@@ -71,8 +72,6 @@ export interface TreeFilters {
 
 interface Saved {
   width: number
-  /** The panel is open beside the chats. */
-  open: boolean
   /** Open folders by the tree's folder, the least recently used first. */
   expanded: Record<string, string[]>
   showIgnored: boolean
@@ -145,14 +144,14 @@ export interface Touch {
 }
 
 /**
- * How the file panel looks, the same beside the chats of every device: open or not, its width, its
- * filters, how changes show; and the open folders of this device's trees. Kept for the next start.
+ * How the file panel looks, the same beside the chats of every device: its width, its filters, how
+ * changes show; and the open folders of this device's trees. Kept for the next start. Open or not is
+ * each chat's own (`useFilePanelsStore`).
  */
 const useFileTreeViewStore = defineStore('file-tree-view', () => {
   const saved = readSaved()
 
   const width = ref(clampWidth(typeof saved.width === 'number' ? saved.width : DEFAULT_TREE_WIDTH))
-  const open = ref(saved.open === true)
   const showIgnored = ref(saved.showIgnored !== false)
   /** The filters hold for every tree, like a view setting of VS Code's Explorer. */
   const filters = reactive<TreeFilters>({ changes: saved.filters?.changes === true, activity: saved.filters?.activity === true })
@@ -169,7 +168,6 @@ const useFileTreeViewStore = defineStore('file-tree-view', () => {
     try {
       const data: Saved = {
         width: width.value,
-        open: open.value,
         expanded: remembered,
         showIgnored: showIgnored.value,
         filters: { ...filters },
@@ -184,7 +182,7 @@ const useFileTreeViewStore = defineStore('file-tree-view', () => {
       // Storage full or blocked: the trees are just not remembered.
     }
   }
-  watch([width, open, showIgnored, filtersOpen, diffWrap, diffSplit, filters, hiddenStatuses, hiddenKinds], save)
+  watch([width, showIgnored, filtersOpen, diffWrap, diffSplit, filters, hiddenStatuses, hiddenKinds], save)
 
   /** The open folders remembered of a tree of this device. */
   const expandedOf = (root: string): readonly string[] => remembered[root] ?? []
@@ -198,15 +196,15 @@ const useFileTreeViewStore = defineStore('file-tree-view', () => {
     save()
   }
 
-  return { width, open, showIgnored, filters, filtersOpen, diffWrap, diffSplit, hiddenStatuses, hiddenKinds, expandedOf, rememberExpanded }
+  return { width, showIgnored, filters, filtersOpen, diffWrap, diffSplit, hiddenStatuses, hiddenKinds, expandedOf, rememberExpanded }
 })
 
 /**
  * The file panel beside the chats, as in the Claude Manager; each device has its own (`scopedStore`):
  * another device's trees are of its folders, read there by Remote Control, its agents' touches come
- * from there. How the panel looks holds for every chat (`useFileTreeViewStore`); the tree belongs to
- * the folder: chats of the same project share its open folders, which this device's trees also
- * remember for the next time. Folders on screen are watched, so the tree follows what the agent
+ * from there. Each chat opens its panel by itself (`useFilePanelsStore`), how it looks holds for every
+ * chat (`useFileTreeViewStore`); the tree belongs to the folder: chats of the same project share its
+ * open folders, which this device's trees also remember for the next time. Folders on screen are watched, so the tree follows what the agent
  * changes, and the files it touches light up (main reports them from the chat's tool calls).
  */
 export const useFileTreeStore = scopedStore('file-tree', (device) => {
@@ -217,7 +215,7 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
   // How long the agent's touches last is this device's setting, for another device's chats too.
   const settings = useSettingsStore(null)
   const view = useFileTreeViewStore()
-  const { width, open, showIgnored, filters, filtersOpen, diffWrap, diffSplit, hiddenStatuses, hiddenKinds } = storeToRefs(view)
+  const { width, showIgnored, filters, filtersOpen, diffWrap, diffSplit, hiddenStatuses, hiddenKinds } = storeToRefs(view)
 
   /** The separator of the system a tree's folder is on: another device may run another one than this. */
   const separatorOf = (root: string): string => (device ? (root.startsWith('/') ? '/' : '\\') : SEPARATOR)
@@ -250,9 +248,8 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
     return meta && root ? { id: meta.id, root } : null
   }
 
-  function toggle(): void {
-    open.value = !open.value
-  }
+  /** The panel beside a chat, open or not in each chat by itself, as the terminal. */
+  const { isOpen, setOpen, toggle } = useFilePanelsStore()
 
   function setWidth(next: number): void {
     width.value = clampWidth(next)
@@ -819,7 +816,6 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
 
   return {
     width,
-    open,
     showIgnored,
     filters,
     filtersOpen,
@@ -829,6 +825,8 @@ export const useFileTreeStore = scopedStore('file-tree', (device) => {
     hiddenKinds,
     separatorOf,
     targetOf,
+    isOpen,
+    setOpen,
     toggle,
     setWidth,
     showDiff,

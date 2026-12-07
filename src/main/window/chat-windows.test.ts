@@ -31,7 +31,7 @@ class FakeWindow extends EventEmitter {
   }
 }
 
-const handoff = (text: string): ChatHandoff => ({ draft: { text, images: [] }, terminal: true, browser: false })
+const handoff = (text: string): ChatHandoff => ({ draft: { text, images: [] }, terminal: true, browser: false, files: false })
 
 describe('ChatWindows', () => {
   let dir: string

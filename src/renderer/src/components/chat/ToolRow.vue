@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { CheckIcon, ChevronRightIcon, CircleSlashIcon, XIcon } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { ToolItem } from '@shared/chat'
 import { Spinner } from '@/components/ui/spinner'
 import { changeLines, changeStats } from '@/lib/diff'
 import { formatDuration } from '@/lib/format'
 import AppLogo from '@/components/common/AppLogo.vue'
 import { numberedLines } from '@/lib/read-output'
+import { shellCommand } from '@/lib/shells'
 import { nexaToolView, TOOL_META } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { useProjectPath } from '@/composables/useProjectPath'
@@ -44,7 +46,11 @@ const inputText = computed(() => {
   const input = props.tool.input
   // An empty `{}` says nothing.
   if (input === undefined || input === null || (typeof input === 'object' && !Object.keys(input).length)) return ''
-  if (props.tool.tool === 'bash') return detail.value
+  if (props.tool.tool === 'bash') {
+    // All lines of the command: the row has them on one, cut.
+    const command = (input as { command?: unknown }).command
+    return typeof command === 'string' && command.trim() ? shorten(shellCommand(props.tool)) : detail.value
+  }
   try {
     return JSON.stringify(input, null, 2)
   } catch {
@@ -58,6 +64,23 @@ const expandable = computed(
 const background = computed(() => (props.tool.shell?.background ? props.tool.shell.status : null))
 const BACKGROUND_STATE = { running: 'läuft', done: 'beendet', error: 'fehlgeschlagen', stopped: 'abgebrochen' } as const
 const duration = computed(() => (props.tool.endedAt ? props.tool.endedAt - props.tool.startedAt : null))
+
+/** A step that takes longer says how long, while it runs and after; a short one only on hover. */
+const LONG_STEP_MS = 10_000
+const now = shallowRef(Date.now())
+// Ticks only while the call runs: a chat has hundreds of rows.
+const clock = useIntervalFn(() => (now.value = Date.now()), 1000, { immediate: false })
+watch(
+  running,
+  (on) => {
+    now.value = Date.now()
+    if (on) clock.resume()
+    else clock.pause()
+  },
+  { immediate: true },
+)
+const took = computed(() => (running.value ? Math.max(0, now.value - props.tool.startedAt) : duration.value))
+const longStep = computed(() => took.value !== null && took.value >= LONG_STEP_MS)
 
 // Edits open by themselves, as in the CLIs (unless diffs stay folded), failures always.
 const open = ref((hasChanges.value && !settings.settings.chat.collapseDiffs) || failed.value)
@@ -147,7 +170,11 @@ const numbered = computed(() => {
           />
           Hintergrund · {{ BACKGROUND_STATE[background] }}
         </span>
-        <span v-if="duration !== null && duration > 1500" class="tabular-nums opacity-0 transition-opacity group-hover/tool:opacity-100">{{ formatDuration(duration) }}</span>
+        <span
+          v-if="longStep || (!running && took !== null && took > 1500)"
+          :class="cn('tabular-nums', !longStep && 'opacity-0 transition-opacity group-hover/tool:opacity-100')"
+          >{{ formatDuration(took!) }}</span
+        >
         <span v-if="tool.exitCode !== undefined && tool.exitCode !== null && tool.exitCode !== 0" class="font-mono text-destructive">exit {{ tool.exitCode }}</span>
         <!-- Next to the state, so the counts line up whether a duration hides before them or not. -->
         <span v-if="singleFile" class="font-mono tabular-nums">

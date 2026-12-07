@@ -6,6 +6,7 @@ import { isChatWindow, ownChat } from '@/lib/chat-window'
 import { attempt } from '@/lib/errors'
 import { useBrowsersStore } from './browsers'
 import { useComposerStore } from './composer'
+import { useFilePanelsStore } from './file-panels'
 import { useSessionsStore } from './sessions'
 import { useTerminalsStore } from './terminals'
 import { useUiStore } from './ui'
@@ -59,6 +60,7 @@ export const useChatWindowsStore = defineStore('chatWindows', () => {
       draft: draft ? { text: draft.text, images: [...draft.images] } : null,
       terminal: useTerminalsStore().isOpen(sessionId),
       browser: useBrowsersStore().isOpen(sessionId),
+      files: useFilePanelsStore().isOpen(sessionId),
     }
   }
 
@@ -68,6 +70,7 @@ export const useChatWindowsStore = defineStore('chatWindows', () => {
     // Not `open`: the terminals may not be listed yet, and it would start a new one then.
     useTerminalsStore().setOpen(sessionId, handoff.terminal)
     useBrowsersStore().setOpen(sessionId, handoff.browser)
+    useFilePanelsStore().setOpen(sessionId, handoff.files)
   }
 
   /**

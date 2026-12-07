@@ -3,7 +3,8 @@ import type { AgentItem, AgentStatus, ChatItem, FileChange, ToolItem, ToolStatus
 import { compactionNotice } from '@shared/chat'
 import { appResultOf, uiUri } from '@shared/mcp-apps'
 import { renderSpecOf } from '@shared/render'
-import { firstLine, isPlainObject } from '@shared/utils'
+import { unwrapShell } from '@shared/shell-command'
+import { commandLine, firstLine, isPlainObject } from '@shared/utils'
 
 /**
  * Codex's thread items (app-server v2 `ThreadItem`) as Nexa's chat items: the ones that stand on their
@@ -350,28 +351,5 @@ export function commandView(command: string, actions: unknown): { tool: 'bash' |
       return { tool: 'search', title: 'Suchen', detail: [action.query, action.path].filter((x) => typeof x === 'string' && x).join(' in ') || plain, command: plain }
     }
   }
-  return { tool: 'bash', title: 'Befehl ausführen', detail: firstLine(plain, 200), command: plain }
-}
-
-/** `"…\powershell.exe" -Command '…'` or `bash -lc '…'` → the command inside. */
-export function unwrapShell(command: string): string {
-  const match = /^\s*(?:"([^"]+)"|(\S+))\s+(?:[-/]\w+\s+)*?(?:-Command|-c|-lc|\/c)\s+([\s\S]+)$/i.exec(command)
-  if (!match) return command
-  const exe = (match[1] ?? match[2] ?? '').split(/[\\/]/).pop() ?? ''
-  const shell = /^(?:powershell|pwsh)(?:\.exe)?$/i.test(exe)
-    ? 'powershell'
-    : /^(?:bash|sh|zsh)(?:\.exe)?$/i.test(exe)
-      ? 'posix'
-      : /^cmd(?:\.exe)?$/i.test(exe)
-        ? 'cmd'
-        : null
-  if (!shell) return command
-  const inner = match[3].trim()
-  const quoted = /^(['"])([\s\S]*)\1$/.exec(inner)
-  if (!quoted) return inner
-  const [, quote, body] = quoted
-  // Undo the escapes of the shell's quoting: '' in PowerShell's single quotes, \" in POSIX double quotes.
-  if (shell === 'powershell') return quote === "'" ? body.replace(/''/g, "'") : body.replace(/`"|""/g, '"')
-  if (shell === 'posix' && quote === '"') return body.replace(/\\(["\\$`])/g, '$1')
-  return body
+  return { tool: 'bash', title: 'Befehl ausführen', detail: commandLine(plain), command: plain }
 }

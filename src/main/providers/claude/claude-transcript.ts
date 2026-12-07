@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentItem, AgentStatus, ChatItem, ShellStatus, TodoEntry, ToolItem, TurnItem } from '@shared/chat'
 import { compactionNotice } from '@shared/chat'
 import { renderSpecOf } from '@shared/render'
-import { firstLine, isPlainObject } from '@shared/utils'
+import { commandLine, isPlainObject } from '@shared/utils'
 import { AGENT_TOOLS, ClaudeTasks, HIDDEN_TOOLS, TASK_TOOLS, changesFromResult, compactionOf, resultText, todosOf, viewOfClaudeTool } from './claude-tools'
 
 /**
@@ -269,7 +269,7 @@ class ChatBuilder {
         tool: 'bash',
         name: 'Bash',
         title: 'Eigener Befehl',
-        detail: firstLine(bash.trim(), 200),
+        detail: commandLine(bash),
         input: { command: bash.trim() },
         status: 'done',
         startedAt: ts,

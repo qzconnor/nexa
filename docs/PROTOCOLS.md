@@ -647,7 +647,9 @@ Ein Prozess je Account für alle seine Sessions, JSON-RPC 2.0 über stdio
 - **Befehle**: `commandExecution.command` ist unter Windows die ganze Shell-Zeile
   (`"…\powershell.exe" -Command '…'`). Nexa zeigt stattdessen `commandActions[].command` an und
   erkennt Lesen (`read` mit `path`), Auflisten (`listFiles`) und Suchen (`search` mit `query`, `path`) als
-  eigene Werkzeugart. Ohne `commandActions` wird die Shell-Hülle entfernt (`unwrapShell`).
+  eigene Werkzeugart. Ohne `commandActions` wird die Shell-Hülle entfernt (`unwrapShell` in
+  `shared/shell-command.ts`, auch für den ganzen Befehl im aufgeklappten Schritt). `item.input.command`
+  bleibt die ganze Shell-Zeile, `file-activity.ts` erkennt daran PowerShell.
 - **Dateiänderungen**: `fileChange.changes[]` mit `path`, `kind` und Unified Diff.
 - **Skills**: `skills/list { cwds }` liefert `data[].skills[]` (`name`, `description`, `shortDescription`,
   `interface.shortDescription`, `path`, `scope`, `enabled`), `skills/changed` meldet Änderungen. Im Prompt

@@ -12,16 +12,17 @@ describe('chatWindowSession', () => {
 
 describe('parseHandoff', () => {
   it('keeps a draft and the panels, nothing else', () => {
-    expect(parseHandoff({ draft: { text: 'Hallo', images: ['C:\\a.png', 3] }, terminal: true, browser: 'ja', extra: 1 })).toEqual({
+    expect(parseHandoff({ draft: { text: 'Hallo', images: ['C:\\a.png', 3] }, terminal: true, browser: 'ja', files: true, extra: 1 })).toEqual({
       draft: { text: 'Hallo', images: ['C:\\a.png'] },
       terminal: true,
       browser: false,
+      files: true,
     })
   })
 
   it('drops an empty draft and anything that is not one', () => {
     expect(parseHandoff({ draft: { text: '', images: [] } }).draft).toBeNull()
-    expect(parseHandoff(null)).toEqual({ draft: null, terminal: false, browser: false })
+    expect(parseHandoff(null)).toEqual({ draft: null, terminal: false, browser: false, files: false })
     expect(parseHandoff([1]).draft).toBeNull()
   })
 

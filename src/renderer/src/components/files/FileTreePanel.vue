@@ -1032,7 +1032,7 @@ const iconButton =
             Pfad kopieren
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem @select="fileTree.open = false">
+          <DropdownMenuItem @select="fileTree.setOpen(target.id, false)">
             <XIcon />
             Dateibaum schließen
           </DropdownMenuItem>
