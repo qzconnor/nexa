@@ -43,6 +43,15 @@ export function firstLine(text: string, max = 80): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
 }
 
+/**
+ * A command on one line, cut to `max` characters with an ellipsis: its lines joined by spaces. The
+ * first line alone of `node -e "` and the script after it says nothing.
+ */
+export function commandLine(text: string, max = 200): string {
+  const line = text.trim().replace(/\s*\r?\n\s*/g, ' ')
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
+}
+
 /** Rejects when `promise` takes longer than `ms`. */
 export function withTimeout<T>(promise: Promise<T>, ms: number, message = 'Zeitüberschreitung'): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined

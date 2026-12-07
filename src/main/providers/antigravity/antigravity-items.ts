@@ -1,7 +1,7 @@
 import type { FileChange, PermissionMode, TodoEntry, ToolKind } from '@shared/chat'
 import type { ModelOption, UsageWindow } from '@shared/types'
 import { RENDER_SERVER } from '@shared/render'
-import { firstLine, isPlainObject } from '@shared/utils'
+import { commandLine, firstLine, isPlainObject } from '@shared/utils'
 
 /**
  * Antigravity CLI's ACP messages (`session/update`, `session/request_permission`) in Nexa's terms:
@@ -104,7 +104,7 @@ export function toolView(name: string, args: Json, kind: unknown, title: string 
   const known = TOOLS[name]
   const path = pathOf(str(args.Path) ?? str(args.AbsolutePath) ?? str(args.TargetFile)) ?? locationOf(locations)
   const label = title ? firstLine(title, 200) : undefined
-  if (known?.tool === 'bash') return { ...known, detail: firstLine(str(args.CommandLine) ?? label ?? '', 200) || undefined }
+  if (known?.tool === 'bash') return { ...known, detail: commandLine(str(args.CommandLine) ?? label ?? '') || undefined }
   if (known) {
     const fileTool = known.tool === 'read' || known.tool === 'write' || known.tool === 'edit'
     return { ...known, detail: fileTool ? (path ?? label) : (str(args.Query) ?? str(args.Url) ?? label) }

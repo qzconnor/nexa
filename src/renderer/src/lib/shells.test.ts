@@ -73,6 +73,12 @@ describe('shellCommand', () => {
     expect(shellCommand(tool({ input: { command: 'npm run dev' }, detail: 'npm …' }))).toBe('npm run dev')
     expect(shellCommand(tool({ input: {}, detail: 'ls' }))).toBe('ls')
   })
+
+  it('keeps all lines of a script, and leaves out the shell Codex wraps it in', () => {
+    const script = 'node -e "\nconsole.log(1)\n"'
+    expect(shellCommand(tool({ input: { command: script }, detail: 'node -e " console.log(1) "' }))).toBe(script)
+    expect(shellCommand(tool({ name: 'commandExecution', input: { command: `pwsh -Command '${script}'` } }))).toBe(script)
+  })
 })
 
 describe('plainOutput', () => {

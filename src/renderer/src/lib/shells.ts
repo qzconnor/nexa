@@ -1,4 +1,5 @@
 import type { ChatItem, ShellStatus, ToolItem } from '@shared/chat'
+import { unwrapShell } from '@shared/shell-command'
 
 /** A shell command: Claude Code's Bash, Codex's command execution. */
 function isCommand(tool: ToolItem): boolean {
@@ -13,10 +14,12 @@ export function shellStatus(tool: ToolItem): ShellStatus {
   return tool.status === 'denied' ? 'stopped' : 'done'
 }
 
-/** The command line itself, else what the row shows of it. */
+/** The command line itself, all its lines, else what the row shows of it. */
 export function shellCommand(tool: ToolItem): string {
   const input = tool.input as { command?: unknown } | undefined
-  return typeof input?.command === 'string' && input.command.trim() ? input.command : (tool.detail ?? tool.title)
+  if (typeof input?.command !== 'string' || !input.command.trim()) return tool.detail ?? tool.title
+  // Codex hands on the shell around it (`powershell.exe -Command '…'`), which says nothing.
+  return tool.name === 'commandExecution' ? unwrapShell(input.command) : input.command
 }
 
 /** What the agent said the command is for (Claude's Bash has `description`). */

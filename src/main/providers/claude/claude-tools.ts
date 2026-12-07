@@ -1,6 +1,6 @@
 import type { Compaction, FileChange, TodoEntry, ToolKind } from '@shared/chat'
 import { renderSpecOf } from '@shared/render'
-import { firstLine, isPlainObject } from '@shared/utils'
+import { commandLine, isPlainObject } from '@shared/utils'
 
 /** How a tool of Claude Code is shown: kind, label and its main argument. */
 export interface ToolView {
@@ -63,7 +63,7 @@ export function viewOfClaudeTool(name: string, input: unknown): ToolView {
   switch (name) {
     case 'Bash':
     case 'PowerShell':
-      return { tool: 'bash', title: s(i.description) ?? 'Befehl ausführen', detail: firstLine(s(i.command) ?? '', 200), shortName: name }
+      return { tool: 'bash', title: s(i.description) ?? 'Befehl ausführen', detail: commandLine(s(i.command) ?? ''), shortName: name }
     case 'BashOutput':
     case 'Monitor':
       return { tool: 'bash', title: 'Ausgabe lesen', detail: s(i.bash_id) ?? s(i.shell_id), shortName: name }

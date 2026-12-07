@@ -6,11 +6,11 @@ import {
   CopyIcon,
   FileDownIcon,
   FolderOpenIcon,
+  FolderTreeIcon,
   GitForkIcon,
   InfoIcon,
   MonitorIcon,
   MoreHorizontalIcon,
-  PanelLeftIcon,
   PencilIcon,
   PowerIcon,
   RefreshCwIcon,
@@ -154,7 +154,8 @@ const { width: areaWidth } = useElementSize(area)
 /** Another device's chat has its files there (Remote Control): shown while that device lets this one read them. */
 const canRead = computed(() => devices.can(device, 'read'))
 const treeTarget = computed(() => (canRead.value ? fileTree.targetOf(meta.value?.id) : null))
-const treeShown = computed(() => fileTree.open && !!treeTarget.value)
+/** Open or not in each chat by itself, as the terminal. */
+const treeShown = computed(() => fileTree.isOpen(meta.value?.id) && !!treeTarget.value)
 /** The tree takes at most a share of the chat's area, so the chat keeps room. */
 const treeMax = computed(() => Math.max(180, Math.round(areaWidth.value * MAX_TREE_SHARE)))
 const treeWidth = computed(() => Math.min(fileTree.width, treeMax.value))
@@ -177,7 +178,8 @@ watch(
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'e') {
     event.preventDefault()
-    fileTree.toggle()
+    // Without a folder there is nothing to show; the panel would stay hidden yet count as open.
+    if (treeTarget.value) fileTree.toggle(treeTarget.value.id)
   }
 })
 
@@ -646,9 +648,10 @@ async function jumpToPrompt(id: string): Promise<void> {
           :aria-pressed="treeShown"
           :disabled="!treeTarget"
           v-tooltip="`${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (Strg+Umschalt+E)`"
-          @click="fileTree.toggle()"
+          @click="fileTree.toggle(meta.id)"
         >
-          <PanelLeftIcon />
+          <!-- Not PanelLeft: that is the sidebar's, in the title bar just above. -->
+          <FolderTreeIcon />
         </Button>
         <ProviderIcon :provider="meta.provider" class="size-4 shrink-0" />
         <input

@@ -285,12 +285,25 @@ describe('the tree of another device’s chat', () => {
   it('looks like the trees of this device, but keeps its open folders to itself', async () => {
     const { own, remote } = await loadDevice()
     own.setWidth(420)
-    own.open = true
+    own.setOpen('r1', true)
     expect(remote.width).toBe(420)
-    expect(remote.open).toBe(true)
+    expect(remote.isOpen('r1')).toBe(true)
     const model = remote.hold('/home/me/dev')
     remote.setExpanded(model, 'src', true)
     remote.release('/home/me/dev')
     expect(own.hold('/home/me/dev').expanded.has('src')).toBe(false)
+  })
+})
+
+describe('git of a tree', () => {
+  it('knows a folder is no repository once git answered, not before', async () => {
+    const fileTree = await load(['s1'])
+    let answer: (status: null) => void = () => {}
+    api.files.status.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const model = fileTree.hold('C:\dev')
+    expect(model.gitKnown).toBe(false)
+    answer(null)
+    await vi.waitFor(() => expect(model.gitKnown).toBe(true))
+    expect(model.git).toBeNull()
   })
 })

@@ -20,6 +20,8 @@ export interface ChatHandoff {
   terminal: boolean
   /** The browser beside the chat was open. */
   browser: boolean
+  /** The file panel beside the chat was open. */
+  files: boolean
 }
 
 /**
@@ -88,9 +90,9 @@ export function chatWindowSession(search: string): string | null {
 
 /** A handoff from a window, checked: unknown fields go, sizes are capped. */
 export function parseHandoff(value: unknown): ChatHandoff {
-  const empty: ChatHandoff = { draft: null, terminal: false, browser: false }
+  const empty: ChatHandoff = { draft: null, terminal: false, browser: false, files: false }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return empty
-  const { draft, terminal, browser } = value as Record<string, unknown>
+  const { draft, terminal, browser, files } = value as Record<string, unknown>
   let parsed: ChatHandoff['draft'] = null
   if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
     const { text, images } = draft as Record<string, unknown>
@@ -100,7 +102,7 @@ export function parseHandoff(value: unknown): ChatHandoff {
       : []
     if (safeText || safeImages.length) parsed = { text: safeText, images: safeImages }
   }
-  return { draft: parsed, terminal: terminal === true, browser: browser === true }
+  return { draft: parsed, terminal: terminal === true, browser: browser === true, files: files === true }
 }
 
 /** The request of a chat's own window, checked. */

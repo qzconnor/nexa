@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { unlessAborted } from './utils'
+import { commandLine, unlessAborted } from './utils'
 
 describe('unlessAborted', () => {
   it('gives the result when nothing aborts', async () => {
@@ -24,5 +24,16 @@ describe('unlessAborted', () => {
   it('passes the work’s own error on', async () => {
     const controller = new AbortController()
     await expect(unlessAborted(Promise.reject(new Error('broken')), controller.signal, 'stopped')).rejects.toThrow('broken')
+  })
+})
+
+describe('commandLine', () => {
+  it('joins the lines of a command, so a script after `node -e "` shows', () => {
+    expect(commandLine('node -e "\n  const a = 1\r\n  console.log(a)\n"')).toBe('node -e " const a = 1 console.log(a) "')
+  })
+
+  it('keeps the spaces within a line and cuts a long one', () => {
+    expect(commandLine('  echo "a  b"  ')).toBe('echo "a  b"')
+    expect(commandLine(`echo ${'x'.repeat(50)}\nls`, 20)).toBe('echo xxxxxxxxxxxxxx…')
   })
 })
