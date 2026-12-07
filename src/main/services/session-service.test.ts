@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONTINUE_PROMPT, defaultSettings } from '@shared/defaults'
 import type { AppSettings, SessionMeta } from '@shared/types'
-import { isUnread, type ChatItem, type SessionEvent, type SessionRuntime, type ToolItem } from '@shared/chat'
+import { isUnread, type ChatItem, type InteractionItem, type SessionEvent, type SessionRuntime, type ToolItem } from '@shared/chat'
 import type { WorktreeOptions } from '@shared/files'
 import { antigravityPaths, claudeProjectKey, codexPaths } from '../accounts/cli-files'
 import { inFolder } from '@shared/folders'
@@ -420,7 +420,7 @@ describe('SessionService.ask (ask_user)', () => {
     await sessions.send('chat', { text: 'los' })
     sink!.runtime({ status: 'running' })
     const card = async () => ((await sessions.history('chat'))!.items as ChatItem[]).find((i) => i.kind === 'interaction')
-    return { sessions, run, runtime: () => runtime!, card }
+    return { sessions, run, runtime: () => runtime!, card, sink: () => sink! }
   }
 
   it('shows the form in the chat, waits for the answer and goes back to work', async () => {
@@ -436,6 +436,33 @@ describe('SessionService.ask (ask_user)', () => {
     expect(runtime().status).toBe('running')
     // Nexa asked, not the CLI.
     expect(run.respond).not.toHaveBeenCalled()
+  })
+
+  it('keeps waiting for the answer while a message goes into the turn and the CLI says it runs', async () => {
+    const { sessions, runtime, card, sink } = await asking()
+    void sessions.ask('chat', form)
+    const item = await card()
+    // Another chat's message (or one the user sent meanwhile) goes into the turn: Claude Code starts on it.
+    await sessions.send('chat', { text: 'Nachricht aus einem anderen Chat' })
+    sink().runtime({ status: 'running' })
+    expect(runtime().status).toBe('waiting')
+
+    await sessions.respond('chat', item!.id, { type: 'form', action: 'submit', values: { name: 'Nexa' } })
+    expect(runtime().status).toBe('running')
+  })
+
+  it('keeps waiting for a question of the CLI until it is answered', async () => {
+    const { runtime, sink } = await asking()
+    const question: InteractionItem = { kind: 'interaction', id: 'q1', ts: 0, provider: 'claude', request: form, state: 'pending' }
+    sink().item(question)
+    sink().runtime({ status: 'waiting' })
+    // A step of the turn starts (a prompt sent meanwhile is taken up): the question is still open.
+    sink().runtime({ status: 'running' })
+    expect(runtime().status).toBe('waiting')
+
+    sink().item({ ...question, state: 'answered' })
+    sink().runtime({ status: 'running' })
+    expect(runtime().status).toBe('running')
   })
 
   it('goes unanswered when the turn stops or the CLI gives up on the call', async () => {
