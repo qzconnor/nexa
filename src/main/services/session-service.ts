@@ -2364,9 +2364,8 @@ export class SessionService extends TypedEmitter<Events> {
         if (!this.asks.delete(item.id)) return
         signal?.removeEventListener('abort', abort)
         this.put(s, { ...item, state: response ? 'answered' : 'cancelled', ...(response ? { response } : {}) })
-        // Back to work, unless the CLI waits for an answer of its own as well.
-        const waitsMore = s.items?.some((i) => i.kind === 'interaction' && i.state === 'pending')
-        if (s.runtime.status === 'waiting' && !waitsMore) this.setRuntime(s, { ...s.runtime, status: 'running' })
+        // Back to work, unless the CLI waits for an answer of its own as well (`setRuntime` keeps it waiting then).
+        if (s.runtime.status === 'waiting') this.setRuntime(s, { ...s.runtime, status: 'running' })
         resolve(response)
       }
       const abort = (): void => settle(null)
@@ -2949,6 +2948,11 @@ export class SessionService extends TypedEmitter<Events> {
     if (!streaming) this.store.append(s.meta.id, item)
   }
 
+  /** A question of the chat (its CLI's or a form of Nexa's) waits for the user's answer. */
+  private asksUser(s: SessionState): boolean {
+    return !!s.items?.some((i) => i.kind === 'interaction' && i.state === 'pending')
+  }
+
   /** Counts what of the chat's CLI runs in the background into its runtime, for the sidebar. */
   private countBackground(s: SessionState): void {
     let agents = 0
@@ -2973,8 +2977,12 @@ export class SessionService extends TypedEmitter<Events> {
     this.emit('event', { type: 'delta', sessionId: s.meta.id, itemId, field, text })
   }
 
-  private setRuntime(s: SessionState, runtime: SessionRuntime): void {
+  private setRuntime(s: SessionState, next: SessionRuntime): void {
     const before = s.runtime.status
+    // A question still open keeps the chat waiting for the user: the CLIs report „running“ again when a
+    // prompt goes into the turn (another chat's message, one sent meanwhile) or a step of it starts, and
+    // know nothing of Nexa's own forms (`ask`). Only from „waiting“: else a turn needs no look at the items.
+    const runtime = before === 'waiting' && next.status === 'running' && this.asksUser(s) ? { ...next, status: 'waiting' as const } : next
     s.runtime = runtime
     // Saved with the next save of the session (a turn's end at the latest), not on every count.
     if (runtime.context) s.meta.context = runtime.context

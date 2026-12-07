@@ -1104,7 +1104,10 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   er geschrieben wurde, und geht mit dem nächsten Prompt mit. ↑ am Anfang des Eingabefelds holt die
   eigenen wartenden Nachrichten zurück, vor das Geschriebene (`sessions:withdraw-queued` →
   `SessionService.withdrawQueued` → `AgentRun.withdraw`: Claude Code `cancel_async_message`, Antigravity
-  aus Nexas Warteschlange); was die CLI inzwischen aufgenommen hat, bleibt.
+  aus Nexas Warteschlange); was die CLI inzwischen aufgenommen hat, bleibt. Wartet der Chat auf eine
+  Antwort (Rückfrage der CLI oder `ask_user`), bleibt er dabei auf `waiting`, auch wenn die CLI mit der
+  Nachricht „läuft“ meldet: `SessionService.setRuntime` macht daraus erst `running`, wenn keine Frage
+  mehr offen ist. So zeigen Seitenleiste, Posteingang und Tray weiter, dass er den Nutzer braucht.
 - **Kontext** (`ContextCard`): Beim Hover über den Ring holt `sessions.context` die Aufschlüsselung der
   laufenden CLI (`AgentRun.contextDetail`, nur Claude Code); den Ring selbst speist `runtime.context`.
 - **Am Ende bleiben** (`useStickToBottom`): Der Chat folgt dem Neuen, bis der Nutzer nach oben scrollt
