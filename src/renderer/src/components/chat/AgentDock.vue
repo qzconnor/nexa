@@ -5,17 +5,27 @@ import type { AgentItem } from '@shared/chat'
 import { Spinner } from '@/components/ui/spinner'
 import { useClock } from '@/composables/useClock'
 import { formatDuration } from '@/lib/format'
+import { waitingAgents } from '@/lib/tools'
 import { cn } from '@/lib/utils'
+import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 
 /**
  * The subagents at work, floating frosted over the chat above the composer (in a `.frost-backing`
- * wrapper): what each one does right now. It switches the chat between the main thread and an
- * agent's work, as the CLI's agent list does: a row shows the agent's, „Hauptchat“ the main one.
+ * wrapper): what each one does right now, or that it waits for an answer. It switches the chat
+ * between the main thread and an agent's work, as the CLI's agent list does: a row shows the
+ * agent's, „Hauptchat“ the main one.
  */
 const props = defineProps<{ agents: AgentItem[] }>()
 const ui = useUiStore()
+const sessions = useSessionsStore()
 const now = useClock(1000)
+
+/** The agents a question waits in. The dock floats over the open chat, whose items are looked through only while it waits. */
+const waiting = computed(() => {
+  const id = sessions.activeId
+  return id && sessions.runtime(id).status === 'waiting' ? waitingAgents(sessions.activeChat?.items ?? []) : new Set<string>()
+})
 const folded = ref(false)
 
 /** More rows would cover too much of the chat; the rest on request. */
@@ -32,8 +42,14 @@ const rows = computed(() => {
 })
 const more = computed(() => props.agents.length - rows.value.length)
 
+/** Folded, the one that waits for the user speaks for all, else the first at work. */
+const lead = computed(() => running.value.find((a) => waiting.value.has(a.id)) ?? running.value[0])
+
 const elapsed = (a: AgentItem) => formatDuration(Math.max(0, (a.endedAt ?? now.value) - a.startedAt))
-const state = (a: AgentItem) => (a.status === 'running' ? a.activity || 'startet …' : a.status === 'done' ? 'fertig' : a.status === 'error' ? 'fehlgeschlagen' : 'gestoppt')
+function state(a: AgentItem): string {
+  if (a.status === 'running') return waiting.value.has(a.id) ? 'wartet auf deine Antwort' : a.activity || 'startet …'
+  return a.status === 'done' ? 'fertig' : a.status === 'error' ? 'fehlgeschlagen' : 'gestoppt'
+}
 
 /** Its work in place of the chat; again: back to the main chat. */
 function open(agent: AgentItem): void {
@@ -50,8 +66,8 @@ function open(agent: AgentItem): void {
         {{ running.length }} aktiv<template v-if="finished"> · {{ finished }} fertig</template>
       </span>
       <!-- Folded, the one at work still says what it does. -->
-      <span v-if="folded && running[0]" class="min-w-0 flex-1 truncate text-[0.78rem] text-muted-foreground">
-        <span class="text-shimmer">{{ running[0].description || running[0].agentType }}: {{ state(running[0]) }}</span>
+      <span v-if="folded && lead" class="min-w-0 flex-1 truncate text-[0.78rem] text-muted-foreground">
+        <span :class="waiting.has(lead.id) ? 'text-warning' : 'text-shimmer'">{{ lead.description || lead.agentType }}: {{ state(lead) }}</span>
       </span>
       <div class="ml-auto flex shrink-0 items-center gap-0.5">
         <button
@@ -91,7 +107,9 @@ function open(agent: AgentItem): void {
         @click="open(a)"
       >
         <span class="flex size-4 shrink-0 items-center justify-center">
-          <Spinner v-if="a.status === 'running'" class="size-3.5 text-primary" />
+          <!-- The mark a waiting chat has in the sidebar. -->
+          <span v-if="a.status === 'running' && waiting.has(a.id)" class="pulse-ring size-2 rounded-full bg-warning" />
+          <Spinner v-else-if="a.status === 'running'" class="size-3.5 text-primary" />
           <CheckIcon v-else-if="a.status === 'done'" class="size-3.5 text-success" />
           <XIcon v-else-if="a.status === 'error'" class="size-3.5 text-destructive" />
           <CircleStopIcon v-else class="size-3.5 text-muted-foreground" />
@@ -104,7 +122,7 @@ function open(agent: AgentItem): void {
           :class="
             cn(
               'min-w-0 flex-1 truncate text-[0.78rem] text-muted-foreground',
-              a.status === 'running' && a.activity && 'text-shimmer',
+              waiting.has(a.id) ? 'text-warning' : a.status === 'running' && a.activity && 'text-shimmer',
               a.status === 'error' && 'text-destructive',
             )
           "

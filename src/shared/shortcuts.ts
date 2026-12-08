@@ -20,6 +20,31 @@ export type AppShortcut =
   /** The next chat that waits for the user (a question, a permission, a plan), as the inbox lists them. */
   | { action: 'next-waiting' }
 
+/** A shortcut as the app shows it: its keys and what it does. */
+export interface ShortcutLabel {
+  keys: string
+  label: string
+}
+
+/**
+ * The shortcuts as tooltips, menus and the quick open name them, in the order its help lists them;
+ * `matchAppShortcut` below, the chat's own last (ChatView). One place, so no label goes stale.
+ */
+export const SHORTCUTS = {
+  newChat: { keys: 'Strg+Umschalt+T', label: 'Neuer Chat' },
+  nextChat: { keys: 'Strg+Tab', label: 'Nächster Chat der Seitenleiste' },
+  previousChat: { keys: 'Strg+Umschalt+Tab', label: 'Vorheriger Chat der Seitenleiste' },
+  chatAt: { keys: 'Strg+1–9', label: 'Chat an dieser Stelle der Seitenleiste, 9 der letzte' },
+  nextWaiting: { keys: 'Strg+Umschalt+J', label: 'Zum Chat, der auf dich wartet' },
+  chats: { keys: 'Strg+Umschalt+A', label: 'Chats und Projekte suchen' },
+  commands: { keys: 'Strg+Umschalt+P', label: 'Befehle anzeigen und ausführen' },
+  settings: { keys: 'Strg+,', label: 'Einstellungen' },
+  terminal: { keys: 'Strg+Ö', label: 'Terminal ein- und ausblenden' },
+  zoom: { keys: 'Strg+Plus / Minus / 0', label: 'Skalierung größer, kleiner, 100 %' },
+  find: { keys: 'Strg+F', label: 'Im Chat suchen' },
+  files: { keys: 'Strg+Umschalt+E', label: 'Dateien des Chats ein- und ausblenden' },
+} as const satisfies Record<string, ShortcutLabel>
+
 /**
  * Like a browser's tabs: Ctrl+Tab and Ctrl+Shift+Tab go to the next and the previous chat, Ctrl+1–8
  * to that one, Ctrl+9 to the last; Ctrl+Shift+T opens a new chat (as in Windows Terminal and the

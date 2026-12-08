@@ -88,7 +88,7 @@ export function useChatRefs(self: MaybeRefOrGetter<string | undefined>) {
   /** Opens a chat a message or the composer names. */
   function open(id: string): void {
     ui.view = 'chat'
-    void attempt(() => sessions.open(id), 'Session ließ sich nicht öffnen')
+    void attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
   }
 
   return { enabled, resolve, links, choices, open, title: (id: string) => sessions.get(id)?.title }

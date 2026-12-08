@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ShortcutKey } from './browser'
-import { chatAt, cycleChat, matchAppShortcut } from './shortcuts'
+import { chatAt, cycleChat, matchAppShortcut, SHORTCUTS } from './shortcuts'
 
 const key = (k: string, mods: Partial<ShortcutKey> = {}, code = ''): ShortcutKey => ({
   type: 'keydown',
@@ -63,6 +63,26 @@ describe('matchAppShortcut', () => {
     expect(matchAppShortcut(key('Tab', { ctrlKey: false }))).toBeNull()
     expect(matchAppShortcut(key('1', { altKey: true }, 'Digit1'))).toBeNull()
     expect(matchAppShortcut({ ...key('Tab'), type: 'keyup' })).toBeNull()
+  })
+})
+
+describe('SHORTCUTS', () => {
+  /** The key press a label names: „Strg+Umschalt+T“. */
+  function press(keys: string): ShortcutKey {
+    const parts = keys.split('+')
+    const last = parts[parts.length - 1]!
+    return key(last === 'Tab' ? last : last.toLowerCase(), { shiftKey: parts.includes('Umschalt') })
+  }
+
+  it('names the keys the app takes for them', () => {
+    expect(matchAppShortcut(press(SHORTCUTS.newChat.keys))).toEqual({ action: 'new-chat' })
+    expect(matchAppShortcut(press(SHORTCUTS.nextChat.keys))).toEqual({ action: 'cycle-chat', step: 1 })
+    expect(matchAppShortcut(press(SHORTCUTS.previousChat.keys))).toEqual({ action: 'cycle-chat', step: -1 })
+    expect(matchAppShortcut(press(SHORTCUTS.nextWaiting.keys))).toEqual({ action: 'next-waiting' })
+    expect(matchAppShortcut(press(SHORTCUTS.chats.keys))).toEqual({ action: 'palette', prefix: '' })
+    expect(matchAppShortcut(press(SHORTCUTS.commands.keys))).toEqual({ action: 'palette', prefix: '>' })
+    expect(matchAppShortcut(press(SHORTCUTS.settings.keys))).toEqual({ action: 'open-settings' })
+    expect(matchAppShortcut(press(SHORTCUTS.terminal.keys))).toEqual({ action: 'toggle-terminal' })
   })
 })
 

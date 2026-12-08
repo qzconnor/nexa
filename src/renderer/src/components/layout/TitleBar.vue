@@ -102,6 +102,8 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
         size="icon-sm"
         class="app-no-drag ml-2 text-muted-foreground"
         aria-label="Seitenleiste"
+        :aria-pressed="ui.sidebarOpen"
+        v-tooltip.bottom="ui.sidebarOpen ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'"
         @click="ui.toggleSidebar()"
       >
         <PanelLeftIcon />

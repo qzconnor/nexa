@@ -42,6 +42,7 @@ import {
 } from '@lucide/vue'
 import { computed } from 'vue'
 import { PROVIDERS } from '@shared/providers'
+import { SHORTCUTS } from '@shared/shortcuts'
 import { startCommandLabel } from '@shared/start-commands'
 import type { SessionUpdateInput, StartCommand } from '@shared/types'
 import AccountDot from '@/components/accounts/AccountDot.vue'
@@ -214,7 +215,7 @@ const switchChoices = computed(() => {
 
 <template>
   <Command class="rounded-none! p-0">
-    <PaletteInput v-model="query" placeholder="Befehl eingeben…" hint="Strg+Umschalt+P" />
+    <PaletteInput v-model="query" placeholder="Befehl eingeben…" :hint="SHORTCUTS.commands.keys" />
     <CommandList class="max-h-[min(30rem,calc(80vh-6rem))] p-1.5">
       <CommandEmpty>Kein Befehl passt.</CommandEmpty>
 
@@ -222,6 +223,7 @@ const switchChoices = computed(() => {
         <CommandItem value="new-chat" filter-text="Neuer Chat Startseite" @select="run(() => chat.newChat())">
           <SquarePenIcon />
           Neuer Chat
+          <CommandShortcut>{{ SHORTCUTS.newChat.keys }}</CommandShortcut>
         </CommandItem>
         <CommandItem
           v-if="worktreeRequest"
@@ -244,7 +246,7 @@ const switchChoices = computed(() => {
         >
           <HandIcon />
           Zum Chat, der auf dich wartet
-          <CommandShortcut>Strg+Umschalt+J</CommandShortcut>
+          <CommandShortcut>{{ SHORTCUTS.nextWaiting.keys }}</CommandShortcut>
         </CommandItem>
         <CommandItem value="artifacts" filter-text="Artefakte Seiten Dokumente claude.ai veröffentlicht Artifact" @select="run(() => (ui.view = 'artifacts'))">
           <ShapesIcon />
@@ -297,7 +299,7 @@ const switchChoices = computed(() => {
         <CommandItem value="settings" filter-text="Einstellungen öffnen Optionen" @select="run(() => ui.openSettings(), true)">
           <SettingsIcon />
           Einstellungen
-          <CommandShortcut>Strg+,</CommandShortcut>
+          <CommandShortcut>{{ SHORTCUTS.settings.keys }}</CommandShortcut>
         </CommandItem>
         <CommandItem
           value="settings-export"
@@ -344,7 +346,7 @@ const switchChoices = computed(() => {
           >
             <SearchIcon />
             Im Chat suchen
-            <CommandShortcut>Strg+F</CommandShortcut>
+            <CommandShortcut>{{ SHORTCUTS.find.keys }}</CommandShortcut>
           </CommandItem>
           <CommandItem
             v-if="ui.view === 'chat'"
@@ -354,7 +356,7 @@ const switchChoices = computed(() => {
           >
             <TerminalIcon />
             {{ terminals.isOpen(meta.id) ? 'Terminal ausblenden' : 'Terminal öffnen' }}
-            <CommandShortcut>Strg+Ö</CommandShortcut>
+            <CommandShortcut>{{ SHORTCUTS.terminal.keys }}</CommandShortcut>
           </CommandItem>
           <CommandItem value="chat-pin" filter-text="Chat anheften lösen oben halten" @select="run(() => update({ pinned: !meta!.pinned }))">
             <PinOffIcon v-if="meta.pinned" />
@@ -369,12 +371,17 @@ const switchChoices = computed(() => {
             <TagIcon />
             Schlagwörter bearbeiten…
           </CommandItem>
-          <CommandItem value="chat-archive" filter-text="Chat archivieren wiederherstellen Archiv" @select="run(() => update({ archived: !meta!.archived }))">
+          <CommandItem value="chat-archive" filter-text="Chat archivieren wiederherstellen Archiv" @select="run(() => chat.runMenu(meta!, 'archive'))">
             <ArchiveRestoreIcon v-if="meta.archived" />
             <ArchiveIcon v-else />
             {{ meta.archived ? 'Aus dem Archiv holen' : 'Chat archivieren' }}
           </CommandItem>
-          <CommandItem v-if="busy" value="chat-interrupt" filter-text="Abbrechen stoppen anhalten Antwort Turn" @select="run(() => sessions.interrupt(meta!.id))">
+          <CommandItem
+            v-if="busy"
+            value="chat-interrupt"
+            filter-text="Abbrechen stoppen anhalten Antwort Turn"
+            @select="run(() => attempt(() => sessions.interrupt(meta!.id), 'Anhalten fehlgeschlagen'))"
+          >
             <CircleStopIcon />
             Antwort abbrechen
           </CommandItem>

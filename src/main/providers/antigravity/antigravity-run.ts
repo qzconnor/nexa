@@ -797,7 +797,7 @@ export class AntigravityRun implements AgentRun {
     if (this.closed) return
     const name = str(toolCall.name) ?? 'tool'
     const choices: PermissionOption[] = [{ id: 'allow', label: 'Erlauben' }]
-    if (options.session) choices.push({ id: 'allow-session', label: 'Für diese Session erlauben' })
+    if (options.session) choices.push({ id: 'allow-session', label: 'Für diesen Chat erlauben' })
     choices.push({ id: 'deny', label: 'Ablehnen' })
     this.interaction(
       {

@@ -220,6 +220,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     // A chat in another window shows there: its own window, or (from a chat's own window) the main window.
     if (elsewhere(id)) return useChatWindowsStore().show(id)
     shown.show(device)
+    const before = activeId.value
     activeId.value = id
     const loaded = chats.get(id)
     if (loaded?.loaded) {
@@ -244,6 +245,9 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
       chat.loaded = true
     } catch (error) {
       chats.delete(id)
+      // Not left on screen empty, where nothing sent would ever show (its events go to loaded chats
+      // only): back to the chat before, or to the start page. Unless another one was opened meanwhile.
+      if (activeId.value === id) activeId.value = before && before !== id && chats.get(before)?.loaded ? before : null
       throw error
     }
   }

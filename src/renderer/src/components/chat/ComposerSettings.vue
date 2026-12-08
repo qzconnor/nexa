@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckIcon, ChevronDownIcon, MicIcon } from '@lucide/vue'
+import { CheckIcon, ChevronDownIcon, MicIcon, RotateCwIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import type { PermissionMode, ProviderId } from '@shared/chat'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
@@ -37,6 +37,9 @@ const providers = useProvidersStore()
 const ui = useUiStore()
 
 const models = computed(() => providers.models[props.provider] ?? [])
+/** Asked and answered, maybe with none. */
+const loaded = computed(() => providers.models[props.provider] !== undefined)
+const modelError = computed(() => providers.modelErrors[props.provider])
 const current = computed(() => models.value.find((m) => m.id === props.model) ?? models.value.find((m) => m.isDefault))
 const modelLabel = computed(() => (props.model ? (models.value.find((m) => m.id === props.model)?.label ?? props.model) : (current.value?.label ?? 'Standard')))
 const efforts = computed(() => current.value?.efforts ?? [])
@@ -71,7 +74,16 @@ function pickModel(id: string): void {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" class="max-h-96 w-72 overflow-y-auto">
           <DropdownMenuLabel>Modell</DropdownMenuLabel>
-          <div v-if="!models.length" role="status" aria-label="Modelle werden geladen" class="flex flex-col gap-3 px-2 py-1.5">
+          <template v-if="!models.length && (modelError || loaded)">
+            <p role="status" class="px-2 py-1.5 text-xs text-muted-foreground">
+              {{ modelError ? `Die Modelle ließen sich nicht laden: ${modelError}` : 'Die CLI nennt keine Modelle.' }}
+            </p>
+            <DropdownMenuItem @select.prevent="providers.loadModels(provider)">
+              <RotateCwIcon />
+              Erneut versuchen
+            </DropdownMenuItem>
+          </template>
+          <div v-else-if="!models.length" role="status" aria-label="Modelle werden geladen" class="flex flex-col gap-3 px-2 py-1.5">
             <div v-for="i in 3" :key="i" class="flex flex-col gap-1.5">
               <Skeleton :class="cn('h-3.5', i === 2 ? 'w-1/3' : 'w-2/5')" />
               <Skeleton class="h-3 w-4/5" />
@@ -127,6 +139,7 @@ function pickModel(id: string): void {
             <Button
               variant="outline"
               size="sm"
+              :disabled="disabled"
               :class="cn('gap-1.5 bg-transparent px-2.5 font-normal', mode === 'full' && 'text-destructive', mode === 'plan' && 'text-primary')"
             >
               {{ PERMISSION_MODES[mode].label }}

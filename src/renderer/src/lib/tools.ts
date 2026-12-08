@@ -199,10 +199,47 @@ export function browserStep(tool: ToolItem): { title: string; detail?: string } 
   return { title: BROWSER_STEPS[action] ?? action.replace(/_/g, ' '), detail }
 }
 
+/** The thread each agent runs in, by the agent's id (null: the main one). */
+function agentParents(items: readonly ChatItem[]): Map<string, string | null> {
+  const parents = new Map<string, string | null>()
+  for (const item of items) if (item.kind === 'agent') parents.set(item.id, item.parentId ?? null)
+  return parents
+}
+
+/** Whether the thread `thread` runs below `above`: an agent's in the main one, or in another agent's. */
+function runsBelow(parents: ReadonlyMap<string, string | null>, thread: string | null, above: string | null): boolean {
+  const seen = new Set<string>()
+  for (let at = thread; at !== null && !seen.has(at); ) {
+    seen.add(at)
+    const up = parents.get(at)
+    // An agent the chat has no card of: its thread hangs off the main one.
+    if (up === undefined) return above === null
+    if (up === above) return true
+    at = up
+  }
+  return false
+}
+
+/**
+ * The agents an open question waits in: the one that asks and those it runs in (an agent of an
+ * agent), so that each card on the way down to it says so.
+ */
+export function waitingAgents(items: readonly ChatItem[]): Set<string> {
+  const waiting = new Set<string>()
+  const asking = items.flatMap((item) => (item.kind === 'interaction' && item.state === 'pending' && item.parentId ? [item.parentId] : []))
+  if (!asking.length) return waiting
+  const parents = agentParents(items)
+  for (const start of asking) {
+    for (let at: string | null = start; at !== null && !waiting.has(at); at = parents.get(at) ?? null) waiting.add(at)
+  }
+  return waiting
+}
+
 /**
  * The items of one thread (the main one or a subagent's) as blocks: tool calls in a row form a
  * group; drawings of Nexa's tools, todo lists and the tool calls behind a question stand alone or
- * are left out, as their own items show them.
+ * are left out, as their own items show them. An open question of an agent below the thread shows
+ * in it too.
  */
 export function chatBlocks(
   items: readonly ChatItem[],
@@ -217,12 +254,22 @@ export function chatBlocks(
     if (item.kind !== 'interaction' || !item.toolItemId) continue
     if (item.state === 'pending' || item.request.type === 'question' || item.request.type === 'plan') answeredTools.add(item.toolItemId)
   }
+  const parents = agentParents(items)
   const blocks: ChatBlock[] = []
   let group: ToolItem[] | null = null
   // The browser's steps in a row: one card with the page, not a row each.
   let browser: ToolItem[] | null = null
   for (const item of items) {
-    if ((item.parentId ?? null) !== parentId) continue
+    if ((item.parentId ?? null) !== parentId) {
+      // The chat waits for a subagent's question as for its own: it is answered where the user is, without
+      // knowing to open that agent's work first. Once answered, it stays in the agent's thread only.
+      if (item.kind === 'interaction' && item.state === 'pending' && runsBelow(parents, item.parentId ?? null, parentId)) {
+        group = null
+        browser = null
+        blocks.push({ type: 'item', item })
+      }
+      continue
+    }
     if (item.kind === 'tool') {
       if (item.tool === 'todo' || answeredTools.has(item.id)) continue
       if (browserAction(item)) {
@@ -273,7 +320,10 @@ export function chatBlocks(
   return blocks
 }
 
-/** "3 Befehle, 2 Dateien bearbeitet, 4 gelesen" for a group of tool calls; Claude loading Nexa's tools isn't one of them. */
+/**
+ * "3 Befehle, 2 Dateien bearbeitet, 4 gelesen" for a group of tool calls; Claude loading Nexa's tools
+ * isn't one of them. Failed and refused calls are counted last, so a folded group doesn't hide them.
+ */
 export function toolSummary(all: readonly ToolItem[]): string {
   const tools = all.filter((t) => !nexaToolView(t)?.plumbing)
   const count = (kinds: ToolKind[]) => tools.filter((t) => kinds.includes(t.tool)).length
@@ -288,6 +338,10 @@ export function toolSummary(all: readonly ToolItem[]): string {
   if (reads) parts.push(reads === 1 ? '1 Datei gelesen' : `${reads} Dateien gelesen`)
   if (searches) parts.push(searches === 1 ? '1 Suche' : `${searches} Suchen`)
   if (other > 0) parts.push(other === 1 ? '1 Werkzeug' : `${other} Werkzeuge`)
+  const failed = tools.filter((t) => t.status === 'error').length
+  const denied = tools.filter((t) => t.status === 'denied').length
+  if (failed) parts.push(`${failed} fehlgeschlagen`)
+  if (denied) parts.push(`${denied} abgelehnt`)
   return parts.join(' · ')
 }
 

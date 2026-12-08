@@ -12,8 +12,9 @@ import MessageMenu from './MessageMenu.vue'
 /**
  * An answer of the agent; a note between its steps (`commentary`) smaller, a proposed plan (Codex's
  * plan mode) framed. Its own component, so that only it follows the streaming text, not the whole
- * timeline. Once complete, hovering copies it; a right-click tells when it came and offers the rest
- * (MessageMenu). Chats it names (`#Name`, `[Titel](nexa-chat:ID)`) are marked and open with a click.
+ * timeline. Once complete, hovering copies or quotes it; a right-click (or „…“ there) tells when it came
+ * and offers the rest (MessageMenu). Chats it names (`#Name`, `[Titel](nexa-chat:ID)`) are marked and
+ * open with a click.
  */
 const props = defineProps<{ item: AssistantItem; sessionId?: string }>()
 
@@ -51,12 +52,14 @@ const copyLabel = computed(() => (props.item.phase === 'plan' ? 'Plan kopieren' 
         Plan
       </div>
       <Markdown :text="item.text" :streaming="item.streaming" :chats="chats" @chat="chatRefs.open" />
-      <!-- Over the top edge, where it takes no room from the answer. -->
+      <!-- Over the top edge, where it takes no room from the answer. Only once complete, as its menu. -->
       <MessageActions
         v-if="!item.streaming && item.text.trim()"
         class="absolute -top-3 right-0 rounded-md border bg-card px-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100"
         :text="item.text"
         :label="copyLabel"
+        :quote-into="sessionId"
+        more
       />
     </div>
   </MessageMenu>

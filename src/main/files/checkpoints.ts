@@ -34,6 +34,12 @@ const MAX_FIRST_FILES = 30_000
 const MAX_FIRST_BYTES = 500 * 1024 * 1024
 /** A folder found too big isn't counted again on every prompt. */
 const TOO_LARGE_RETRY_MS = 10 * 60_000
+/**
+ * Repositories inside a chat's folder (an app and its server side by side) kept as folders of their
+ * own, at most this many and this deep: each costs a snapshot at every prompt and turn's end.
+ */
+const MAX_NESTED = 20
+const MAX_NESTED_DEPTH = 3
 /** git's output held in memory at most (a blob batch, a listing). */
 const MAX_OUTPUT = 256 * 1024 * 1024
 /** Blobs read at once when files are restored. */
@@ -102,6 +108,19 @@ interface Entry {
   promptId: string
   at: number
   roots: RootEntry[]
+  /**
+   * The prompt went from the chat (an edit before it): not listed any more, but what its turn changed
+   * still counts when the files go back to before an earlier prompt; those files are still changed.
+   */
+  dropped?: true
+}
+
+/** A folder as `take` found it: its snapshot or why there is none, and the repositories inside it. */
+interface Taken {
+  root: string
+  before?: Snap
+  error?: string
+  nested: string[]
 }
 
 interface Undo {
@@ -136,7 +155,7 @@ export class Checkpoints {
   begin(sessionId: string, promptId: string, roots: readonly string[]): Promise<void> {
     return this.serial(`session:${sessionId}`, async () => {
       const data = await this.load(sessionId)
-      const snaps = await Promise.all(outermost(roots).map((root) => this.take(root)))
+      const snaps = await this.takeAll(roots)
       const last = data.list.at(-1)
       if (last && isOpen(last)) await this.close(last, new Map(snaps.map((s) => [folderKey(s.root), s])))
       data.list.push({ promptId, at: Date.now(), roots: snaps.map((s) => (s.before ? { root: s.root, before: s.before } : { root: s.root, error: s.error })) })
@@ -175,6 +194,7 @@ export class Checkpoints {
       const data = await this.load(sessionId)
       const prompts: PromptChanges[] = []
       for (const entry of data.list) {
+        if (entry.dropped) continue
         const open = isOpen(entry)
         const files: ChangedFile[] = []
         const skipped: string[] = []
@@ -193,7 +213,9 @@ export class Checkpoints {
           files.push(...(changes ?? []).map((c) => changed(r.root, c)))
           skipped.push(...changedSkipped(r.before, after).map((rel) => absolute(r.root, rel)))
         }
-        prompts.push({ promptId: entry.promptId, at: entry.at, open, files, skipped, ...(unavailable.length ? { unavailable: unavailable[0] } : {}) })
+        // One folder without a checkpoint (a big one, a nested repository that failed) leaves the others rewindable.
+        const reason = unavailable.length ? (entry.roots.some((r) => r.before) ? { missing: unavailable[0] } : { unavailable: unavailable[0] }) : {}
+        prompts.push({ promptId: entry.promptId, at: entry.at, open, files, skipped, ...reason })
       }
       const undo = data.undo ? { promptId: data.undo.promptId, at: data.undo.at, files: data.undo.roots.reduce((n, r) => n + r.rels.length, 0) } : null
       return { prompts, undo }
@@ -232,7 +254,7 @@ export class Checkpoints {
     return this.serial(`session:${sessionId}`, async () => {
       const data = await this.load(sessionId)
       const plan = await this.plan(data, promptId)
-      if (plan.unavailable && plan.roots.length === 0) throw new CheckpointError(plan.unavailable)
+      if (!plan.checkpointed) throw new CheckpointError(plan.unavailable ?? 'Für diesen Prompt gibt es keinen Checkpoint.')
       const failed: RewindResult['failed'] = []
       let files = 0
       for (const p of plan.roots) {
@@ -285,13 +307,17 @@ export class Checkpoints {
     await this.serial(`session:${to}`, () => this.save(to, data))
   }
 
-  /** After an edit: the checkpoints of prompts no longer in the chat go. */
+  /**
+   * After an edit: the prompts no longer in the chat are dropped. Their checkpoints stay, marked: the
+   * files their turns changed are still changed, and going back to before an earlier prompt puts them
+   * back too.
+   */
   keep(sessionId: string, promptIds: ReadonlySet<string>): Promise<void> {
     return this.serial(`session:${sessionId}`, async () => {
       const data = await this.load(sessionId)
-      const list = data.list.filter((e) => promptIds.has(e.promptId))
-      if (list.length === data.list.length) return
-      data.list = list
+      const gone = data.list.filter((e) => !e.dropped && !promptIds.has(e.promptId))
+      if (gone.length === 0) return
+      for (const entry of gone) entry.dropped = true
       await this.save(sessionId, data)
     })
   }
@@ -300,20 +326,59 @@ export class Checkpoints {
   // Snapshots
 
   /** A snapshot of `root`, or why there is none. */
-  private async take(root: string): Promise<{ root: string; before?: Snap; error?: string }> {
+  private async take(root: string): Promise<Taken> {
     try {
-      return { root, before: await this.snapshot(root) }
+      const { snap, nested } = await this.scan(root)
+      return { root, before: snap, nested }
     } catch (error) {
       if (!(error instanceof CheckpointError)) console.warn('[checkpoints] snapshot failed', root, error)
-      return { root, error: error instanceof CheckpointError ? error.message : 'Der Checkpoint ließ sich nicht anlegen.' }
+      return { root, error: error instanceof CheckpointError ? error.message : 'Der Checkpoint ließ sich nicht anlegen.', nested: [] }
     }
+  }
+
+  /**
+   * Snapshots of the chat's folders and of the repositories inside them. git shows a repository within
+   * a folder only as `sub/`, never its files: without a folder of its own in the checkpoint, nothing the
+   * agent changes in it would come back. One that can't be kept (too big) is left out, not the prompt.
+   */
+  private async takeAll(roots: readonly string[]): Promise<Taken[]> {
+    const all: Taken[] = []
+    const seen = new Set<string>()
+    let level = outermost(roots)
+    let nested = 0
+    for (let depth = 0; level.length > 0 && depth <= MAX_NESTED_DEPTH; depth++) {
+      const taken = await Promise.all(level.map((root) => this.take(root)))
+      level = []
+      for (const t of taken) {
+        if (depth > 0 && !t.before) {
+          console.warn('[checkpoints] repository inside the folder left out', t.root, t.error)
+          continue
+        }
+        all.push(t)
+        for (const sub of t.nested) {
+          if (seen.has(folderKey(sub))) continue
+          seen.add(folderKey(sub))
+          if (++nested > MAX_NESTED) {
+            if (nested === MAX_NESTED + 1) console.warn('[checkpoints] too many repositories inside the folder, the rest left out', t.root)
+            continue
+          }
+          level.push(sub)
+        }
+      }
+    }
+    return all
   }
 
   /**
    * The folder as it is: the files git doesn't ignore, each up to `MAX_FILE_BYTES`, written into the
    * shadow repository's index (unchanged ones by their stat, as `git status` does) and from there as a tree.
    */
-  snapshot(root: string): Promise<Snap> {
+  async snapshot(root: string): Promise<Snap> {
+    return (await this.scan(root)).snap
+  }
+
+  /** `snapshot`, with the repositories inside the folder, which it leaves to snapshots of their own. */
+  private scan(root: string): Promise<{ snap: Snap; nested: string[] }> {
     const why = unsafeRoot(root)
     if (why) return Promise.reject(new CheckpointError(why))
     const key = folderKey(root)
@@ -333,6 +398,12 @@ export class Checkpoints {
       let bytes = 0
       // An untracked folder that is a repository of its own comes as `sub/`: its files are its own.
       const files = others.filter((rel) => !rel.endsWith('/') && isSafeRel(rel))
+      const nested: string[] = []
+      for (const rel of others) {
+        if (!rel.endsWith('/') || !isSafeRel(rel.slice(0, -1))) continue
+        const dir = absolute(root, rel.slice(0, -1))
+        if (await isNestedRepo(dir)) nested.push(dir)
+      }
       if (first && files.length > MAX_FIRST_FILES) throw this.large(key, 'Der Ordner hat zu viele Dateien für Checkpoints (über 30.000).')
       const known = new Set(modified)
       await pool([...files, ...modified.filter((rel) => isSafeRel(rel))], 32, async (rel) => {
@@ -356,7 +427,7 @@ export class Checkpoints {
       if (drop.length) await gitOk(repo, root, ['update-index', '--force-remove', '-z', '--stdin'], joinZ(drop), 120_000)
       const tree = (await gitOk(repo, root, ['write-tree'])).toString('utf8').trim()
       skipped.sort((a, b) => a.rel.localeCompare(b.rel))
-      return skipped.length ? { tree, skipped } : { tree }
+      return { snap: skipped.length ? { tree, skipped } : { tree }, nested: nested.sort() }
     })
   }
 
@@ -434,8 +505,9 @@ export class Checkpoints {
    * prompt's turn or a later one that differ now from how they were before it.
    */
   private async plan(data: SessionFile, promptId: string) {
-    const at = data.list.findIndex((e) => e.promptId === promptId)
+    const at = data.list.findIndex((e) => e.promptId === promptId && !e.dropped)
     if (at < 0) throw new CheckpointError('Für diesen Prompt gibt es keinen Checkpoint.')
+    // Dropped prompts after it too: what their turns changed is in the files as well.
     const entries = data.list.slice(at)
     if (entries.some(isOpen)) throw new CheckpointError('Der Chat arbeitet noch an diesem Prompt.')
     const roots: { root: string; repo: string; target: string; current: string; files: RewindFile[] }[] = []
@@ -463,7 +535,7 @@ export class Checkpoints {
         .map((c) => ({ ...changed(first.root, c), outside: outside.has(c.rel) }))
       roots.push({ root: first.root, repo, target: first.before.tree, current: now.tree, files })
     }
-    return { roots, skipped: [...new Set(skipped)], unavailable }
+    return { roots, skipped: [...new Set(skipped)], unavailable, checkpointed: entries[0]!.roots.some((r) => r.before) }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -663,6 +735,20 @@ export function unsafeRoot(root: string, home = homedir()): string | null {
   const big = [home, ...['Desktop', 'Documents', 'Downloads', 'OneDrive', 'Pictures', 'Videos', 'Music'].map((d) => join(home, d))]
   if (big.some((dir) => folderKey(dir) === key)) return 'Für den Benutzerordner und seine großen Ordner legt Nexa keine Checkpoints an.'
   return null
+}
+
+/**
+ * A folder that is a repository of its own: a `.git` folder, or the `.git` file of a submodule. A linked
+ * worktree (`.claude/worktrees/…`) is not: its chat has a folder and checkpoints of its own.
+ */
+async function isNestedRepo(dir: string): Promise<boolean> {
+  const dotGit = join(dir, '.git')
+  const st = await stat(dotGit).catch(() => null)
+  if (!st) return false
+  if (st.isDirectory()) return true
+  const text = await readFile(dotGit, 'utf8').catch(() => '')
+  const gitdir = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim()
+  return !!gitdir && !/[\\/]worktrees[\\/]/.test(gitdir)
 }
 
 function isOpen(entry: Entry): boolean {

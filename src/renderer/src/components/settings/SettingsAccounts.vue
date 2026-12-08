@@ -66,7 +66,7 @@ async function refresh(): Promise<void> {
     <SettingsSection
       anchor="accounts.claude"
       title="Claude Code"
-      description="Browser-Login, Long-lived Token oder API-Key – jeder Account mit eigenem Konfigurationsordner."
+      description="Browser-Login, Langzeit-Token oder API-Key – jeder Account mit eigenem Konfigurationsordner."
     >
       <template #actions>
         <Button variant="ghost" size="sm" :disabled="refreshing" @click="refresh">

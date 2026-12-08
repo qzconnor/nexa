@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatItem, ToolItem } from '@shared/chat'
-import { chatBlocks, nexaToolView, toolSummary } from './tools'
+import type { AgentItem, ChatItem, InteractionItem, ToolItem } from '@shared/chat'
+import { chatBlocks, nexaToolView, toolSummary, waitingAgents } from './tools'
 
 const tool = (patch: Partial<ToolItem>): ToolItem => ({
   kind: 'tool',
@@ -57,6 +57,43 @@ describe('nexaToolView', () => {
 describe('toolSummary', () => {
   it('doesn’t count Claude loading Nexa’s tools', () => {
     expect(toolSummary([loads('select:mcp__nexa__render_chart'), tool({ tool: 'bash' })])).toBe('1 Befehl')
+  })
+
+  it('counts failed and refused calls, which a folded group would hide', () => {
+    const tools = [tool({ tool: 'bash', status: 'error' }), tool({ tool: 'bash' }), tool({ tool: 'read', status: 'denied' }), tool({ tool: 'bash', status: 'running' })]
+    expect(toolSummary(tools)).toBe('3 Befehle · 1 Datei gelesen · 1 fehlgeschlagen · 1 abgelehnt')
+  })
+})
+
+describe('questions of subagents', () => {
+  const agent = (id: string, parentId?: string): AgentItem => ({ kind: 'agent', id, ts: 0, provider: 'claude', parentId, agentType: 'Explore', description: id, status: 'running', startedAt: 0 })
+  const ask = (id: string, parentId: string | undefined, state: InteractionItem['state'] = 'pending'): InteractionItem => ({
+    kind: 'interaction',
+    id,
+    ts: 0,
+    provider: 'claude',
+    parentId,
+    state,
+    request: { type: 'permission', toolName: 'Bash', title: 'Bash', options: [] },
+  })
+  const ids = (items: ChatItem[], parentId: string | null) => chatBlocks(items, parentId, true).map((b) => (b.type === 'item' ? b.item.id : b.id))
+
+  it('shows an open question of an agent in every thread above it, an answered one only in its own', () => {
+    const items: ChatItem[] = [agent('a'), agent('b', 'a'), ask('q', 'b'), ask('old', 'b', 'answered')]
+    expect(ids(items, null)).toEqual(['a', 'q'])
+    expect(ids(items, 'a')).toEqual(['b', 'q'])
+    expect(ids(items, 'b')).toEqual(['q', 'old'])
+  })
+
+  it('keeps a question out of threads it doesn’t run below', () => {
+    const items: ChatItem[] = [agent('a'), agent('b'), ask('q', 'b'), ask('main', undefined)]
+    expect(ids(items, 'a')).toEqual([])
+    expect(ids(items, 'b')).toEqual(['q'])
+  })
+
+  it('marks the agent that asks and the agents it runs in as waiting', () => {
+    expect(waitingAgents([agent('a'), agent('b', 'a'), agent('c'), ask('q', 'b')])).toEqual(new Set(['b', 'a']))
+    expect(waitingAgents([agent('a'), ask('q', 'a', 'answered'), ask('main', undefined)])).toEqual(new Set())
   })
 })
 

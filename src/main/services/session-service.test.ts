@@ -317,6 +317,91 @@ describe('SessionService.send while the agent works', () => {
   })
 })
 
+describe('SessionService when its CLI ends', () => {
+  async function running() {
+    let sink: RunSink | null = null
+    const run = { alive: true, send: async () => {}, stop: async () => {} } as unknown as AgentRun
+    const sessions = await start([meta('chat', {})], {
+      start: async (_options, s) => {
+        sink = s
+        return run
+      },
+    })
+    let runtime: SessionRuntime | null = null
+    sessions.on('event', (event: { type: string; runtime?: SessionRuntime }) => {
+      if (event.type === 'runtime') runtime = event.runtime!
+    })
+    await sessions.send('chat', { text: 'erste' })
+    sink!.runtime({ status: 'running' })
+    const items = async () => (await sessions.history('chat'))!.items as ChatItem[]
+    return { sessions, sink: sink!, items, runtime: () => runtime! }
+  }
+
+  const agent = (patch: Partial<ChatItem> = {}) =>
+    ({ kind: 'agent', id: 'a1', ts: 1, provider: 'claude', agentType: 'Explore', description: 'Sucht', status: 'running', startedAt: 1, ...patch }) as ChatItem
+
+  it('stops a CLI that came up only after the chat was stopped, and keeps the prompt for the next one', async () => {
+    let up: ((run: AgentRun) => void) | null = null
+    const stopped = vi.fn(async () => {})
+    const sent: RunInput[] = []
+    const run = { alive: true, send: async (input: RunInput) => void sent.push(input), stop: stopped } as unknown as AgentRun
+    const sessions = await start([meta('chat', {})], { start: () => new Promise<AgentRun>((resolve) => (up = resolve)) })
+
+    const sending = sessions.send('chat', { text: 'erste' })
+    await vi.waitFor(() => expect(up).not.toBeNull())
+    const stopping = sessions.stop('chat')
+    up!(run)
+    await stopping
+    await sending
+
+    expect(stopped).toHaveBeenCalled()
+    expect(sent).toEqual([])
+    const items = (await sessions.history('chat'))!.items as ChatItem[]
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'erste', undelivered: true })
+    expect(items[1]).toMatchObject({ kind: 'notice', text: 'Der Prompt kam nicht mehr bei Claude Code an' })
+  })
+
+  it('leaves nothing running or streaming, and keeps the text it cut off', async () => {
+    const { sink, items, runtime } = await running()
+    sink.item({ kind: 'assistant', id: 'm1', ts: 2, provider: 'claude', text: 'Halbe Antw', streaming: true })
+    sink.item({ kind: 'tool', id: 't1', ts: 3, provider: 'claude', tool: 'bash', name: 'Bash', title: 'Befehl', status: 'running', startedAt: 3 })
+    sink.item(agent({ activity: 'Liest' }))
+    sink.item({ kind: 'interaction', id: 'i1', ts: 4, provider: 'claude', state: 'pending', request: { type: 'permission', toolName: 'Bash', title: 'Befehl', options: [] } })
+    sink.exited()
+
+    const after = await items()
+    expect(after.find((i) => i.id === 'm1')).toMatchObject({ streaming: false, text: 'Halbe Antw' })
+    expect(after.find((i) => i.id === 't1')).toMatchObject({ status: 'denied' })
+    expect(after.find((i) => i.id === 'a1')).toMatchObject({ status: 'stopped', activity: undefined })
+    expect(after.find((i) => i.id === 'i1')).toMatchObject({ state: 'cancelled' })
+
+    // A line the ended CLI still wrote doesn't make the chat work again.
+    sink.runtime({ status: 'running', turnStartedAt: 5 })
+    expect(runtime()).toMatchObject({ status: 'idle' })
+
+    await service!.dispose()
+    expect(await readFile(join(dataDir, 'sessions', 'chat.jsonl'), 'utf8')).toContain('Halbe Antw')
+  })
+
+  it('writes a subagent’s steps to the transcript only with its next real change', async () => {
+    const { sessions, sink, items } = await running()
+    sink.item(agent())
+    sink.item(agent({ activity: 'Liest a.ts', toolCount: 1 }))
+    sink.item(agent({ activity: 'Liest b.ts', toolCount: 2 }))
+
+    expect((await items()).find((i) => i.id === 'a1')).toMatchObject({ activity: 'Liest b.ts', toolCount: 2 })
+
+    sink.item(agent({ status: 'done', result: 'Gefunden', toolCount: 2, endedAt: 9 }))
+    await sessions.dispose()
+    const lines = (await readFile(join(dataDir, 'sessions', 'chat.jsonl'), 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as ChatItem)
+      .filter((i) => i.id === 'a1')
+    expect(lines.map((i) => i.kind === 'agent' && i.status)).toEqual(['running', 'done'])
+  })
+})
+
 describe('SessionService read and unread', () => {
   it('keeps a finished turn unread until a window shows the chat, and lists it in the inbox meanwhile', async () => {
     let sink: RunSink | null = null

@@ -27,7 +27,7 @@ const accounts = useAccountsStore()
 const KIND_INFO: Record<ProviderId, Partial<Record<CreatableAccountKind, string>>> = {
   claude: {
     oauth: 'Eigener Konfigurationsordner, Anmeldung im Browser über „claude auth login“. Claude Code erneuert den Token selbst; die Limits zeigt Nexa live.',
-    token: 'Long-lived Token aus „claude setup-token“, Claude Code bekommt ihn als CLAUDE_CODE_OAUTH_TOKEN. Ein Jahr gültig; die Limits kommen mit der nächsten Antwort.',
+    token: 'Langzeit-Token aus „claude setup-token“, Claude Code bekommt ihn als CLAUDE_CODE_OAUTH_TOKEN. Ein Jahr gültig; die Limits kommen mit der nächsten Antwort.',
     apiKey: 'Anthropic-API-Key aus der Console, Claude Code bekommt ihn als ANTHROPIC_API_KEY. Abrechnung nach Verbrauch.',
   },
   codex: {

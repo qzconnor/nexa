@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { enabledProviders, offeredProviders, providerTogglePatch } from '@shared/providers'
 import type { CommandOption, ModelDefaults, ModelOption, ProviderStatus, ProviderUsage } from '@shared/types'
+import { errorMessage } from '@/lib/errors'
 import { apiOf, scopedStore } from './device'
 import { useSettingsStore } from './settings'
 
@@ -16,6 +17,8 @@ export const useProvidersStore = scopedStore('providers', (device) => {
   const statuses = ref<ProviderStatus[]>([])
   const usage = ref<ProviderUsage[]>([])
   const models = ref<Partial<Record<ProviderId, ModelOption[]>>>({})
+  /** Why a CLI's models couldn't be listed, in words; gone with the next try. */
+  const modelErrors = ref<Partial<Record<ProviderId, string>>>({})
   const detecting = ref(false)
   const loading = new Map<ProviderId, Promise<ModelOption[]>>()
 
@@ -79,13 +82,18 @@ export const useProvidersStore = scopedStore('providers', (device) => {
   function loadModels(id: ProviderId): Promise<ModelOption[]> {
     let pending = loading.get(id)
     if (!pending) {
+      if (modelErrors.value[id]) modelErrors.value = { ...modelErrors.value, [id]: undefined }
       pending = api.providers
         .models(id)
         .then((list) => {
           models.value = { ...models.value, [id]: list }
           return list
         })
-        .catch(() => [] as ModelOption[])
+        .catch((error) => {
+          // Else the list would show „loading“ for good, with no way to try again.
+          modelErrors.value = { ...modelErrors.value, [id]: errorMessage(error) }
+          return [] as ModelOption[]
+        })
         .finally(() => loading.delete(id))
       loading.set(id, pending)
     }
@@ -126,6 +134,7 @@ export const useProvidersStore = scopedStore('providers', (device) => {
     statuses,
     usage,
     models,
+    modelErrors,
     detecting,
     checked,
     installed,

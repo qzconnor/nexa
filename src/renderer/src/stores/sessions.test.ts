@@ -84,6 +84,32 @@ describe('unread chats', () => {
   })
 })
 
+describe('a chat that fails to open', () => {
+  async function store() {
+    const { useSessionsStore } = await import('./sessions')
+    const sessions = useSessionsStore(null)
+    api.sessions.list.mockResolvedValueOnce([meta('s1'), meta('s2')])
+    await sessions.load()
+    return sessions
+  }
+
+  it('leaves the chat on screen before it', async () => {
+    const sessions = await store()
+    await sessions.open('s1')
+    api.sessions.open.mockRejectedValueOnce(new Error('kaputt'))
+    await expect(sessions.open('s2')).rejects.toThrow('kaputt')
+    expect(sessions.activeId).toBe('s1')
+    expect(sessions.chats.has('s2')).toBe(false)
+  })
+
+  it('leaves the start page without one before it', async () => {
+    const sessions = await store()
+    api.sessions.open.mockRejectedValueOnce(new Error('kaputt'))
+    await expect(sessions.open('s2')).rejects.toThrow('kaputt')
+    expect(sessions.activeId).toBeNull()
+  })
+})
+
 describe('a long chat of another device', () => {
   /** The chat `r1` there: 5 items, of which the newest 2 come when it opens. */
   async function openRemote() {

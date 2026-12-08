@@ -13,15 +13,18 @@ import { attempt } from '@/lib/errors'
 import { formatAhead, formatReset } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
+import { useDevice } from '@/stores/device'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
+import { useUiStore } from '@/stores/ui'
 
 /**
  * Above the composer of a chat that stopped at its account's limit: when the limit resets and
  * „Am Reset fortsetzen“, and the other accounts of its CLI to go on with right away („Weiter mit …“:
  * switch and the continue prompt). While the chat waits to go on by itself (the user asked, or the
  * automatic account switch found no free account), when and with which account, and „Nicht fortsetzen“.
+ * Without any of these ways on, „Accounts verwalten …“.
  */
 const props = defineProps<{
   sessionId: string
@@ -37,6 +40,8 @@ const accounts = useAccountsStore()
 const providers = useProvidersStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
+const ui = useUiStore()
+const device = useDevice()
 const now = useClock(15_000)
 const changing = ref(false)
 /** The account „Weiter mit …“ switches to right now. */
@@ -88,6 +93,17 @@ const choices = computed<Choice[]>(() => {
       return { account, apiKey: account.kind === 'apiKey', full: free && free.at > now.value ? free : null }
     })
     .sort((a, b) => rank(a) - rank(b))
+})
+
+/**
+ * Nothing here goes on: the account doesn't wait for a reset (an API key) and no other is free to
+ * take over, or the chat waits for an account and none is signed in. The accounts are the way on;
+ * another device's are in its own settings.
+ */
+const manage = computed(() => {
+  if (device) return false
+  if (resume.value) return resume.value.at === null
+  return atLimit.value && !canWait.value && !choices.value.length
 })
 
 const prompt = computed(() => settings.settings.chat.continuePrompt.trim() || DEFAULT_CONTINUE_PROMPT)
@@ -156,6 +172,9 @@ async function continueWith(accountId: string): Promise<void> {
         >
           <Spinner v-if="changing" data-icon="inline-start" />
           Am Reset fortsetzen
+        </Button>
+        <Button v-if="manage" variant="outline" size="xs" v-tooltip="'Einen Account anmelden oder hinzufügen'" @click="ui.openSettings('accounts')">
+          Accounts verwalten …
         </Button>
       </div>
       <div v-if="atLimit && choices.length" class="mt-1.5 mb-0.5 flex flex-wrap items-center gap-1.5 pl-5.5">

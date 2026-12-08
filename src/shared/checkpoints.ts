@@ -29,8 +29,10 @@ export interface PromptChanges {
   files: ChangedFile[]
   /** Files left out of the checkpoints (too big, links), absolute. */
   skipped: string[]
-  /** Why a folder has no checkpoints (too big, the user's home folder), in words. */
+  /** Why none of its folders has a checkpoint (too big, the user's home folder), in words: it can't be rewound. */
   unavailable?: string
+  /** Why some of its folders have none, while others do: those stay as they are when it is rewound. */
+  missing?: string
 }
 
 /** The count a turn shows below itself (`TurnItem.fileChanges`). */

@@ -7,8 +7,8 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 
-/** How long „Rückgängig“ brings deleted chats back, as in the Claude Manager. */
-const UNDO_MS = 8000
+/** How long „Rückgängig“ brings deleted (or archived) chats back, as in the Claude Manager. */
+export const UNDO_MS = 8000
 
 /**
  * Deleting chats: they leave every list at once and go for good when the toast does, unless
@@ -55,7 +55,7 @@ export function useChatRemoval(device?: string | null) {
       sessions.unhide(ids)
       if (shown && !sessions.activeId && ui.view === 'home') {
         ui.view = 'chat'
-        void attempt(() => sessions.open(shown), 'Session ließ sich nicht öffnen')
+        void attempt(() => sessions.open(shown), 'Chat ließ sich nicht öffnen')
       }
     }
     const description = [withCli ? 'Die Unterhaltungen der CLIs kommen in den Papierkorb.' : '', worktreeNote(worktrees, going.length === 1)].filter(Boolean).join(' ')

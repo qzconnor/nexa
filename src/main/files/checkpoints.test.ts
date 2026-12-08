@@ -1,11 +1,15 @@
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Checkpoints, isSafeRel, unsafeRoot } from './checkpoints'
 
 // Each test runs a dozen real git processes: 1–2 s, but on a busy Windows runner well over 5.
 vi.setConfig({ testTimeout: 20_000 })
+
+const run = promisify(execFile)
 
 let base: string
 let root: string
@@ -175,11 +179,75 @@ describe('Checkpoints', () => {
     expect(await stat(join(base, 'data', 'repos')).then((s) => s.isDirectory())).toBe(true)
   })
 
+  it('keeps the files of repositories inside the folder', async () => {
+    // A folder of several repositories (an app and its server): git shows each only as `app/`.
+    await mkdir(join(root, 'app', 'src'), { recursive: true })
+    await run('git', ['init', '--quiet'], { cwd: join(root, 'app') })
+    await writeFile(join(root, 'app', 'src', 'main.ts'), 'before\n')
+    await store.begin('s1', 'p1', [root])
+    await writeFile(join(root, 'app', 'src', 'main.ts'), 'after\n')
+    await writeFile(join(root, 'app', 'made.ts'), 'made\n')
+    await store.end('s1')
+    const { prompts } = await store.changes('s1')
+    expect(prompts[0]!.files.map((f) => [f.path, f.status])).toEqual([
+      [join(root, 'app', 'made.ts'), 'added'],
+      [join(root, 'app', 'src', 'main.ts'), 'modified'],
+    ])
+    await store.rewind('s1', 'p1')
+    expect(await read('app/src/main.ts')).toBe('before\n')
+    expect(await gone('app/made.ts')).toBe(true)
+  })
+
+  it('leaves the worktrees of other chats in the folder alone', async () => {
+    const git = (...args: string[]) => run('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root })
+    await git('init', '--quiet')
+    await git('add', '.')
+    await git('commit', '--quiet', '-m', 'init')
+    await git('worktree', 'add', '--quiet', join('.claude', 'worktrees', 'w'))
+    await store.begin('s1', 'p1', [root])
+    await writeFile(join(root, '.claude', 'worktrees', 'w', 'src', 'a.ts'), 'the other chat’s\n')
+    await writeFile(join(root, 'src', 'a.ts'), 'this chat’s\n')
+    await store.end('s1')
+    const { prompts } = await store.changes('s1')
+    expect(prompts[0]!.files.map((f) => f.rel)).toEqual(['src/a.ts'])
+  })
+
+  it('rewinds what prompts changed that an edit took out of the chat', async () => {
+    await store.begin('s1', 'p1', [root])
+    await writeFile(join(root, 'src', 'a.ts'), 'first\n')
+    await store.end('s1')
+    await store.begin('s1', 'p2', [root])
+    await writeFile(join(root, 'old.ts'), 'from the prompt that was edited\n')
+    await store.end('s1')
+    // p2 edited: it goes from the chat, the new p3 takes its place.
+    await store.keep('s1', new Set(['p1']))
+    await store.begin('s1', 'p3', [root])
+    await writeFile(join(root, 'new.ts'), 'from the edited prompt\n')
+    await store.end('s1')
+    expect((await store.changes('s1')).prompts.map((p) => p.promptId)).toEqual(['p1', 'p3'])
+    await store.rewind('s1', 'p1')
+    expect(await read('src/a.ts')).toBe('one\ntwo\nthree\n')
+    expect(await gone('new.ts')).toBe(true)
+    expect(await gone('old.ts')).toBe(true)
+  })
+
   it('marks a folder it can’t take a checkpoint of', async () => {
     await store.begin('s1', 'p1', [join(base, 'missing')])
     const { prompts } = await store.changes('s1')
     expect(prompts[0]!.unavailable).toBe('Den Ordner gibt es nicht mehr.')
     await expect(store.rewind('s1', 'p1')).rejects.toThrow('Den Ordner gibt es nicht mehr.')
+  })
+
+  it('rewinds the folders with a checkpoint when another one has none', async () => {
+    await store.begin('s1', 'p1', [root, join(base, 'missing')])
+    await writeFile(join(root, 'src', 'a.ts'), 'changed\n')
+    await store.end('s1')
+
+    const { prompts } = await store.changes('s1')
+    expect(prompts[0]).toMatchObject({ missing: 'Den Ordner gibt es nicht mehr.' })
+    expect(prompts[0]).not.toHaveProperty('unavailable')
+    await store.rewind('s1', 'p1')
+    expect(await read('src/a.ts')).toBe('one\ntwo\nthree\n')
   })
 })
 

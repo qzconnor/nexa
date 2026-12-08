@@ -194,6 +194,30 @@ describe('ClaudeRun prompts', () => {
   })
 })
 
+describe('ClaudeRun after a stop without a turn', () => {
+  it('reports how the next turn ended instead of taking it for stopped', async () => {
+    const turns: ChatItem[] = []
+    const sink: RunSink = {
+      item: (item) => void (item.kind === 'turn' && turns.push(item)),
+      delta: () => {},
+      runtime: () => {},
+      cliSession: () => {},
+      usage: () => {},
+      taken: () => {},
+      exited: () => {},
+    }
+    const run = new ClaudeRun(binary, options, sink)
+    const stream = (message: unknown) => fake.options!.onMessage(message)
+    // Esc while nothing runs: Claude Code ends no turn for it, so no result comes.
+    void run.interrupt()
+
+    await run.send({ id: 'p1', text: 'Aufgabe' })
+    stream({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded', duration_ms: 10 })
+
+    expect(turns).toEqual([expect.objectContaining({ status: 'error', error: expect.stringContaining('529') })])
+  })
+})
+
 describe('ClaudeRun at a limit', () => {
   let turns: ChatItem[]
   const stream = (message: unknown) => fake.options!.onMessage(message)

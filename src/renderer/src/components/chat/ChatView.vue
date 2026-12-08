@@ -3,25 +3,13 @@ import {
   ArrowDownIcon,
   BotIcon,
   ChevronRightIcon,
-  CopyIcon,
-  FileDownIcon,
-  FolderOpenIcon,
   FolderTreeIcon,
-  GitForkIcon,
-  InfoIcon,
   MonitorIcon,
   MoreHorizontalIcon,
-  PencilIcon,
-  PowerIcon,
-  RefreshCwIcon,
-  RotateCcwIcon,
   RotateCwIcon,
-  SearchIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
-  SquareTerminalIcon,
   TerminalIcon,
-  Trash2Icon,
   TriangleAlertIcon,
 } from '@lucide/vue'
 import { useElementSize, useEventListener } from '@vueuse/core'
@@ -29,6 +17,7 @@ import { toast } from 'vue-sonner'
 import { computed, nextTick, ref, watch } from 'vue'
 import { PROVIDER_IDS, type AgentItem, type ChatItem, type TodoItem } from '@shared/chat'
 import type { ChatChanges } from '@shared/checkpoints'
+import { SHORTCUTS } from '@shared/shortcuts'
 import type { SessionUpdateInput } from '@shared/types'
 import { PROVIDERS } from '@shared/providers'
 import BrowserFind from '@/components/browser/BrowserFind.vue'
@@ -40,16 +29,7 @@ import DiffView from '@/components/files/DiffView.vue'
 import FileTreePanel from '@/components/files/FileTreePanel.vue'
 import TerminalPanel from '@/components/terminal/TerminalPanel.vue'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatActions } from '@/composables/useChatActions'
@@ -59,6 +39,7 @@ import { useDomFind } from '@/composables/useDomFind'
 import { provideProjectPath } from '@/composables/useProjectPath'
 import { useStickToBottom } from '@/composables/useStickToBottom'
 import type { AppCommand } from '@/lib/chat-commands'
+import { chatMenu, type ChatAction } from '@/lib/chat-menu'
 import { isChatWindow } from '@/lib/chat-window'
 import { attempt } from '@/lib/errors'
 import { andList, formatDuration } from '@/lib/format'
@@ -79,6 +60,7 @@ import { useTerminalsStore } from '@/stores/terminals'
 import { useUiStore } from '@/stores/ui'
 import AgentDock from './AgentDock.vue'
 import AgentThread from './AgentThread.vue'
+import ChatMenuItems from './ChatMenuItems.vue'
 import ChatSkeleton from './ChatSkeleton.vue'
 import ChatStatusDialog from './ChatStatusDialog.vue'
 import PromptChangesDialog from './PromptChangesDialog.vue'
@@ -289,8 +271,15 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   const inComposer = !!target?.closest('[data-composer]')
   if (inComposer ? event.defaultPrevented || browsers.fullscreen || !!document.querySelector('[role="menu"], [role="dialog"], [role="listbox"]') : escapeTaken(event)) return
   event.preventDefault()
-  void attempt(() => sessions.interrupt(meta.value!.id), 'Anhalten fehlgeschlagen')
+  void stop()
 })
+
+/** Stops the agent's turn, from Esc or the composer's button; false when that failed (the toast says why). */
+async function stop(): Promise<boolean> {
+  const id = meta.value?.id
+  if (!id) return false
+  return (await attempt(() => sessions.interrupt(id).then(() => true), 'Anhalten fehlgeschlagen')) ?? false
+}
 
 /**
  * Text streams where the timeline shows it. A block begins empty (and a thought is left out with the
@@ -332,6 +321,8 @@ watch(
     mainScroll = null
     ui.agentId = null
     ui.shellId = null
+    // A title being typed was the chat's before: it doesn't go to this one.
+    renaming.value = false
     await nextTick()
     scrollToBottom()
   },
@@ -376,14 +367,15 @@ async function syncNow(): Promise<void> {
   else if (taken) scrollToBottom(true)
 }
 
-async function send(input: { text: string; images: string[] }): Promise<void> {
+/** Whether the prompt went: when not, the composer puts it back into its field (the toast says why). */
+async function send(input: { text: string; images: string[] }): Promise<boolean> {
   const id = meta.value?.id
-  if (!id) return
+  if (!id) return false
   // The answer comes in the main chat.
   mainScroll = null
   ui.agentId = null
   scrollToBottom()
-  await attempt(() => sessions.send(id, input), 'Senden fehlgeschlagen')
+  return (await attempt(() => sessions.send(id, input).then(() => true), 'Senden fehlgeschlagen')) ?? false
 }
 
 /** A command from the shell mode (`!`): it shows in the main chat with its output. */
@@ -482,9 +474,11 @@ async function startRename(): Promise<void> {
   titleInput.value?.select()
 }
 function finishRename(save: boolean): void {
+  // Esc takes the field away, and Chromium then reports its blur too: the first of the two counts.
+  if (!renaming.value) return
   renaming.value = false
   if (save && meta.value && title.value.trim() && title.value.trim() !== meta.value.title) {
-    void attempt(() => sessions.update(meta.value!.id, { title: title.value.trim() }))
+    void attempt(() => sessions.update(meta.value!.id, { title: title.value.trim() }), 'Umbenennen fehlgeschlagen')
   }
 }
 
@@ -492,8 +486,64 @@ function openFolder(): void {
   if (cwd.value) void window.api.app.openPath(cwd.value)
 }
 
-function remove(): void {
-  if (meta.value) void chatActions.remove(meta.value)
+// ── „Mehr“: the actions of the chat, as its row in the sidebar has them (lib/chat-menu.ts) ──
+
+const menu = computed(() =>
+  meta.value
+    ? chatMenu({
+        where: 'header',
+        pinned: !!meta.value.pinned,
+        archived: !!meta.value.archived,
+        remote: !!device,
+        working: busy.value,
+        connected: runtime.value.connected,
+        window: isChatWindow ? 'own' : 'main',
+        hasProject: !!project.value,
+        syncNames: syncable.value ? syncNames.value : '',
+        findOff: !!diff.value,
+        restarting: restarting.value,
+      })
+    : [],
+)
+
+/**
+ * The action put the keyboard somewhere, into the title or the search: the closing menu mustn't take
+ * it back to its button (the title's blur would save it at once).
+ */
+let menuMovedFocus = false
+function keepMenuFocus(event: Event): void {
+  if (menuMovedFocus) event.preventDefault()
+  menuMovedFocus = false
+}
+
+/** What only the chat on screen does here (renaming in place, its search …); the rest as the sidebar does it. */
+function runMenu(action: ChatAction): void {
+  const current = meta.value
+  if (!current) return
+  switch (action) {
+    case 'rename':
+      menuMovedFocus = true
+      return void startRename()
+    case 'find':
+      menuMovedFocus = true
+      return openFind()
+    case 'changes':
+      return openChanges()
+    case 'open-folder':
+      return openFolder()
+    case 'start-commands':
+      ui.startCommandsProject = current.projectId
+      return
+    case 'status':
+      statusOpen.value = true
+      return
+    case 'sync':
+      return void syncNow()
+    case 'restart':
+      return void restart()
+    default:
+      chatActions.runMenu(current, action)
+  }
 }
 
 // ── A window of its own: out of the main window, or back into it ──
@@ -647,7 +697,7 @@ async function jumpToPrompt(id: string): Promise<void> {
           :aria-label="treeShown ? 'Dateien ausblenden' : 'Dateien zeigen'"
           :aria-pressed="treeShown"
           :disabled="!treeTarget"
-          v-tooltip="`${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (Strg+Umschalt+E)`"
+          v-tooltip="`${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (${SHORTCUTS.files.keys})`"
           @click="fileTree.toggle(meta.id)"
         >
           <!-- Not PanelLeft: that is the sidebar's, in the title bar just above. -->
@@ -706,7 +756,7 @@ async function jumpToPrompt(id: string): Promise<void> {
             :aria-label="terminalOpen ? 'Terminal ausblenden' : 'Terminal öffnen'"
             :aria-pressed="terminalOpen"
             :disabled="!project"
-            v-tooltip.bottom="`${terminalOpen ? 'Terminal ausblenden' : 'Terminal im Ordner des Chats'} (Strg+Ö)`"
+            v-tooltip.bottom="`${terminalOpen ? 'Terminal ausblenden' : 'Terminal im Ordner des Chats'} (${SHORTCUTS.terminal.keys})`"
             @click="terminals.toggle(meta.id)"
           >
             <TerminalIcon />
@@ -737,43 +787,8 @@ async function jumpToPrompt(id: string): Promise<void> {
                 <MoreHorizontalIcon />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Chat</DropdownMenuLabel>
-                <DropdownMenuItem @select="startRename"><PencilIcon /> Umbenennen</DropdownMenuItem>
-                <DropdownMenuItem :disabled="busy" @select="chatActions.fork(meta.id)"><GitForkIcon /> Chat abzweigen</DropdownMenuItem>
-                <DropdownMenuItem v-if="!device" @select="popOut">
-                  <SquareArrowDownLeftIcon v-if="isChatWindow" />
-                  <SquareArrowOutUpRightIcon v-else />
-                  {{ popOutLabel }}
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Verlauf</DropdownMenuLabel>
-                <DropdownMenuItem :disabled="!!diff" @select="openFind"><SearchIcon /> Im Chat suchen <DropdownMenuShortcut>Strg+F</DropdownMenuShortcut></DropdownMenuItem>
-                <DropdownMenuItem @select="chatActions.copyLastAnswer(meta.id)"><CopyIcon /> Letzte Antwort kopieren</DropdownMenuItem>
-                <DropdownMenuItem v-if="!device" @select="chatActions.exportMarkdown(meta.id)"><FileDownIcon /> Als Markdown speichern …</DropdownMenuItem>
-                <DropdownMenuItem @select="openChanges()"><RotateCcwIcon /> Änderungen je Prompt …</DropdownMenuItem>
-              </DropdownMenuGroup>
-              <template v-if="project && !device">
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Projekt</DropdownMenuLabel>
-                  <DropdownMenuItem @select="openFolder"><FolderOpenIcon /> Projektordner öffnen</DropdownMenuItem>
-                  <DropdownMenuItem @select="ui.startCommandsProject = project.id"><SquareTerminalIcon /> Startbefehle …</DropdownMenuItem>
-                </DropdownMenuGroup>
-              </template>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Sitzung</DropdownMenuLabel>
-                <DropdownMenuItem @select="statusOpen = true"><InfoIcon /> Status</DropdownMenuItem>
-                <DropdownMenuItem v-if="syncable" :disabled="busy" @select="syncNow"><RefreshCwIcon /> Mit {{ syncNames }} abgleichen</DropdownMenuItem>
-                <DropdownMenuItem :disabled="restarting" @select="restart"><RotateCwIcon /> Chat neu starten</DropdownMenuItem>
-                <DropdownMenuItem @select="chatActions.end(meta)"><PowerIcon /> Chat beenden</DropdownMenuItem>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Löschen</DropdownMenuItem>
+            <DropdownMenuContent align="end" class="w-56" @close-auto-focus="keepMenuFocus">
+              <ChatMenuItems kind="dropdown" :meta="meta" :groups="menu" @select="runMenu" />
             </DropdownMenuContent>
           </DropdownMenu>
           <BrowserToggle v-if="!device" :session-id="meta.id" class="-mr-2" />
@@ -809,8 +824,16 @@ async function jumpToPrompt(id: string): Promise<void> {
               <span class="text-shimmer text-shimmer-accent">{{ working }}</span>
               <span v-if="elapsed" class="tabular-nums opacity-70">{{ elapsed }}</span>
             </div>
-            <div v-if="runError && !viewed" class="selectable my-2 rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">
-              {{ runError }}
+            <div v-if="runError && !viewed" class="my-2 rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">
+              <p class="selectable">{{ runError }}</p>
+              <!-- The way on: the CLI anew, or what the settings say is wrong with it (this device's only). -->
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                <Button variant="outline" size="xs" :disabled="restarting" @click="restart">
+                  <RotateCwIcon data-icon="inline-start" :class="cn(restarting && 'animate-spin')" />
+                  Chat neu starten
+                </Button>
+                <Button v-if="!device" variant="ghost" size="xs" @click="ui.openSettings('providers')">Einstellungen › CLIs</Button>
+              </div>
             </div>
           </div>
         </div>
@@ -962,7 +985,7 @@ async function jumpToPrompt(id: string): Promise<void> {
               @command="runCommand"
               @shell="runShell"
               @inserted="fileTree.closeDiff(meta.id)"
-              @stop="sessions.interrupt(meta.id)"
+              @stop="stop"
               @update:provider="(provider) => update({ provider })"
               @update:account="(account) => update({ account })"
               @update:model="(model) => update({ model })"
@@ -972,6 +995,10 @@ async function jumpToPrompt(id: string): Promise<void> {
               @update:dirs="(dirs) => update({ dirs })"
             />
           </div>
+          <!-- Why the field is grey, as the start page says it for new chats there. -->
+          <p v-if="!canPrompt" class="pointer-events-auto mt-1.5 px-1 text-xs text-muted-foreground">
+            {{ deviceName }} lässt dieses Gerät nur mitlesen: Prompts für diesen Chat sendest du dort.
+          </p>
         </div>
       </div>
     </div>
