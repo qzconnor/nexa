@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CalendarClockIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import { useChatActions } from '@/composables/useChatActions'
 import { useClock } from '@/composables/useClock'
 import { useListKeys } from '@/composables/useListKeys'
 import { chatCounts } from '@/lib/chat-state'
+import { chatKey } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
 import { useShownDeviceStore } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
@@ -107,6 +108,65 @@ const pickTag = (value: unknown) => (ui.sidebarTag = typeof value === 'string' &
 const nav = ref<HTMLElement | null>(null)
 // The arrows from row to row, open and close what has rows in it (useListKeys), across the devices.
 useListKeys(nav)
+
+/** How long a chat shown from the quick open flashes (its animation in main.css). */
+const REVEAL_MS = 1600
+/** What folds it away opens over a few frames, a project's folding saved first: no longer than this. */
+const REVEAL_WAIT_MS = 1500
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+/** Its rows: in its project first, among the pinned on top too. */
+function chatRows(key: string): { tree: HTMLElement[]; pinned: HTMLElement[] } {
+  const rows = [...(nav.value?.querySelectorAll<HTMLElement>(`[data-chat-key="${CSS.escape(key)}"]`) ?? [])]
+  const pinned = rows.filter((row) => row.closest('[data-pinned]'))
+  return { tree: rows.filter((row) => !pinned.includes(row)), pinned }
+}
+
+const flashing = new WeakMap<HTMLElement, number>()
+
+/** Marks it for a moment, anew if it still was. */
+function flash(row: HTMLElement): void {
+  window.clearTimeout(flashing.get(row))
+  delete row.dataset.revealed
+  // The animation starts again only after a layout without the mark.
+  void row.offsetWidth
+  row.dataset.revealed = ''
+  flashing.set(
+    row,
+    window.setTimeout(() => delete row.dataset.revealed, REVEAL_MS),
+  )
+}
+
+/**
+ * A chat to show (ui.sidebarReveal, from the quick open): once what folded it away has opened, its row
+ * in its project scrolls into view and flashes, with its row among the pinned. If its project doesn't
+ * show it in time, the pinned row alone.
+ */
+async function reveal(request: NonNullable<typeof ui.sidebarReveal>): Promise<void> {
+  const key = chatKey(request.device, request.id)
+  const until = performance.now() + REVEAL_WAIT_MS
+  let rows = chatRows(key)
+  while (!rows.tree.length && performance.now() < until) {
+    await new Promise(requestAnimationFrame)
+    // Asked for another one meanwhile.
+    if (ui.sidebarReveal !== request) return
+    rows = chatRows(key)
+  }
+  ui.sidebarReveal = null
+  const target = rows.tree[0] ?? rows.pinned[0]
+  if (!target || !nav.value) return
+  const box = target.getBoundingClientRect()
+  const view = nav.value.getBoundingClientRect()
+  if (box.top < view.top || box.bottom > view.bottom) target.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+  for (const row of [...rows.tree, ...rows.pinned]) flash(row)
+}
+
+watch(
+  () => ui.sidebarReveal,
+  (request) => {
+    if (request) void reveal(request)
+  },
+)
 </script>
 
 <template>

@@ -16,7 +16,7 @@ import {
   SquareTerminalIcon,
   Trash2Icon,
 } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { isSectionRoot, layoutOf, moveProject, sectionIdOf } from '@shared/sections'
 import { startCommandLabel } from '@shared/start-commands'
 import type { StartCommand } from '@shared/types'
@@ -72,6 +72,15 @@ const open = computed(() => props.bare || fold.isOpen('project', project.value.i
 const toggle = () =>
   fold.toggle('project', project.value.id, () => void attempt(() => projects.update(project.value.id, { collapsed: !project.value.collapsed })))
 const shown = computed(() => (showAll.value ? props.entry.tree.sessions : props.entry.tree.sessions.slice(0, LIMIT)))
+// A chat the sidebar is to show (ui.sidebarReveal) behind „N weitere“: all of them then. Also when the
+// project only just came into sight for it, its separator opened.
+watch(
+  () => ui.sidebarReveal,
+  (reveal) => {
+    if (reveal?.device === device && props.entry.tree.sessions.findIndex((m) => m.id === reveal.id) >= LIMIT) showAll.value = true
+  },
+  { immediate: true },
+)
 const otherSections = computed(() => projects.sections.filter((s) => s.id !== sectionIdOf(project.value, projects.sections)))
 /** A separator for its folder makes sense once, and not for the project a separator stands for already. */
 const canBecomeSection = computed(() => !projects.sections.some((s) => isSectionRoot(project.value, s)))

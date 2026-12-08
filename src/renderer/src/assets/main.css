@@ -325,6 +325,35 @@
   }
 }
 
+/* A chat opened from the quick open: its row in the sidebar lights up twice where it is, then settles
+   into how it looks (no last keyframe: it ends on the row's own background, the open chat's included). */
+[data-chat-row][data-revealed] {
+  animation: chat-row-reveal 1.6s ease-out;
+}
+@keyframes chat-row-reveal {
+  from,
+  22%,
+  52% {
+    background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 60%, transparent);
+  }
+  37% {
+    background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 25%, transparent);
+  }
+}
+@keyframes chat-row-reveal-still {
+  from,
+  40% {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 60%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-chat-row][data-revealed] {
+    animation-name: chat-row-reveal-still;
+  }
+}
+
 /* A prompt jumped to from the header's list: once the chat glided there, it swells a little towards
    its side and a ring around it fades, so the eye finds it among the others. */
 [data-prompt][data-revealed] [data-bubble] {

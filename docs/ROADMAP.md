@@ -48,6 +48,8 @@
       Drag & Drop ordnen, ein Projekt zum Trenner machen
 - [x] Schnellsuche und Befehlsliste in der Titelleiste wie im Claude Manager (Strg+Umschalt+A / Strg+Umschalt+P):
       Chats auch im Verlauf durchsuchen, Projekte, Befehle, Einstellungen; ersetzt die Suche der Sidebar
+  - [x] Ein Chat aus der Schnellsuche zeigt sich in der Sidebar und blinkt kurz auf (Trenner, Projekt,
+        Ordner und „N weitere“ klappen dafür auf, Filter, die ihn ausblenden, gehen weg)
 - [x] Projektwahl auf der Startseite mit Suche und kurzen Pfaden (`~` für den Benutzerordner)
 - [x] Eigene Auswahlfelder statt nativer `<select>` (Einstellungen, Plan-Modus, MCP-Formulare)
 - [x] Änderungen an Dateien wie in den CLIs aufgeklappt, auch in zusammengefalteten Werkzeugfolgen
@@ -297,6 +299,10 @@
   - [x] Esc hält den Agenten an; Toasts oben rechts unter der Titelleiste statt über dem Senden-Knopf
   - [x] An jeder Antwort und jedem Prompt Uhrzeit und Kopieren, das Modell in der Fußzeile, wenn es
         wechselt, dazu Tagestrenner
+  - [x] Rechtsklick auf Prompts, Antworten und Schritte: oben wann (und wie lange), darunter Kopieren
+        (auch nur die Auswahl), Zitieren, Bearbeiten, Zurückspulen; dazu die Pfade darin (auch über
+        Variablen des Befehls und `cd`) zum Öffnen, Zeigen im Explorer und Kopieren, gelöschte zum
+        Kopieren und mit dem nächsten Ordner darüber, der noch da ist
   - [x] Aufrufe, die Nexa verschluckte: Claudes Aufgaben (`TaskCreate` & Co.) als Todo-Liste,
         `SendMessage` und `ListAgents` lesbar, `SubagentHandback` ausgeblendet; bei Codex der Plan, Warten,
         Prompts von Hooks, der Fortschritt von MCP-Werkzeugen und was die Websuche tut

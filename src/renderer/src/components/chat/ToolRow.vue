@@ -16,10 +16,12 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import DiffView from './DiffView.vue'
+import ToolMenu from './ToolMenu.vue'
 
 /**
  * One tool call: icon in the colour of what it does, its title and main argument, its state. Opened,
- * it shows what it changed (diff), ran (command and output) or found.
+ * it shows what it changed (diff), ran (command and output) or found. A right-click copies its command
+ * and output and offers the files and folders it names (ToolMenu).
  */
 const props = defineProps<{ tool: ToolItem }>()
 const settings = useSettingsStore()
@@ -64,6 +66,13 @@ const expandable = computed(
 const background = computed(() => (props.tool.shell?.background ? props.tool.shell.status : null))
 const BACKGROUND_STATE = { running: 'läuft', done: 'beendet', error: 'fehlgeschlagen', stopped: 'abgebrochen' } as const
 const duration = computed(() => (props.tool.endedAt ? props.tool.endedAt - props.tool.startedAt : null))
+/** How it went, in words, for its menu (ToolMenu). */
+const statusLabel = computed(() => {
+  if (running.value) return 'läuft'
+  if (props.tool.status === 'denied') return 'abgelehnt'
+  if (failed.value) return props.tool.exitCode ? `fehlgeschlagen (exit ${props.tool.exitCode})` : 'fehlgeschlagen'
+  return 'fertig'
+})
 
 /** A step that takes longer says how long, while it runs and after; a short one only on hover. */
 const LONG_STEP_MS = 10_000
@@ -121,100 +130,108 @@ const numbered = computed(() => {
 </script>
 
 <template>
-  <div class="group/tool">
-    <button
-      type="button"
-      :disabled="!expandable"
-      class="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.85rem] transition-colors enabled:hover:bg-muted/60"
-      :aria-expanded="expandable ? open : undefined"
-      @click="open = !open"
-    >
-      <AppLogo v-if="nexa" class="size-3.5 shrink-0" />
-      <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
-      <span :class="cn('shrink-0 font-medium', running && 'text-shimmer')">{{ title }}</span>
-      <template v-if="singleFile">
-        <span class="max-w-[60%] shrink-0 truncate font-mono text-[0.78rem]" :title="single!.path">{{ singleFile.name }}</span>
-        <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ singleFile.label }}</span>
-        <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-[0.72rem] text-muted-foreground" :title="single!.path">{{ singleFile.dir }}</span>
-      </template>
-      <span
-        v-else-if="detail"
-        :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-[0.8rem]' : 'font-mono text-[0.78rem]')"
-        :title="nexa?.plumbing ? detail : tool.detail"
-        >{{ detail }}</span
+  <ToolMenu :tool="tool">
+    <div class="group/tool">
+      <button
+        type="button"
+        :disabled="!expandable"
+        class="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.85rem] transition-colors enabled:hover:bg-muted/60"
+        :aria-expanded="expandable ? open : undefined"
+        @click="open = !open"
       >
-      <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ tool.server }}</span>
-      <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground">
-        <!-- Inside the row's button, so no button of its own. -->
+        <AppLogo v-if="nexa" class="size-3.5 shrink-0" />
+        <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
+        <span :class="cn('shrink-0 font-medium', running && 'text-shimmer')">{{ title }}</span>
+        <template v-if="singleFile">
+          <span class="max-w-[60%] shrink-0 truncate font-mono text-[0.78rem]" :title="single!.path">{{ singleFile.name }}</span>
+          <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ singleFile.label }}</span>
+          <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-[0.72rem] text-muted-foreground" :title="single!.path">{{ singleFile.dir }}</span>
+        </template>
         <span
-          v-if="background"
-          role="button"
-          tabindex="0"
-          :class="
-            cn(
-              'flex items-center gap-1.5 rounded-full border px-2 py-px text-[0.7rem] hover:bg-muted hover:text-foreground',
-              ui.shellId === tool.id && 'bg-muted text-foreground',
-            )
-          "
-          v-tooltip="'Shell im Hintergrund: Ausgabe zeigen'"
-          @click.stop="ui.shellId = ui.shellId === tool.id ? null : tool.id"
-          @keydown.enter.stop.prevent="ui.shellId = ui.shellId === tool.id ? null : tool.id"
+          v-else-if="detail"
+          :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-[0.8rem]' : 'font-mono text-[0.78rem]')"
+          :title="nexa?.plumbing ? detail : tool.detail"
+          >{{ detail }}</span
         >
+        <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ tool.server }}</span>
+        <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground">
+          <!-- Inside the row's button, so no button of its own. -->
           <span
+            v-if="background"
+            role="button"
+            tabindex="0"
             :class="
               cn(
-                'size-1.5 rounded-full',
-                background === 'running' ? 'animate-pulse bg-(--tool-run)' : background === 'error' ? 'bg-destructive' : 'bg-muted-foreground/60',
+                'flex items-center gap-1.5 rounded-full border px-2 py-px text-[0.7rem] hover:bg-muted hover:text-foreground',
+                ui.shellId === tool.id && 'bg-muted text-foreground',
               )
             "
-          />
-          Hintergrund · {{ BACKGROUND_STATE[background] }}
+            v-tooltip="'Shell im Hintergrund: Ausgabe zeigen'"
+            @click.stop="ui.shellId = ui.shellId === tool.id ? null : tool.id"
+            @keydown.enter.stop.prevent="ui.shellId = ui.shellId === tool.id ? null : tool.id"
+          >
+            <span
+              :class="
+                cn(
+                  'size-1.5 rounded-full',
+                  background === 'running' ? 'animate-pulse bg-(--tool-run)' : background === 'error' ? 'bg-destructive' : 'bg-muted-foreground/60',
+                )
+              "
+            />
+            Hintergrund · {{ BACKGROUND_STATE[background] }}
+          </span>
+          <span
+            v-if="longStep || (!running && took !== null && took > 1500)"
+            :class="cn('tabular-nums', !longStep && 'opacity-0 transition-opacity group-hover/tool:opacity-100')"
+            >{{ formatDuration(took!) }}</span
+          >
+          <span v-if="tool.exitCode !== undefined && tool.exitCode !== null && tool.exitCode !== 0" class="font-mono text-destructive">exit {{ tool.exitCode }}</span>
+          <!-- Next to the state, so the counts line up whether a duration hides before them or not. -->
+          <span v-if="singleFile" class="font-mono tabular-nums">
+            <span class="text-(--syn-green)">+{{ singleFile.added }}</span>
+            <span class="ml-1 text-(--syn-red)">−{{ singleFile.removed }}</span>
+          </span>
+          <Spinner v-if="running" class="size-3.5" />
+          <XIcon v-else-if="failed" class="size-3.5 text-destructive" />
+          <CircleSlashIcon v-else-if="tool.status === 'denied'" class="size-3.5" />
+          <CheckIcon v-else class="size-3.5 text-(--tool-run) opacity-70" />
+          <ChevronRightIcon v-if="expandable" :class="cn('size-3.5 transition-transform', open && 'rotate-90')" />
         </span>
-        <span
-          v-if="longStep || (!running && took !== null && took > 1500)"
-          :class="cn('tabular-nums', !longStep && 'opacity-0 transition-opacity group-hover/tool:opacity-100')"
-          >{{ formatDuration(took!) }}</span
-        >
-        <span v-if="tool.exitCode !== undefined && tool.exitCode !== null && tool.exitCode !== 0" class="font-mono text-destructive">exit {{ tool.exitCode }}</span>
-        <!-- Next to the state, so the counts line up whether a duration hides before them or not. -->
-        <span v-if="singleFile" class="font-mono tabular-nums">
-          <span class="text-(--syn-green)">+{{ singleFile.added }}</span>
-          <span class="ml-1 text-(--syn-red)">−{{ singleFile.removed }}</span>
-        </span>
-        <Spinner v-if="running" class="size-3.5" />
-        <XIcon v-else-if="failed" class="size-3.5 text-destructive" />
-        <CircleSlashIcon v-else-if="tool.status === 'denied'" class="size-3.5" />
-        <CheckIcon v-else class="size-3.5 text-(--tool-run) opacity-70" />
-        <ChevronRightIcon v-if="expandable" :class="cn('size-3.5 transition-transform', open && 'rotate-90')" />
-      </span>
-    </button>
-    <div v-if="open && expandable" class="mt-1 mb-2 ml-7 flex flex-col gap-2">
-      <template v-if="hasChanges">
-        <DiffView v-for="change in tool.changes" :key="change.path" :change="change" :bare="!!single" />
-      </template>
-      <pre
-        v-else-if="inputText && tool.tool !== 'read'"
-        class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)"
-      ><span v-if="tool.tool === 'bash'" class="text-(--syn-comment) select-none">$ </span>{{ inputText }}</pre>
-      <div v-if="numbered" class="selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) py-2 font-mono text-[0.78rem] text-(--code-fg)">
-        <!-- A row per line, so a copy has its line breaks; the numbers stay out of it. -->
-        <div v-for="line in numbered.lines" :key="line.n" class="flex gap-3 px-3">
-          <span class="shrink-0 text-right text-(--syn-comment) tabular-nums select-none" :style="{ width: `${numbered.digits}ch` }">{{ line.n }}</span>
-          <span class="min-w-0 flex-1 break-words whitespace-pre-wrap">{{ line.text }}</span>
+      </button>
+      <div v-if="open && expandable" class="mt-1 mb-2 ml-7 flex flex-col gap-2">
+        <template v-if="hasChanges">
+          <DiffView v-for="change in tool.changes" :key="change.path" :change="change" :bare="!!single" />
+        </template>
+        <pre
+          v-else-if="inputText && tool.tool !== 'read'"
+          class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)"
+        ><span v-if="tool.tool === 'bash'" class="text-(--syn-comment) select-none">$ </span>{{ inputText }}</pre>
+        <div v-if="numbered" class="selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) py-2 font-mono text-[0.78rem] text-(--code-fg)">
+          <!-- A row per line, so a copy has its line breaks; the numbers stay out of it. -->
+          <div v-for="line in numbered.lines" :key="line.n" class="flex gap-3 px-3">
+            <span class="shrink-0 text-right text-(--syn-comment) tabular-nums select-none" :style="{ width: `${numbered.digits}ch` }">{{ line.n }}</span>
+            <span class="min-w-0 flex-1 break-words whitespace-pre-wrap">{{ line.text }}</span>
+          </div>
+          <p v-if="numbered.more" class="px-3 pt-1 text-(--syn-comment) select-none">… {{ numbered.more }} weitere Zeilen</p>
+          <p v-if="numbered.note" class="mx-3 mt-2 border-t pt-2 font-sans text-[0.75rem] whitespace-pre-wrap text-muted-foreground">{{ numbered.note }}</p>
         </div>
-        <p v-if="numbered.more" class="px-3 pt-1 text-(--syn-comment) select-none">… {{ numbered.more }} weitere Zeilen</p>
-        <p v-if="numbered.note" class="mx-3 mt-2 border-t pt-2 font-sans text-[0.75rem] whitespace-pre-wrap text-muted-foreground">{{ numbered.note }}</p>
+        <pre
+          v-else-if="shownOutput"
+          :class="
+            cn(
+              'selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)',
+              failed && 'border-destructive/40',
+            )
+          "
+          >{{ shownOutput.length > 20000 ? shownOutput.slice(0, 20000) + '\n…' : shownOutput }}</pre
+        >
       </div>
-      <pre
-        v-else-if="shownOutput"
-        :class="
-          cn(
-            'selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)',
-            failed && 'border-destructive/40',
-          )
-        "
-        >{{ shownOutput.length > 20000 ? shownOutput.slice(0, 20000) + '\n…' : shownOutput }}</pre
-      >
     </div>
-  </div>
+    <template #subject>
+      <AppLogo v-if="nexa" class="size-3.5 shrink-0" />
+      <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
+      <span class="truncate">{{ title }}</span>
+      <span class="-ml-1 shrink-0">· {{ statusLabel }}</span>
+    </template>
+  </ToolMenu>
 </template>

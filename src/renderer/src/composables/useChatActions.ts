@@ -1,8 +1,9 @@
 import { sectionIdOf } from '@shared/sections'
+import { hasTag } from '@shared/session-tags'
 import type { SessionMeta, SessionMoveInput } from '@shared/types'
 import { toast } from 'vue-sonner'
 import { isChatWindow } from '@/lib/chat-window'
-import { groupState, type ChatState, type GroupState } from '@/lib/chat-state'
+import { groupState, isLive, type ChatState, type GroupState } from '@/lib/chat-state'
 import { attempt, toastError } from '@/lib/errors'
 import { foldersOf, projectTree } from '@/lib/session-tree'
 import { useChatWindowsStore } from '@/stores/chat-windows'
@@ -11,6 +12,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { useChatRemoval } from './useChatRemoval'
+import { foldKey } from './useSidebarFold'
 
 export type { ChatState } from '@/lib/chat-state'
 
@@ -85,14 +87,35 @@ export function useChatActions(of?: string | null) {
     if (folder) await move(meta, { folder })
   }
 
-  /** Opens what the sidebar folded around the chat: its separator, project and folders. */
+  /** Opens what the sidebar folded around the chat: its separator, project and folders, under „Alle“ and under a filter. */
   function reveal(meta: SessionMeta): void {
     const project = projects.get(meta.projectId)
     if (!project) return
     const section = projects.sections.find((s) => s.id === sectionIdOf(project, projects.sections))
     if (section?.collapsed) void attempt(() => projects.updateSection(section.id, { collapsed: false }))
     if (project.collapsed) void attempt(() => projects.update(project.id, { collapsed: false }))
-    for (const id of foldersOf(projectTree(project.id, project.path, sessions.byProject(project.id)), meta.id)) ui.toggleFolder(id, true)
+    const folders = foldersOf(projectTree(project.id, project.path, sessions.byProject(project.id)), meta.id)
+    for (const id of folders) ui.toggleFolder(id, true)
+    ui.openLive([
+      ...(section ? [foldKey(device, 'section', section.id)] : []),
+      foldKey(device, 'project', project.id),
+      ...folders.map((id) => foldKey(device, 'folder', id)),
+    ])
+  }
+
+  /**
+   * The chat in the sidebar, where the user sees it (opened from the quick open): what hides it gives way
+   * (a filter it doesn't pass, its device folded, what `reveal` opens, „N weitere“ in SidebarProject
+   * and SidebarFolder), then its row scrolls into view and flashes (Sidebar). Not with the sidebar
+   * closed, nor for an archived chat, which the sidebar doesn't list.
+   */
+  function showInSidebar(meta: SessionMeta): void {
+    if (!ui.sidebarOpen || isChatWindow || meta.archived) return
+    if (ui.sidebarFilter === 'live' && !isLive(sessions.runtime(meta.id))) ui.sidebarFilter = 'all'
+    if (ui.sidebarTag !== null && !hasTag(meta.tags, ui.sidebarTag)) ui.sidebarTag = null
+    if (device && ui.foldedDevices.has(device)) ui.toggleDevice(device)
+    reveal(meta)
+    ui.sidebarReveal = { device, id: meta.id, at: Date.now() }
   }
 
   /** A new chat that goes on from where this one is now, this one staying as it is; the new one opens. */
@@ -197,6 +220,7 @@ export function useChatActions(of?: string | null) {
     move,
     moveElsewhere,
     reveal,
+    showInSidebar,
     fork,
     copyLastAnswer,
     exportMarkdown,

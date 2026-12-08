@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { CopyIcon, LinkIcon, SquareDashedTextIcon, TextQuoteIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import type { ProviderId } from '@shared/chat'
+import ProviderIcon from '@/components/common/ProviderIcon.vue'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { quoteMarkdown, readRightClick, wordsLabel } from '@/lib/chat-menu'
+import { attempt } from '@/lib/errors'
+import { useComposerStore } from '@/stores/composer'
+import ChatMenuHeader from './ChatMenuHeader.vue'
+import PathMenuItems from './PathMenuItems.vue'
+
+/**
+ * Right-click on a prompt or an answer: on top when it came and what it is, below what can be done with
+ * it, last the files and folders it names (PathMenuItems). Text selected in it is copied or quoted on
+ * its own and a link under the mouse copied, as this menu takes the place of the one a selection had
+ * (main/window/edit-menu.ts). What only a prompt can do (edit, rewind) comes into the slot `actions`.
+ */
+const props = defineProps<{
+  text: string
+  ts: number
+  provider: ProviderId
+  /** What it is, for the line under the time: „Prompt an Claude Code“, „Antwort von Codex“. */
+  subject: string
+  /** „Prompt kopieren“, „Antwort kopieren“. */
+  copyLabel: string
+  /** The chat whose composer a quote goes into; without one there is nothing to quote into. */
+  sessionId?: string
+  /** No menu (an answer still streaming): a right-click into a selection gets the one of the window. */
+  disabled?: boolean
+}>()
+defineSlots<{ default(): unknown; actions?(): unknown }>()
+
+const composer = useComposerStore()
+const selection = ref('')
+const link = ref<string | null>(null)
+const pathSources = computed(() => [props.text])
+
+function capture(event: MouseEvent): void {
+  const found = readRightClick(event)
+  selection.value = found.selection
+  link.value = found.link
+}
+
+const copy = (text: string) => void attempt(() => navigator.clipboard.writeText(text), 'Konnte nicht kopiert werden')
+
+function quote(): void {
+  if (!props.sessionId) return
+  // On lines of its own: a quote that starts in the middle of a line is none.
+  const before = composer.liveDraft(props.sessionId)?.text ? '\n\n' : ''
+  composer.insert(props.sessionId, before + quoteMarkdown(selection.value || props.text))
+}
+
+/** Where the focus was before the right-click is rarely where it should go: editing and quoting move it themselves. */
+const keepFocus = (event: Event) => event.preventDefault()
+</script>
+
+<template>
+  <ContextMenu>
+    <ContextMenuTrigger as-child :disabled="disabled" @contextmenu="capture">
+      <slot />
+    </ContextMenuTrigger>
+    <ContextMenuContent class="w-max max-w-[min(28rem,90vw)] min-w-60" @close-auto-focus="keepFocus">
+      <ChatMenuHeader :ts="ts">
+        <ProviderIcon :provider="provider" class="size-3.5 shrink-0 opacity-70" />
+        <span class="truncate">{{ subject }} · {{ wordsLabel(text) }}</span>
+      </ChatMenuHeader>
+      <ContextMenuSeparator />
+      <ContextMenuItem v-if="selection" @select="copy(selection)"><SquareDashedTextIcon /> Auswahl kopieren</ContextMenuItem>
+      <ContextMenuItem @select="copy(text)"><CopyIcon /> {{ copyLabel }}</ContextMenuItem>
+      <ContextMenuItem v-if="link" @select="copy(link)"><LinkIcon /> Link kopieren</ContextMenuItem>
+      <ContextMenuItem v-if="sessionId" @select="quote"><TextQuoteIcon /> {{ selection ? 'Auswahl zitieren' : 'Zitieren' }}</ContextMenuItem>
+      <template v-if="$slots.actions">
+        <ContextMenuSeparator />
+        <slot name="actions" />
+      </template>
+      <PathMenuItems :sources="pathSources" />
+    </ContextMenuContent>
+  </ContextMenu>
+</template>
