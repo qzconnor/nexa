@@ -17,6 +17,7 @@ import type { ApiServer } from './api/api-server'
 import type { CommandIntegration } from './command-integration'
 import type { GitService } from './files/git-service'
 import { listFontFamilies } from './lib/fonts'
+import { pathKinds } from './lib/path-kinds'
 import type { AutoSwitch } from './services/auto-switch'
 import type { NotificationService } from './services/notification-service'
 import type { ProjectService } from './services/project-service'
@@ -221,6 +222,7 @@ export function registerIpc(ctx: AppContext): void {
     if (error) throw new Error(error)
   })
   handle(IpcInvoke.appShowItem, (_e, path: unknown) => shell.showItemInFolder(str(path, 'Der Pfad')))
+  handle(IpcInvoke.appPathKinds, (_e, paths: unknown) => pathKinds(paths))
   handle(IpcInvoke.appPickDirectory, async (event, defaultPath: unknown) => {
     const result = await dialog.showOpenDialog(windowOf(event), {
       properties: ['openDirectory', 'createDirectory'],

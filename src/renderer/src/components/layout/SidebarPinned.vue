@@ -98,7 +98,8 @@ function drop(event: DragEvent): void {
 </script>
 
 <template>
-  <section v-if="rows.length" data-list-group class="pb-1">
+  <!-- `data-pinned`: a chat shown in the sidebar (Sidebar) is looked for in its project first. -->
+  <section v-if="rows.length" data-list-group data-pinned class="pb-1">
     <!-- Looks like a separator's heading, so the sidebar reads as one list. -->
     <div class="group/pinned flex items-center gap-1 rounded-lg pt-2.5 pr-1 pb-1 pl-2">
       <button

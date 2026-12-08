@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRightIcon, FolderGit2Icon, FolderIcon, FolderOpenIcon, PlusIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Project } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -28,6 +28,15 @@ const open = computed(() => fold.isOpen('folder', props.node.id, ui.openFolders.
 const toggle = () => fold.toggle('folder', props.node.id, () => ui.toggleFolder(props.node.id))
 const showAll = ref(false)
 const shown = computed(() => (showAll.value ? props.node.sessions : props.node.sessions.slice(0, props.limit)))
+// A chat the sidebar is to show (ui.sidebarReveal) behind „N weitere“: all of them then. Also when the
+// folder only just opened for it.
+watch(
+  () => ui.sidebarReveal,
+  (reveal) => {
+    if (reveal?.device === device && props.node.sessions.findIndex((m) => m.id === reveal.id) >= props.limit) showAll.value = true
+  },
+  { immediate: true },
+)
 
 const openFolder = () => void window.api.app.openPath(props.node.path)
 

@@ -158,10 +158,12 @@ function speaker(hit: SessionSearchHit): string {
   return hit.role === 'user' ? 'Du' : PROVIDERS[hit.provider].short
 }
 
-/** On its device, as its row in the sidebar opens it. */
+/** On its device, as its row in the sidebar opens it; that row shows and flashes, so the user sees where the chat is. */
 function openChat(row: ChatRow): void {
   emit('done')
-  void actionsOf(row.device).open(row.meta.id)
+  const actions = actionsOf(row.device)
+  void actions.open(row.meta.id)
+  actions.showInSidebar(row.meta)
 }
 
 function openProject(row: ProjectRow): void {

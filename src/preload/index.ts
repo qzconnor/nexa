@@ -206,6 +206,7 @@ const api: NexaApi = {
     openExternal: (url) => invoke(IpcInvoke.appOpenExternal, url),
     openPath: (path) => invoke(IpcInvoke.appOpenPath, path),
     showItem: (path) => invoke(IpcInvoke.appShowItem, path),
+    pathKinds: (paths) => invoke(IpcInvoke.appPathKinds, paths),
     pickDirectory: (defaultPath) => invoke(IpcInvoke.appPickDirectory, defaultPath ?? null),
     pickImages: () => invoke(IpcInvoke.appPickImages),
     pickFiles: (defaultPath) => invoke(IpcInvoke.appPickFiles, defaultPath ?? null),

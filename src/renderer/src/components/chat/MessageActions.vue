@@ -2,13 +2,12 @@
 import { CheckIcon, CopyIcon } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
 import { Button } from '@/components/ui/button'
-import { formatClock, formatDateTime } from '@/lib/format'
 
 /**
- * Beside a prompt or an answer: when it came (the date in the tooltip) and copying its text as it
- * was written (markdown). Shown on hover and while it has the keyboard.
+ * Beside a prompt or an answer: copying its text as it was written (markdown). Shown on hover and while
+ * it has the keyboard; when it came and the rest is in its menu on right-click (MessageMenu).
  */
-const props = defineProps<{ text: string; ts: number; label: string }>()
+const props = defineProps<{ text: string; label: string }>()
 
 const copied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -22,8 +21,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <span class="flex items-center gap-0.5 text-[0.7rem] text-muted-foreground">
-    <span class="px-1 tabular-nums" v-tooltip="formatDateTime(ts)">{{ formatClock(ts) }}</span>
+  <span class="flex items-center text-muted-foreground">
     <Button variant="ghost" size="icon-xs" :aria-label="label" v-tooltip="copied ? 'Kopiert' : label" @click="copy">
       <CheckIcon v-if="copied" />
       <CopyIcon v-else />

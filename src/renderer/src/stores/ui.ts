@@ -132,6 +132,18 @@ export const useUiStore = defineStore('ui', () => {
     remember('nexa.sidebarTag', tag ?? '')
     liveFolded.value = new Set()
   })
+  /** Opens what was folded under „Aktiv“ or a tag (keys of useSidebarFold). */
+  function openLive(keys: readonly string[]): void {
+    if (!keys.some((key) => liveFolded.value.has(key))) return
+    const next = new Set(liveFolded.value)
+    for (const key of keys) next.delete(key)
+    liveFolded.value = next
+  }
+  /**
+   * A chat the sidebar is to show (opened from the quick open): what folds it away opens, then its row
+   * scrolls into view and flashes (Sidebar), which clears it. `at`: the same chat asked for again.
+   */
+  const sidebarReveal = ref<{ device: string | null; id: string; at: number } | null>(null)
   /** The chat whose tags the dialog edits, on its device (null: this one); null: closed. */
   const tagsRequest = ref<{ device: string | null; id: string } | null>(null)
   /**
@@ -292,6 +304,8 @@ export const useUiStore = defineStore('ui', () => {
     tagsRequest,
     liveFolded,
     toggleLiveFold,
+    openLive,
+    sidebarReveal,
     pinnedOrder,
     arrangePinned,
     forgetPinned,

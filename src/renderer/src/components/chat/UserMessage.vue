@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ClockIcon, PencilIcon, RotateCcwIcon } from '@lucide/vue'
+import { ClockIcon, FileDiffIcon, PencilIcon, RotateCcwIcon } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import type { UserItem } from '@shared/chat'
+import { providerName } from '@shared/providers'
 import ImageViewer from '@/components/common/ImageViewer.vue'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { Button } from '@/components/ui/button'
+import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatChanges } from '@/composables/useChatChanges'
 import { useChatRefs } from '@/composables/useChatRefs'
@@ -18,13 +20,15 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import Markdown from './Markdown.vue'
 import MessageActions from './MessageActions.vue'
+import MessageMenu from './MessageMenu.vue'
 
 /**
  * A prompt of the user, on the right; the CLI it went to is shown when the session switched. One sent
  * while the agent works waits faded below the chat (`queued`) until the CLI takes it up, then stands
  * in the chat where it did, as any other. Its pictures open large in Nexa's viewer. An `editable` one
  * can be changed in place and sent anew: what came after it goes (`sessions.edit`), while the agent
- * works (`busy`) its answer too. A message from another chat's agent (`from`) is outlined instead of
+ * works (`busy`) its answer too. Hovering offers copying, editing and rewinding; a right-click tells
+ * when it was sent and offers the same and more (MessageMenu). A message from another chat's agent (`from`) is outlined instead of
  * filled and names that chat (with its device, if another one), which it opens. Other chats the prompt
  * names with `#` are marked and open with a click. The last one waiting sends them all now (`sendNow`, how
  * many wait): that stops the turn, and the CLI takes the waiting prompts up at once, together as one
@@ -83,6 +87,9 @@ function openSender(): void {
 const chatRefs = useChatRefs(() => props.sessionId)
 /** Only a prompt that may name a chat looks them up: the others don't render again when they change. */
 const chats = computed(() => (chatRefs.enabled.value && /#|nexa-chat:/i.test(props.item.text) ? chatRefs.links : undefined))
+/** What its menu (MessageMenu) says it is. */
+const subject = computed(() => (sender.value ? `Nachricht von „${sender.value.title}“` : `Prompt an ${providerName(props.item.provider)}`))
+const canEdit = computed(() => !!props.editable && !!props.sessionId && !sender.value && !props.queued)
 const viewing = ref<number | null>(null)
 const editing = ref(false)
 const draft = ref('')
@@ -191,48 +198,64 @@ function onKey(event: KeyboardEvent): void {
         </div>
       </div>
     </div>
-    <div
+    <MessageMenu
       v-else-if="item.text"
-      data-bubble
-      :class="
-        cn(
-          'group relative max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5',
-          sender ? 'border border-border bg-transparent' : 'bg-secondary',
-          queued && 'opacity-60',
-        )
-      "
+      :text="item.text"
+      :ts="item.ts"
+      :provider="item.provider"
+      :subject="subject"
+      copy-label="Prompt kopieren"
+      :session-id="sessionId"
     >
-      <Markdown :text="item.text" breaks :chats="chats" @chat="chatRefs.open" />
-      <!-- Left of the bubble, so that it takes no room under every prompt. -->
       <div
-        v-if="!queued"
-        class="absolute top-1/2 right-full mr-1.5 flex -translate-y-1/2 items-center gap-0.5 whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+        data-bubble
+        :class="
+          cn(
+            'group relative max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5',
+            sender ? 'border border-border bg-transparent' : 'bg-secondary',
+            queued && 'opacity-60',
+          )
+        "
       >
-        <MessageActions :text="item.text" :ts="item.ts" label="Prompt kopieren" />
-        <Button
-          v-if="editable && sessionId && !sender"
-          variant="ghost"
-          size="icon-xs"
-          class="text-muted-foreground"
-          aria-label="Prompt bearbeiten"
-          v-tooltip="'Bearbeiten und neu senden'"
-          @click="startEdit"
+        <Markdown :text="item.text" breaks :chats="chats" @chat="chatRefs.open" />
+        <!-- Left of the bubble, so that it takes no room under every prompt. -->
+        <div
+          v-if="!queued"
+          class="absolute top-1/2 right-full mr-1.5 flex -translate-y-1/2 items-center gap-0.5 whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
         >
-          <PencilIcon />
-        </Button>
-        <Button
-          v-if="rewindable"
-          variant="ghost"
-          size="icon-xs"
-          class="text-muted-foreground"
-          aria-label="Dateien zurückspulen"
-          v-tooltip="'Dateien auf den Stand vor diesem Prompt zurückspulen'"
-          @click="changes?.rewind(item.id)"
-        >
-          <RotateCcwIcon />
-        </Button>
+          <MessageActions :text="item.text" label="Prompt kopieren" />
+          <Button
+            v-if="canEdit"
+            variant="ghost"
+            size="icon-xs"
+            class="text-muted-foreground"
+            aria-label="Prompt bearbeiten"
+            v-tooltip="'Bearbeiten und neu senden'"
+            @click="startEdit"
+          >
+            <PencilIcon />
+          </Button>
+          <Button
+            v-if="rewindable"
+            variant="ghost"
+            size="icon-xs"
+            class="text-muted-foreground"
+            aria-label="Dateien zurückspulen"
+            v-tooltip="'Dateien auf den Stand vor diesem Prompt zurückspulen'"
+            @click="changes?.rewind(item.id)"
+          >
+            <RotateCcwIcon />
+          </Button>
+        </div>
       </div>
-    </div>
+      <template v-if="canEdit || rewindable" #actions>
+        <ContextMenuItem v-if="canEdit" @select="startEdit"><PencilIcon /> Bearbeiten und neu senden</ContextMenuItem>
+        <template v-if="rewindable">
+          <ContextMenuItem @select="changes?.show({ promptId: item.id })"><FileDiffIcon /> Änderungen dieses Prompts</ContextMenuItem>
+          <ContextMenuItem @select="changes?.rewind(item.id)"><RotateCcwIcon /> Dateien zurückspulen …</ContextMenuItem>
+        </template>
+      </template>
+    </MessageMenu>
     <div v-if="queued" class="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground">
       <span
         class="flex items-center gap-1"

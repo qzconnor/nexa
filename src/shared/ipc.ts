@@ -63,6 +63,7 @@ export const IpcInvoke = {
   appOpenExternal: 'app:open-external',
   appOpenPath: 'app:open-path',
   appShowItem: 'app:show-item',
+  appPathKinds: 'app:path-kinds',
   appPickDirectory: 'app:pick-directory',
   appPickImages: 'app:pick-images',
   appPickFiles: 'app:pick-files',
@@ -281,6 +282,8 @@ export interface NexaApi {
     openExternal(url: string): Promise<void>
     openPath(path: string): Promise<void>
     showItem(path: string): Promise<void>
+    /** For each absolute path whether it is a file or a folder; null for one that isn't there (or isn't absolute). */
+    pathKinds(paths: string[]): Promise<('file' | 'dir' | null)[]>
     pickDirectory(defaultPath?: string): Promise<string | null>
     pickImages(): Promise<string[]>
     /** Any files, for the composer's „Dateien oder Fotos hinzufügen“. */
