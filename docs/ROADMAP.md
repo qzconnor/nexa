@@ -363,6 +363,20 @@
 - [x] Behoben: „Außerhalb von Nexa weitergeführt“ nach einem Turn, dessen letzte Antwort Claude Code erst
       nach dem Ende ins Transkript schrieb; ein Chat mit Agent im Hintergrund verlor dabei seine CLI und
       damit dessen Rückfragen
+- [x] Durchsicht vom Dezember 2026 (`REVIEW-2026-12.md`): alle Bugs (B1–B12) und Punkte der Oberfläche
+      (O1–O25) behoben
+  - [x] Stoppen, Löschen und Neustarten, während die CLI startet; Effort, Ultracode und Account ändern,
+        ohne den Turn abzubrechen
+  - [x] Nach Stopp und Absturz: Text gespeichert, Werkzeuge, Subagents und Rückfragen abgeschlossen,
+        Aufgaben nach dem Turn und Pausen abgeräumt; Esc ohne Turn, späte Zeilen der CLI, zurückgezogene
+        Fragen von Codex
+  - [x] Transkript atomar geschrieben, ohne jeden Schritt der Subagents
+  - [x] Zurückspulen: Repositorys im Ordner, bearbeitete Prompts, ein Ordner ohne Checkpoint
+  - [x] Eingabe: Prompt nach einem Fehler zurück im Feld, Entwurf der Startseite, `!` nur getippt, Dateien
+        ziehen und einfügen als Erwähnung, „Wird angehalten …“, Platzhalter bei offener Rückfrage
+  - [x] Rückfragen von Subagents im Hauptchat, Fragekarten per Tastatur, Nachfrage bei Feedback zum Plan
+  - [x] Ein Menü für Kopf und Seitenleiste, Archivieren mit „Rückgängig“, Tastenkürzel in Tooltips und in
+        der Hilfe der Schnellsuche, Aktionen bei Fehlern und Limits, „Chat“ statt „Session“
 
 ## Als Nächstes
 
