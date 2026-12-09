@@ -69,9 +69,11 @@ export function registerBrowserIpc(tabs: BrowserTabs, control: BrowserControl, s
   // Other devices ask for one picture at a time; Remote Control lets them only for a chat they have open.
   const remoteFrames = new RemoteFrames<NativeImage>({
     watch: (id, listener, on) => frames.watch(id, listener, on),
+    refresh: (id) => frames.refresh(id),
     shareable: (id) => control.sharesPage(id),
     encode: remoteFrame,
     onDeviceEnd: (device, end) => remoteSender(device).once('destroyed', end),
+    log: (message) => console.info('[browser]', message),
   })
   handle(BrowserInvoke.nextFrame, (event, id: unknown, after: unknown) => {
     const device = remoteCaller(event)

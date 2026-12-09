@@ -7,6 +7,13 @@ function setup() {
   const listeners = new Map<string, Set<(image: string) => void>>()
   const shared = new Set<string>(['t1', 't2', 't3', 't4', 't5'])
   const ends = new Map<string, (() => void)[]>()
+  /** Tabs made to draw, and what they draw then (none: they still draw nothing). */
+  const refreshed: string[] = []
+  const drawsWhenMade = new Map<string, string>()
+  const logged: string[] = []
+  const paint = (tab: string, image: string) => {
+    for (const listener of listeners.get(tab) ?? []) listener(image)
+  }
   const frames = new RemoteFrames<string>({
     watch: (tab, listener, on) => {
       const set = listeners.get(tab) ?? new Set()
@@ -14,15 +21,18 @@ function setup() {
       if (on) set.add(listener)
       else set.delete(listener)
     },
+    refresh: async (tab) => {
+      refreshed.push(tab)
+      const image = drawsWhenMade.get(tab)
+      if (image) paint(tab, image)
+    },
     shareable: (tab) => shared.has(tab),
     encode: (image) => (image === 'kaputt' ? null : { url: `data:${image}`, width: 1280, height: 800 }),
     onDeviceEnd: (device, end) => ends.set(device, [...(ends.get(device) ?? []), end]),
+    log: (message) => logged.push(message),
   })
-  const paint = (tab: string, image: string) => {
-    for (const listener of listeners.get(tab) ?? []) listener(image)
-  }
   const watching = (tab: string) => listeners.get(tab)?.size ?? 0
-  return { frames, paint, watching, shared, ends }
+  return { frames, paint, watching, shared, ends, refreshed, drawsWhenMade, logged }
 }
 
 /** What a promise settled with so far (undefined: still waiting). */
@@ -161,6 +171,63 @@ describe('RemoteFrames', () => {
     for (const tab of ['t1', 't2', 't3', 't4', 't5']) void frames.next('laptop', tab, null)
     expect(watching('t1')).toBe(0)
     expect(watching('t5')).toBe(1)
+  })
+
+  it('makes a page that draws nothing by itself draw while an ask waits (its window covered or minimized)', async () => {
+    const { frames, drawsWhenMade, refreshed, logged } = setup()
+    const ask = track(frames.next('laptop', 't1', null))
+    await vi.advanceTimersByTimeAsync(2_500)
+    // Made to draw each second; it still draws nothing.
+    expect(refreshed).toEqual(['t1', 't1'])
+    expect(ask.settled).toBe(false)
+    drawsWhenMade.set('t1', 'drawn')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(ask.value?.frame.url).toBe('data:drawn')
+    expect(logged).toEqual([])
+  })
+
+  it('leaves a page that draws by itself alone, and one the user has', async () => {
+    const { frames, paint, refreshed, shared } = setup()
+    const ask = track(frames.next('laptop', 't1', null))
+    await vi.advanceTimersByTimeAsync(500)
+    paint('t1', 'a')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(ask.value?.frame.url).toBe('data:a')
+    shared.delete('t1')
+    void frames.next('laptop', 't1', ask.value!.seq)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(refreshed).toEqual([])
+  })
+
+  it('sends the same picture again only to a device that hasn’t got it', async () => {
+    const { frames, paint } = setup()
+    const first = track(frames.next('laptop', 't1', null))
+    paint('t1', 'a')
+    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(1_500)
+    // Made to draw, the page looks as before: nothing new for the device that has it.
+    const second = track(frames.next('laptop', 't1', first.value!.seq))
+    paint('t1', 'a')
+    await Promise.resolve()
+    expect(second.settled).toBe(false)
+    paint('t1', 'b')
+    await Promise.resolve()
+    expect(second.value?.frame.url).toBe('data:b')
+    // A device that starts anew gets it all the same.
+    await vi.advanceTimersByTimeAsync(1_500)
+    const fresh = track(frames.next('laptop', 't1', null))
+    await Promise.resolve()
+    expect(fresh.value?.frame.url).toBe('data:b')
+  })
+
+  it('says in the log once when a page gave no picture at all', async () => {
+    const { frames, logged } = setup()
+    void frames.next('laptop', 't1', null)
+    await vi.advanceTimersByTimeAsync(20_500)
+    void frames.next('laptop', 't1', null)
+    await vi.advanceTimersByTimeAsync(20_500)
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toContain('t1')
   })
 
   it('skips a picture that cannot be made', async () => {
