@@ -1743,8 +1743,16 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
     Nutzer ihn übernommen hat (`takenOver`; dann wartet die Frage): Was er
     dort tippt (ein Login), bleibt auf dem Gerät, wie es auch der Agent nicht bekommt. Höchstens 4 Tabs je
     Gerät zugleich; nach der letzten Antwort beobachtet der Host die Seite noch 10 s für die nächste
-    Frage, und mit der Beobachtung des Geräts enden seine Bilder. Eine Seite, die sich nicht neu zeichnet
-    (kein Agent am Werk, nicht sichtbar), liefert kein neues Bild; das Gerät behält das letzte. Die
+    Frage, und mit der Beobachtung des Geräts enden seine Bilder. Ist das Fenster des Hosts verdeckt
+    oder minimiert (der Nutzer sitzt am anderen Gerät), zeichnet die Seite nichts von selbst, und eine, die
+    nie zu sehen war, lässt sich allein nicht einmal aufnehmen (`UnknownVizError`, danach hängt jede
+    Aufnahme). Kam für eine wartende Frage 1 s lang kein Bild, nimmt der Host deshalb das Fenster auf
+    (`stayHidden`: Nexa selbst bleibt verborgen und markiert nichts als gelesen) und dann die Seite, jede
+    Sekunde wieder (`BrowserFrames.refresh`); das erste Bild kommt so nach 2–3 s. Dasselbe Bild geht nicht
+    noch einmal an ein Gerät, das es schon hat (`after` ist sein `seq`), wohl aber an eins, das mit `null`
+    neu anfängt. Kam bis zum Ende einer Frage gar kein Bild, steht das einmal je Tab und Gerät im Log
+    (`[browser] no picture of browser tab …`, nur in der Konsole von `npm run dev`). Eine Seite, die sich
+    nicht neu zeichnet, liefert kein neues Bild; das Gerät behält das letzte. Die
     Steuerung fragt deshalb wie die Karte in der App nur, solange der Agent im Tab arbeitet (`busy` oder
     ein laufender Schritt), ein paar Sekunden danach und solange sie noch kein Bild hat.
 - **Beobachten**: Mit `watch` nennt das Gerät die Chats, die es geöffnet hat (höchstens 32); `sessions:open`

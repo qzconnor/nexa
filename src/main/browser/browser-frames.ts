@@ -1,6 +1,7 @@
 import type { NativeImage, WebContents } from 'electron'
 import type { BrowserFrame } from '@shared/browser'
 import { BrowserEvent } from '@shared/browser-ipc'
+import { withTimeout } from './page-driver'
 
 /** At most this many pictures a second per page; the chat's preview needs no more. */
 const FRAME_INTERVAL_MS = 300
@@ -24,7 +25,12 @@ interface Watch {
   sentAt: number
   timer: NodeJS.Timeout | null
   retry: NodeJS.Timeout | null
+  /** A `refresh` runs. */
+  refreshing: boolean
 }
+
+/** A capture that takes longer has hung (a page that can't draw). */
+const CAPTURE_TIMEOUT_MS = 3000
 
 /**
  * Live pictures of browser pages for the chat's browser cards, which only look on (the page itself
@@ -43,7 +49,7 @@ export class BrowserFrames {
     let watch = this.watches.get(browserId)
     if (on) {
       if (!watch) {
-        watch = { hosts: new Map(), contents: null, latest: null, sentAt: 0, timer: null, retry: null }
+        watch = { hosts: new Map(), contents: null, latest: null, sentAt: 0, timer: null, retry: null, refreshing: false }
         this.watches.set(browserId, watch)
       }
       const known = watch.hosts.has(host)
@@ -61,6 +67,30 @@ export class BrowserFrames {
 
   dispose(): void {
     for (const [id, watch] of this.watches) this.end(id, watch)
+  }
+
+  /**
+   * Makes a watched page draw once and passes the picture on, for a page that draws nothing by itself:
+   * its window is covered or minimized (the user is at another device). A page that was never on screen
+   * can't even be captured alone then (`UnknownVizError`, then captures that never end) until its
+   * window draws: a capture of the window, kept hidden, makes it draw, the page in it too. Hidden, so
+   * the window's own page stays hidden (it would mark chats as read). Tried in Electron 45 on Windows.
+   */
+  async refresh(browserId: string): Promise<void> {
+    const watch = this.watches.get(browserId)
+    const contents = watch?.contents
+    if (!watch || !contents || contents.isDestroyed() || watch.refreshing) return
+    watch.refreshing = true
+    try {
+      const window = contents.hostWebContents
+      if (window && !window.isDestroyed()) await withTimeout(window.capturePage(undefined, { stayHidden: true }), CAPTURE_TIMEOUT_MS, 'window not captured')
+      const image = await withTimeout(contents.capturePage(), CAPTURE_TIMEOUT_MS, 'page not captured')
+      if (watch.contents === contents && this.watches.get(browserId) === watch && !image.isEmpty()) this.onFrame(browserId, watch, image)
+    } catch {
+      // It may work the next time (a covered window takes a few).
+    } finally {
+      watch.refreshing = false
+    }
   }
 
   private dropHost(browserId: string, host: WebContents): void {

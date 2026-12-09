@@ -9,16 +9,24 @@ const HOLD_MS = 20_000
 const LINGER_MS = 10_000
 /** Tabs one device gets pictures of at a time. */
 const MAX_PER_DEVICE = 4
+/**
+ * An ask that got no picture of the page for this long makes it draw (`refresh`), and again each time:
+ * a page in a covered or minimized window draws nothing by itself, the user being at the other device.
+ */
+const REFRESH_MS = 1000
 
 export interface RemoteFramesDeps<I> {
   /** Starts or stops main's own watch of a tab's page (`BrowserFrames.watch` with a listener). */
   watch(tabId: string, listener: (image: I) => void, on: boolean): void
+  /** Makes the page draw once; its picture comes to the listeners (`BrowserFrames.refresh`). */
+  refresh(tabId: string): Promise<void>
   /** Whether other devices may see the tab's page now: an agent drives it, and the user hasn't taken it over. */
   shareable(tabId: string): boolean
   /** The picture as it goes to the device, small enough to pass the server; null: none goes. */
   encode(image: I): BrowserFrame | null
   /** `end` runs once the device stops watching this one (`remoteSender`). */
   onDeviceEnd(device: string, end: () => void): void
+  log?: (message: string) => void
 }
 
 interface Ask {
@@ -27,18 +35,26 @@ interface Ask {
   hold: ReturnType<typeof setTimeout>
   /** Waits for the interval since the last picture. */
   wait: ReturnType<typeof setTimeout> | null
+  /** Waits to make the page draw. */
+  kick: ReturnType<typeof setTimeout> | null
 }
 
 interface Source<I> {
   device: string
   tab: string
   listener: (image: I) => void
-  /** The newest picture of the page and its number. */
+  /** The newest picture of the page, its number and when it came. */
   image: I | null
   seq: number
+  imageAt: number
   sentAt: number
+  /** The picture sent last, by number and as it went: the same again doesn't go to a device that has it. */
+  sentSeq: number | null
+  sentUrl: string | null
   ask: Ask | null
   linger: ReturnType<typeof setTimeout> | null
+  /** Told the log that the page gave no picture. */
+  reported: boolean
 }
 
 /**
@@ -65,9 +81,32 @@ export class RemoteFrames<I> {
     if (source.linger) clearTimeout(source.linger)
     source.linger = null
     return new Promise((resolve) => {
-      source.ask = { after, resolve, hold: setTimeout(() => this.reply(source, null), HOLD_MS), wait: null }
+      const ask: Ask = { after, resolve, hold: setTimeout(() => this.timeOut(source), HOLD_MS), wait: null, kick: null }
+      source.ask = ask
+      this.kickLater(source, ask)
       this.offer(source)
     })
+  }
+
+  /** While the ask waits and the page sends no picture by itself, it is made to draw now and then. */
+  private kickLater(source: Source<I>, ask: Ask): void {
+    ask.kick = setTimeout(() => {
+      ask.kick = null
+      if (source.ask !== ask) return
+      const quiet = Date.now() - source.imageAt >= REFRESH_MS
+      const drawn = quiet && this.deps.shareable(source.tab) ? this.deps.refresh(source.tab).catch(() => undefined) : Promise.resolve()
+      void drawn.then(() => {
+        if (source.ask === ask) this.kickLater(source, ask)
+      })
+    }, REFRESH_MS)
+  }
+
+  private timeOut(source: Source<I>): void {
+    if (source.image === null && !source.reported && this.deps.shareable(source.tab)) {
+      source.reported = true
+      this.deps.log?.(`no picture of browser tab ${source.tab} for ${source.device}: the page drew nothing and could not be captured`)
+    }
+    this.reply(source, null)
   }
 
   /** The device stopped watching this one: its pictures end, an ask still waiting gets none. */
@@ -88,7 +127,20 @@ export class RemoteFrames<I> {
     const own = [...this.sources.values()].filter((s) => s.device === device)
     // The one it asked of longest ago makes room.
     if (own.length >= MAX_PER_DEVICE) this.end(own[0]!)
-    source = { device, tab, listener: () => undefined, image: null, seq: 0, sentAt: 0, ask: null, linger: null }
+    source = {
+      device,
+      tab,
+      listener: () => undefined,
+      image: null,
+      seq: 0,
+      imageAt: 0,
+      sentAt: 0,
+      sentSeq: null,
+      sentUrl: null,
+      ask: null,
+      linger: null,
+      reported: false,
+    }
     const self = source
     source.listener = (image) => this.onImage(self, image)
     this.sources.set(key, source)
@@ -105,6 +157,7 @@ export class RemoteFrames<I> {
     if (!this.deps.shareable(source.tab)) return
     source.image = image
     source.seq = ++this.seq
+    source.imageAt = Date.now()
     this.offer(source)
   }
 
@@ -127,7 +180,11 @@ export class RemoteFrames<I> {
       // A picture that can't be made: the next one may.
     }
     if (!frame) return
+    // The page made to draw looks as before: the device that has that picture waits for a change.
+    if (ask.after !== null && ask.after === source.sentSeq && frame.url === source.sentUrl) return
     source.sentAt = Date.now()
+    source.sentSeq = source.seq
+    source.sentUrl = frame.url
     this.reply(source, { seq: source.seq, frame })
   }
 
@@ -136,6 +193,7 @@ export class RemoteFrames<I> {
     if (!ask) return
     clearTimeout(ask.hold)
     if (ask.wait) clearTimeout(ask.wait)
+    if (ask.kick) clearTimeout(ask.kick)
     source.ask = null
     ask.resolve(update)
     if (this.sources.get(`${source.device}\n${source.tab}`) !== source) return
