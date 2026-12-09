@@ -149,6 +149,23 @@ describe('CodexRun.request', () => {
     await after.run.respond(asked[1]!.id, { type: 'permission', decision: 'deny' })
     expect(after.client.respond).toHaveBeenCalledWith(0, { decision: 'decline' })
   })
+
+  it('works on when Codex takes its question back', async () => {
+    const items: ChatItem[] = []
+    const statuses: (string | undefined)[] = []
+    const request = vi.fn(async () => ({ thread: { id: 't1' } }))
+    const client = { alive: true, request, respond: vi.fn(), respondError: vi.fn() }
+    const run = new CodexRun(client as unknown as CodexClient, options, { ...sink, item: (item) => items.push(item), runtime: (patch) => void statuses.push(patch.status) }, { add: () => {}, remove: () => {} })
+    await run.connect()
+    run.notification('turn/started', { threadId: 't1', turn: { id: 'turn-1' } })
+    run.request(approval)
+    expect(statuses.at(-1)).toBe('waiting')
+
+    run.notification('serverRequest/resolved', { threadId: 't1', requestId: 0 })
+
+    expect(items.at(-1)).toMatchObject({ kind: 'interaction', state: 'cancelled' })
+    expect(statuses.at(-1)).toBe('running')
+  })
 })
 
 describe('commandView', () => {

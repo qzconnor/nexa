@@ -1,6 +1,7 @@
-import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ChatItem } from '@shared/chat'
+import { writeTextAtomic } from '../lib/json-file'
 import { migrateItem } from './provider-migration'
 
 /**
@@ -52,11 +53,9 @@ export class TranscriptStore {
     })
   }
 
+  /** Replaces the whole chat; a crash meanwhile keeps the old file instead of half the new one. */
   rewrite(sessionId: string, items: ChatItem[]): Promise<void> {
-    return this.enqueue(sessionId, async () => {
-      await mkdir(this.dir, { recursive: true })
-      await writeFile(this.file(sessionId), items.map((i) => JSON.stringify(i)).join('\n') + (items.length ? '\n' : ''), 'utf8')
-    })
+    return this.enqueue(sessionId, () => writeTextAtomic(this.file(sessionId), items.map((i) => JSON.stringify(i)).join('\n') + (items.length ? '\n' : '')))
   }
 
   /** The chat's file on disk, 0 without one. */

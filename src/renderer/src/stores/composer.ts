@@ -8,6 +8,13 @@ export interface Draft {
 
 type Inserter = (text: string) => void
 type Reader = () => Draft
+type Returner = (draft: Draft) => void
+
+/** A prompt that didn't go, back in front of what was written since (its pictures first). */
+export function returnedDraft(back: Draft, now: Draft | undefined): Draft {
+  const text = now?.text.trim() ? `${back.text}\n${now.text}` : back.text
+  return { text, images: [...back.images, ...(now?.images ?? []).filter((path) => !back.images.includes(path))] }
+}
 
 /**
  * What is written in the composers but not sent, by chat, and text that other parts of the window put
@@ -18,6 +25,7 @@ export const useComposerStore = defineStore('composer', () => {
   const drafts = new Map<string, Draft>()
   const inserters = new Map<string, Inserter>()
   const readers = new Map<string, Reader>()
+  const returners = new Map<string, Returner>()
 
   const draftOf = (key: string): Draft | undefined => drafts.get(key)
 
@@ -34,17 +42,33 @@ export const useComposerStore = defineStore('composer', () => {
     else drafts.delete(key)
   }
 
-  /** The composer that shows the chat `key` takes the text inserted for it and tells what it holds, until `detach`. */
-  function attach(key: string, insert: Inserter, read?: Reader): void {
+  /**
+   * The composer that shows the chat `key` takes the text inserted for it, tells what it holds and takes
+   * prompts back that didn't go, until `detach`.
+   */
+  function attach(key: string, insert: Inserter, read?: Reader, giveBack?: Returner): void {
     inserters.set(key, insert)
     if (read) readers.set(key, read)
     else readers.delete(key)
+    if (giveBack) returners.set(key, giveBack)
+    else returners.delete(key)
   }
 
   function detach(key: string, insert: Inserter): void {
     if (inserters.get(key) !== insert) return
     inserters.delete(key)
     readers.delete(key)
+    returners.delete(key)
+  }
+
+  /**
+   * A prompt of chat `key` that didn't go (sending failed): into the composer that shows the chat now,
+   * else into its draft, so it isn't lost with the field that was cleared when it was sent.
+   */
+  function giveBack(key: string, draft: Draft): void {
+    const back = returners.get(key)
+    if (back) return back(draft)
+    saveDraft(key, returnedDraft(draft, drafts.get(key)))
   }
 
   function insert(key: string, text: string): void {
@@ -88,5 +112,5 @@ export const useComposerStore = defineStore('composer', () => {
   /** Prompts sent from any composer of this window this run, newest first. */
   const recentPrompts = (): string[] => [...sent]
 
-  return { draftOf, liveDraft, saveDraft, attach, detach, insert, filesOf, remember, recentPrompts }
+  return { draftOf, liveDraft, saveDraft, attach, detach, giveBack, insert, filesOf, remember, recentPrompts }
 })

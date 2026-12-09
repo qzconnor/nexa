@@ -132,43 +132,48 @@ const numbered = computed(() => {
 <template>
   <ToolMenu :tool="tool">
     <div class="group/tool">
-      <button
-        type="button"
-        :disabled="!expandable"
-        class="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[0.85rem] transition-colors enabled:hover:bg-muted/60"
-        :aria-expanded="expandable ? open : undefined"
-        @click="open = !open"
-      >
-        <AppLogo v-if="nexa" class="size-3.5 shrink-0" />
-        <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
-        <span :class="cn('shrink-0 font-medium', running && 'text-shimmer')">{{ title }}</span>
-        <template v-if="singleFile">
-          <span class="max-w-[60%] shrink-0 truncate font-mono text-[0.78rem]" :title="single!.path">{{ singleFile.name }}</span>
-          <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ singleFile.label }}</span>
-          <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-[0.72rem] text-muted-foreground" :title="single!.path">{{ singleFile.dir }}</span>
-        </template>
-        <span
-          v-else-if="detail"
-          :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-[0.8rem]' : 'font-mono text-[0.78rem]')"
-          :title="nexa?.plumbing ? detail : tool.detail"
-          >{{ detail }}</span
+      <div :class="cn('flex w-full min-w-0 items-center rounded-md text-[0.85rem] transition-colors', expandable && 'hover:bg-muted/60')">
+        <button
+          type="button"
+          :disabled="!expandable"
+          class="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1.5 pr-2 pl-2 text-left"
+          :aria-expanded="expandable ? open : undefined"
+          @click="open = !open"
         >
-        <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ tool.server }}</span>
-        <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground">
-          <!-- Inside the row's button, so no button of its own. -->
+          <AppLogo v-if="nexa" class="size-3.5 shrink-0" />
+          <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
+          <span :class="cn('shrink-0 font-medium', running && 'text-shimmer')">{{ title }}</span>
+          <template v-if="singleFile">
+            <span class="max-w-[60%] shrink-0 truncate font-mono text-[0.78rem]" :title="single!.path">{{ singleFile.name }}</span>
+            <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ singleFile.label }}</span>
+            <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-[0.72rem] text-muted-foreground" :title="single!.path">{{ singleFile.dir }}</span>
+          </template>
           <span
+            v-else-if="detail"
+            :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-[0.8rem]' : 'font-mono text-[0.78rem]')"
+            :title="nexa?.plumbing ? detail : tool.detail"
+            >{{ detail }}</span
+          >
+          <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ tool.server }}</span>
+        </button>
+        <!--
+          Beside the row's button, not in it: the chip of a shell in the background is a button of its own,
+          and a button in a button is none for the keyboard and screen readers. A click here opens the row
+          as well; the keyboard has its button for that.
+        -->
+        <span class="flex shrink-0 items-center gap-1.5 self-stretch pr-2 pl-2 text-xs text-muted-foreground" @click="expandable && (open = !open)">
+          <button
             v-if="background"
-            role="button"
-            tabindex="0"
+            type="button"
             :class="
               cn(
-                'flex items-center gap-1.5 rounded-full border px-2 py-px text-[0.7rem] hover:bg-muted hover:text-foreground',
+                'flex items-center gap-1.5 rounded-full border px-2 py-px text-[0.7rem] outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                 ui.shellId === tool.id && 'bg-muted text-foreground',
               )
             "
+            :aria-pressed="ui.shellId === tool.id"
             v-tooltip="'Shell im Hintergrund: Ausgabe zeigen'"
             @click.stop="ui.shellId = ui.shellId === tool.id ? null : tool.id"
-            @keydown.enter.stop.prevent="ui.shellId = ui.shellId === tool.id ? null : tool.id"
           >
             <span
               :class="
@@ -179,7 +184,7 @@ const numbered = computed(() => {
               "
             />
             Hintergrund · {{ BACKGROUND_STATE[background] }}
-          </span>
+          </button>
           <span
             v-if="longStep || (!running && took !== null && took > 1500)"
             :class="cn('tabular-nums', !longStep && 'opacity-0 transition-opacity group-hover/tool:opacity-100')"
@@ -197,7 +202,7 @@ const numbered = computed(() => {
           <CheckIcon v-else class="size-3.5 text-(--tool-run) opacity-70" />
           <ChevronRightIcon v-if="expandable" :class="cn('size-3.5 transition-transform', open && 'rotate-90')" />
         </span>
-      </button>
+      </div>
       <div v-if="open && expandable" class="mt-1 mb-2 ml-7 flex flex-col gap-2">
         <template v-if="hasChanges">
           <DiffView v-for="change in tool.changes" :key="change.path" :change="change" :bare="!!single" />

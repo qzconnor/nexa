@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copyableLink, quoteMarkdown, stringsIn, wordsLabel } from './chat-menu'
+import { chatMenu, copyableLink, quoteMarkdown, stringsIn, wordsLabel, type ChatAction, type ChatMenuGroup, type ChatMenuState } from './chat-menu'
 
 describe('stringsIn', () => {
   it('collects the strings of an input, however deep', () => {
@@ -40,6 +40,61 @@ describe('wordsLabel', () => {
 
   it('counts none in an empty text', () => {
     expect(wordsLabel('  ')).toBe('0 Wörter')
+  })
+})
+
+describe('chatMenu', () => {
+  const state: ChatMenuState = {
+    where: 'header',
+    pinned: false,
+    archived: false,
+    remote: false,
+    working: false,
+    connected: false,
+    window: 'main',
+    hasProject: true,
+    syncNames: '',
+  }
+  const actions = (groups: ChatMenuGroup[]) => groups.map((g) => g.entries.map((e) => e.action))
+  const entry = (groups: ChatMenuGroup[], action: ChatAction) => groups.flatMap((g) => g.entries).find((e) => e.action === action)
+
+  it('gives both menus the same actions under the same names, the chat on screen more', () => {
+    const header = chatMenu(state)
+    const sidebar = chatMenu({ ...state, where: 'sidebar' })
+    expect(actions(header)).toEqual([
+      ['rename', 'pin', 'tags', 'move', 'fork', 'window', 'archive'],
+      ['find', 'copy-answer', 'export', 'changes'],
+      ['open-folder', 'start-commands'],
+      ['status', 'restart', 'end'],
+      ['delete'],
+    ])
+    expect(actions(sidebar)).toEqual([['rename', 'pin', 'tags', 'move', 'fork', 'window', 'archive'], ['copy-answer', 'export'], ['delete']])
+    for (const e of sidebar.flatMap((g) => g.entries)) expect(entry(header, e.action)?.label).toBe(e.label)
+  })
+
+  it('offers restarting and ending in the sidebar while the CLI runs', () => {
+    expect(actions(chatMenu({ ...state, where: 'sidebar', connected: true }))[2]).toEqual(['restart', 'end'])
+  })
+
+  it('says what pinning, archiving and the window do now', () => {
+    const groups = chatMenu({ ...state, pinned: true, archived: true, window: 'own' })
+    expect(entry(groups, 'pin')?.label).toBe('Lösen')
+    expect(entry(groups, 'archive')?.label).toBe('Aus dem Archiv holen')
+    expect(entry(groups, 'window')?.label).toBe('Zurück ins Hauptfenster')
+    expect(entry(chatMenu({ ...state, where: 'sidebar', window: 'elsewhere' }), 'window')?.label).toBe('Fenster des Chats zeigen')
+  })
+
+  it('leaves out what works on this device’s files and windows for another device’s chat', () => {
+    const groups = chatMenu({ ...state, remote: true, syncNames: 'Claude Code' })
+    const all = actions(groups).flat()
+    for (const action of ['window', 'export', 'open-folder', 'start-commands'] as const) expect(all).not.toContain(action)
+    expect(entry(groups, 'sync')?.label).toBe('Mit Claude Code abgleichen')
+  })
+
+  it('greys out forking and syncing while the agent works', () => {
+    const groups = chatMenu({ ...state, working: true, syncNames: 'Codex' })
+    expect(entry(groups, 'fork')?.disabled).toBe(true)
+    expect(entry(groups, 'sync')?.disabled).toBe(true)
   })
 })
 

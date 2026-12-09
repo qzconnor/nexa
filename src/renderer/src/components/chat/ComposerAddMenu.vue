@@ -356,6 +356,7 @@ function onSearchKey(event: KeyboardEvent): void {
                   class="gap-2.5"
                   :title="switchesEverywhere(row.server) ? `${statusText(row.server)}. Der Schalter gilt in allen Projekten und im Terminal.` : statusText(row.server)"
                   @select="(event: Event) => { event.preventDefault(); void toggle(row.server) }"
+                  @keydown.right.prevent="runAction(row.server)"
                 >
                   <span :class="cn('size-2 shrink-0 rounded-full', row.server.enabled ? STATUS[row.server.status].dot : 'bg-muted-foreground/30')" />
                   <span class="flex min-w-0 flex-1 flex-col">
@@ -363,13 +364,14 @@ function onSearchKey(event: KeyboardEvent): void {
                     <span class="truncate text-[0.7rem] text-muted-foreground">{{ statusText(row.server) }}</span>
                   </span>
                   <LoaderCircleIcon v-if="working.has(row.server.name)" class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                  <!-- Out of the Tab order like the rest of the menu: → on the row does the same (Enter switches). -->
                   <button
                     v-else-if="actionOf(row.server)"
                     type="button"
                     tabindex="-1"
                     class="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground"
                     :aria-label="`${label(row.server)}: ${actionOf(row.server)!.text}`"
-                    v-tooltip="actionOf(row.server)!.text"
+                    v-tooltip="`${actionOf(row.server)!.text} (→)`"
                     @pointerdown.stop
                     @pointerup.stop
                     @click.stop.prevent="runAction(row.server)"

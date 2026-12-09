@@ -303,32 +303,32 @@ Schon gut gelöst:
   (`lib/separator-keys.ts`).
 
 **U3 – Drag & Drop ins Eingabefeld für alle Dateien**
-- Heute gehen nur Bilder. Eine PDF, eine `.ts`-Datei oder ein Ordner aus dem Explorer verschwindet ohne
-  Rückmeldung.
+- Seit der Durchsicht vom Dezember werden andere Dateien als Bilder beim Ziehen und Einfügen zur
+  `@`-Erwähnung. Offen ist der Rest.
 - Der Rahmen flackert, weil `dragleave` an jedem Kind feuert. Auch ein Chat aus der Seitenleiste wird als
   Ablage angenommen.
 - Vorschlag wie CM `TerminalPane.vue`: `dragDepth` zählen, nur `Files` und Dateibaum annehmen, ein Overlay
-  „Loslassen hängt Bilder an und erwähnt Dateien“, der ganze Chat als Ablage. Andere Dateien werden zur
-  `@`-Erwähnung, Ordner zu „Ordner hinzufügen“.
+  „Loslassen hängt Bilder an und erwähnt Dateien“, der ganze Chat als Ablage. Ordner werden zu „Ordner
+  hinzufügen“.
 
 **U5 – Abbrüche der CLI als Karte mit Aktionen**
 - Heute steht roher stderr-Text als rote Fläche unter dem Chat: ohne Überschrift, ungekürzt, ohne Aktion.
 - Vorschlag wie die Leiste „Prozess beendet“ in CM `TerminalPane.vue`: eine Zeile („Claude Code wurde mit
-  einem Fehler beendet“), Details zum Aufklappen, „Chat neu starten“, „Letzten Prompt erneut senden“,
-  „Kopieren“.
+  einem Fehler beendet“), Details zum Aufklappen, „Kopieren“. „Chat neu starten“ und „Erneut senden“ gibt
+  es seit der Durchsicht vom Dezember.
 
 **U6 – Archivieren mit Rückweg**
-- „Archivieren“ lässt den Chat sofort verschwinden, ohne Toast und ohne Fehlerbehandlung. Es gibt keine
-  Archiv-Ansicht; zurückholen geht nur bei offenem Chat über die Befehlsliste.
-- Vorschlag: Toast mit „Rückgängig“ wie beim Löschen. Dazu „Archiv (n)“ am Ende der Seitenleiste oder als
-  Filter der Schnellsuche, und „Aus dem Archiv holen“ im Kontextmenü.
+- Toast mit „Rückgängig“ und „Aus dem Archiv holen“ in beiden Menüs eines Chats gibt es seit der
+  Durchsicht vom Dezember. Es fehlt eine Archiv-Ansicht: Einen archivierten Chat muss man erst über die
+  Schnellsuche finden.
+- Vorschlag: „Archiv (n)“ am Ende der Seitenleiste oder als Filter der Schnellsuche.
 
 **U7 – Tastenkürzel sichtbar machen**
-- Viele Kürzel (Strg+Umschalt+T, Strg+Tab, Strg+1–9, Strg+Umschalt+E, F3, Strg+M …) sieht man nirgends:
-  „Neuer Chat“ und der Knopf der Seitenleiste haben keinen Tooltip, „Einstellungen“ zeigt nie „Strg+,“.
-  Der Befehlsliste fehlen Kürzel, für Dateien und Browser sogar die Befehle.
-- Vorschlag: Tooltips mit Kürzel wie CM `NavRail.vue`, `CommandShortcut` an allen Befehlen, eine Seite
-  „Tastenkürzel“ im `?`-Modus der Schnellsuche, erzeugt aus `shared/shortcuts.ts`.
+- Seit der Durchsicht vom Dezember stehen die Kürzel in den Tooltips von „Neuer Chat“, „Posteingang“ und
+  „Einstellungen“, an den wichtigsten Befehlen der Befehlsliste und als Liste „Tastenkürzel“ im `?`-Modus
+  der Schnellsuche (aus `SHORTCUTS` in `shared/shortcuts.ts`).
+- Offen: Der Befehlsliste fehlen die Befehle für Dateien und Browser samt Kürzeln (Strg+Umschalt+E, F3 …).
+  Für die Seitenleiste gibt es kein Kürzel (Strg+B, siehe U1).
 
 **U8 – Chat-Zeilen der Seitenleiste per Tastatur**
 - Umbenennen und Löschen gehen nur per Rechtsklick; F2 und Entf tun nichts, obwohl `lib/tab-keys.ts` das
@@ -347,8 +347,8 @@ Schon gut gelöst:
 - Englische Texte in den Grundbausteinen: `Spinner.vue` („Loading“, rund 75-mal), `DialogContent.vue`
   („Close“).
 - `text-muted-foreground/70` bei 0,7rem in der Seitenleiste erreicht in mehreren Themes nur 3,1–4,1 : 1.
-- Das X an angehängten Bildern erscheint nur beim Hover, nicht bei Tastaturfokus.
-- Vorschlag: „Lädt …“, „Schließen“, `/70` weglassen, `focus-visible:opacity-100`.
+- Vorschlag: „Lädt …“, „Schließen“, `/70` weglassen. (Das X an angehängten Bildern zeigt sich seit der
+  Durchsicht vom Dezember auch beim Tastaturfokus.)
 
 **U11 – Startseite und Laden eines Chats**
 - Die Startseite zeigt nur Logo, Projektwahl und Eingabe. Ein Chat lädt mit einem einzelnen Spinner, dann
@@ -361,7 +361,7 @@ Schon gut gelöst:
   das Rot.
 - Senden ist rund, Anhalten an derselben Stelle eckig.
 - Die Auslassungspunkte sind uneinheitlich („Chat umbenennen…“ neben „Startbefehle …“).
-- Manche Meldungen sagen „Session“ statt „Chat“. Der Slider-Daumen hat `bg-white`.
+- Der Slider-Daumen hat `bg-white`. („Session“ statt „Chat“ ist seit der Durchsicht vom Dezember behoben.)
 
 **U13 – Schriftgrößen als Tokens**
 - 20 feste Größen an rund 240 Stellen (`text-[0.8rem]`, `text-[11px]`, `text-[0.78rem]` …), viele weniger

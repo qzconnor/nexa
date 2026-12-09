@@ -418,11 +418,15 @@ export class CodexRun implements AgentRun {
         return
       }
       case 'serverRequest/resolved': {
+        let gone = false
         for (const [id, open] of this.openRequests) {
           if (String(open.request.id) !== String(params.requestId)) continue
           this.openRequests.delete(id)
           this.sink.item({ ...open.item, state: 'cancelled' })
+          gone = true
         }
+        // As after an answer: the turn goes on, the chat no longer waits for the user.
+        if (gone && this.openRequests.size === 0 && this.turnId) this.sink.runtime({ status: 'running' })
         return
       }
       case 'thread/compacted':
@@ -631,7 +635,7 @@ export class CodexRun implements AgentRun {
       case 'item/commandExecution/requestApproval': {
         const decisions = Array.isArray(p.availableDecisions) ? p.availableDecisions : null
         const options: PermissionOption[] = [{ id: 'allow', label: 'Erlauben' }]
-        if (!decisions || decisions.includes('acceptForSession')) options.push({ id: 'allow-session', label: 'Für diese Session erlauben' })
+        if (!decisions || decisions.includes('acceptForSession')) options.push({ id: 'allow-session', label: 'Für diesen Chat erlauben' })
         options.push({ id: 'deny', label: 'Ablehnen' })
         interaction = {
           type: 'permission',
@@ -655,7 +659,7 @@ export class CodexRun implements AgentRun {
           changes: tool?.kind === 'tool' ? tool.changes : undefined,
           options: [
             { id: 'allow', label: 'Erlauben' },
-            { id: 'allow-session', label: 'Für diese Session erlauben' },
+            { id: 'allow-session', label: 'Für diesen Chat erlauben' },
             { id: 'deny', label: 'Ablehnen' },
           ],
         }
@@ -671,7 +675,7 @@ export class CodexRun implements AgentRun {
           input: p.permissions,
           options: [
             { id: 'allow', label: 'Für diesen Turn erlauben' },
-            { id: 'allow-session', label: 'Für diese Session erlauben' },
+            { id: 'allow-session', label: 'Für diesen Chat erlauben' },
             { id: 'deny', label: 'Ablehnen' },
           ],
         }

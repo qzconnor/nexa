@@ -152,7 +152,7 @@ onMounted(async () => {
       // `nx` or the local API asks for a session.
       window.api.sessions.onShow((id) => {
         ui.view = 'chat'
-        void attempt(() => sessions.open(id), 'Session ließ sich nicht öffnen')
+        void attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
       })
       // `nx -r` without an id: the folder's chats to pick from, as Claude Code's `--resume` offers them.
       window.api.sessions.onFind((query) => {

@@ -15,6 +15,7 @@ import PathMenuItems from './PathMenuItems.vue'
  * it, last the files and folders it names (PathMenuItems). Text selected in it is copied or quoted on
  * its own and a link under the mouse copied, as this menu takes the place of the one a selection had
  * (main/window/edit-menu.ts). What only a prompt can do (edit, rewind) comes into the slot `actions`.
+ * A prompt of pictures alone has no words to copy, quote or count: its pictures are counted instead.
  */
 const props = defineProps<{
   text: string
@@ -26,8 +27,10 @@ const props = defineProps<{
   copyLabel: string
   /** The chat whose composer a quote goes into; without one there is nothing to quote into. */
   sessionId?: string
-  /** No menu (an answer still streaming): a right-click into a selection gets the one of the window. */
+  /** No menu (an answer still streaming, pictures with nothing to do): a right-click gets the one of the window. */
   disabled?: boolean
+  /** Pictures it has. */
+  images?: number
 }>()
 defineSlots<{ default(): unknown; actions?(): unknown }>()
 
@@ -35,6 +38,8 @@ const composer = useComposerStore()
 const selection = ref('')
 const link = ref<string | null>(null)
 const pathSources = computed(() => [props.text])
+const hasText = computed(() => !!props.text.trim())
+const size = computed(() => (hasText.value || !props.images ? wordsLabel(props.text) : props.images === 1 ? '1 Bild' : `${props.images} Bilder`))
 
 function capture(event: MouseEvent): void {
   const found = readRightClick(event)
@@ -63,15 +68,17 @@ const keepFocus = (event: Event) => event.preventDefault()
     <ContextMenuContent class="w-max max-w-[min(28rem,90vw)] min-w-60" @close-auto-focus="keepFocus">
       <ChatMenuHeader :ts="ts">
         <ProviderIcon :provider="provider" class="size-3.5 shrink-0 opacity-70" />
-        <span class="truncate">{{ subject }} · {{ wordsLabel(text) }}</span>
+        <span class="truncate">{{ subject }} · {{ size }}</span>
       </ChatMenuHeader>
       <ContextMenuSeparator />
-      <ContextMenuItem v-if="selection" @select="copy(selection)"><SquareDashedTextIcon /> Auswahl kopieren</ContextMenuItem>
-      <ContextMenuItem @select="copy(text)"><CopyIcon /> {{ copyLabel }}</ContextMenuItem>
-      <ContextMenuItem v-if="link" @select="copy(link)"><LinkIcon /> Link kopieren</ContextMenuItem>
-      <ContextMenuItem v-if="sessionId" @select="quote"><TextQuoteIcon /> {{ selection ? 'Auswahl zitieren' : 'Zitieren' }}</ContextMenuItem>
+      <template v-if="hasText">
+        <ContextMenuItem v-if="selection" @select="copy(selection)"><SquareDashedTextIcon /> Auswahl kopieren</ContextMenuItem>
+        <ContextMenuItem @select="copy(text)"><CopyIcon /> {{ copyLabel }}</ContextMenuItem>
+        <ContextMenuItem v-if="link" @select="copy(link)"><LinkIcon /> Link kopieren</ContextMenuItem>
+        <ContextMenuItem v-if="sessionId" @select="quote"><TextQuoteIcon /> {{ selection ? 'Auswahl zitieren' : 'Zitieren' }}</ContextMenuItem>
+      </template>
       <template v-if="$slots.actions">
-        <ContextMenuSeparator />
+        <ContextMenuSeparator v-if="hasText" />
         <slot name="actions" />
       </template>
       <PathMenuItems :sources="pathSources" />

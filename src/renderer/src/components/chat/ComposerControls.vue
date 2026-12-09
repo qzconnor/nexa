@@ -42,7 +42,7 @@ const account = computed(() => accounts.get(props.account) ?? accounts.get(accou
 function accountDetail(a: Account): string {
   if (a.authState === 'missing') return usesSecret(a.kind) ? 'Kein Secret gespeichert' : 'Nicht angemeldet'
   if (a.authState === 'dead') return 'Login abgelaufen'
-  return identityLabel(a.identity) ?? (a.kind === 'apiKey' ? 'API-Key' : a.kind === 'token' ? 'Long-lived Token' : 'Angemeldet')
+  return identityLabel(a.identity) ?? (a.kind === 'apiKey' ? 'API-Key' : a.kind === 'token' ? 'Langzeit-Token' : 'Angemeldet')
 }
 
 /** The fullest window of an account's limits for the chat's model (Antigravity: of its group), for the menu. */

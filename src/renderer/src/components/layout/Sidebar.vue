@@ -2,6 +2,7 @@
 import { CalendarClockIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
+import { SHORTCUTS } from '@shared/shortcuts'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -176,6 +177,7 @@ watch(
         variant="ghost"
         :class="cn('justify-start gap-2 px-2.5', onStartPage && 'bg-sidebar-accent')"
         :aria-current="onStartPage ? 'page' : undefined"
+        v-tooltip.right="`Neuer Chat (${SHORTCUTS.newChat.keys})`"
         @click="newChat"
       >
         <SquarePenIcon />
@@ -185,6 +187,7 @@ watch(
         variant="ghost"
         :class="cn('justify-start gap-2 px-2.5', onInbox && 'bg-sidebar-accent')"
         :aria-current="onInbox ? 'page' : undefined"
+        v-tooltip.right="`Was auf dich wartet · ${SHORTCUTS.nextWaiting.keys} springt zum nächsten Chat, der wartet`"
         @click="ui.view = 'inbox'"
       >
         <InboxIcon />
@@ -287,7 +290,7 @@ watch(
       <Button
         variant="ghost"
         :class="cn('justify-start gap-2 px-2.5', ui.settingsOpen && 'bg-sidebar-accent')"
-        v-tooltip.right="settingsHint"
+        v-tooltip.right="settingsHint ?? `Einstellungen (${SHORTCUTS.settings.keys})`"
         @click="openSettings"
       >
         <SettingsIcon />

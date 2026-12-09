@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { systemAccountId } from '@shared/accounts'
 import { artifactChatMap, artifactLinks, type ArtifactMentions } from '@shared/artifacts'
 import type { CliConfigTarget } from '@shared/cli-config'
@@ -107,6 +108,11 @@ interface SessionState {
   /** Counts the starts of a run: reports of an older run don't change the runtime any more. */
   generation: number
   starting: Promise<AgentRun> | null
+  /**
+   * Prompts on their way to the CLI (`send`: its start, the checkpoint before it): the chat is at work
+   * already, so that nothing ends its run in between and the prompt goes nowhere.
+   */
+  sending?: number
   mcpToken: string | null
   /** The CLI takes a change only at its start (Codex's MCP servers): it ends after the turn that runs. */
   restartAfterTurn?: boolean
@@ -211,16 +217,35 @@ function conversationLookup(search: boolean): ConversationLookup {
   }
 }
 
-/** The main thread's todo list as the chat shows it, for a run to go on from (`RunOptions.todos`). */
 /** The detail of a rewind's note: how many files, and how many of them it couldn't write. */
 function rewindDetail(files: number, failed: number): string {
   const done = files === 1 ? '1 Datei' : `${files} Dateien`
   return failed ? `${done}, ${failed} ließen sich nicht schreiben` : done
 }
 
+/** The main thread's todo list as the chat shows it, for a run to go on from (`RunOptions.todos`). */
 function mainTodos(items: readonly ChatItem[] | null | undefined): TodoEntry[] | undefined {
   const todo = items?.findLast((item) => item.kind === 'todo' && item.id === 'todo:main')
   return todo?.kind === 'todo' ? todo.entries : undefined
+}
+
+/**
+ * Whether `next` only moves the live progress of `prev` on (a subagent's current step, a tool's
+ * progress line): the chat shows it, the transcript skips it, since a subagent reports every step
+ * and each would write the whole item again. Its next real change (status, result) is written.
+ */
+function progressOnly(prev: ChatItem, next: ChatItem): boolean {
+  if (prev.kind === 'agent' && next.kind === 'agent') {
+    const { activity: _a, toolCount: _c, ...a } = prev
+    const { activity: _b, toolCount: _d, ...b } = next
+    return isDeepStrictEqual(a, b)
+  }
+  if (prev.kind === 'tool' && next.kind === 'tool') {
+    const { progress: _a, ...a } = prev
+    const { progress: _b, ...b } = next
+    return isDeepStrictEqual(a, b)
+  }
+  return false
 }
 
 /** What the chats' worktrees take of git. */
@@ -243,6 +268,16 @@ const MAX_USER_SHELL_OUTPUT = 100_000
  * of a big folder longer; past this the prompt goes and the checkpoint is taken while the agent starts.
  */
 const CHECKPOINT_WAIT_MS = 5_000
+
+/**
+ * The chat was stopped, restarted or deleted while its CLI started or a prompt was on its way: that run
+ * is ended, and the prompt didn't reach it.
+ */
+class RunCancelled extends Error {
+  constructor() {
+    super('Der Chat wurde angehalten, bevor seine CLI den Prompt bekam.')
+  }
+}
 /** The pictures of prompts another device's window may fetch, and how big. */
 const PROMPT_IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' }
 const MAX_PROMPT_IMAGE_BYTES = 20 * 1024 * 1024
@@ -288,6 +323,8 @@ export class SessionService extends TypedEmitter<Events> {
   private paused: { by: string; title: string; until: number; interrupted: Set<string> } | null = null
   /** Work for after a chat's turn, by session (`afterTurn`). */
   private readonly afterTurnTasks = new Map<string, { label: string; task: () => Promise<void>; whenStopped?: () => Promise<void> }[]>()
+  /** Chats whose `turnOver` runs. */
+  private readonly turningOver = new Set<string>()
   private saveTimer: NodeJS.Timeout | null = null
   /** The save of `sessions.json` under way; one at a time, so that an older one never lands last. */
   private saving: Promise<void> = Promise.resolve()
@@ -363,7 +400,7 @@ export class SessionService extends TypedEmitter<Events> {
   /** The chat's CLI works for it: a turn runs or waits, prompts wait, or it compacts. */
   private atWork(s: SessionState): boolean {
     const { status, queued, compactingSince } = s.runtime
-    return status === 'starting' || status === 'running' || status === 'waiting' || !!queued?.length || !!compactingSince
+    return status === 'starting' || status === 'running' || status === 'waiting' || !!queued?.length || !!compactingSince || !!s.sending
   }
 
   /** A shell or agent of the CLI still runs in the background, after its turn: it would end with the CLI. */
@@ -393,7 +430,7 @@ export class SessionService extends TypedEmitter<Events> {
 
   private get(id: string): SessionState {
     const s = this.sessions.get(id)
-    if (!s) throw new Error('Die Session gibt es nicht mehr.')
+    if (!s) throw new Error('Den Chat gibt es nicht mehr.')
     return s
   }
 
@@ -433,13 +470,13 @@ export class SessionService extends TypedEmitter<Events> {
         link.seenItems = imported.length
         link.synced = Date.now()
       }
-      if (!imported.length) imported = [notice('Den Verlauf dieser Session gab die CLI nicht heraus', 'Sie geht trotzdem dort weiter, wo sie aufgehört hat.')]
+      if (!imported.length) imported = [notice('Den Verlauf dieses Chats gab die CLI nicht heraus', 'Er geht trotzdem dort weiter, wo er aufgehört hat.')]
     } catch (error) {
       console.warn('[sessions] history could not be read', error)
       imported = [
         provider !== 'claude'
-          ? notice('Der Verlauf dieser Session ließ sich nicht lesen', error instanceof Error ? error.message : String(error))
-          : notice('Der Verlauf dieser Session ist nicht mehr da', 'Claude Code hat sein Transkript gelöscht oder es liegt nicht mehr am alten Ort.'),
+          ? notice('Der Verlauf dieses Chats ließ sich nicht lesen', error instanceof Error ? error.message : String(error))
+          : notice('Der Verlauf dieses Chats ist nicht mehr da', 'Claude Code hat sein Transkript gelöscht oder es liegt nicht mehr am alten Ort.'),
       ]
     }
     delete meta.importedFrom
@@ -467,7 +504,7 @@ export class SessionService extends TypedEmitter<Events> {
     const meta: SessionMeta = {
       id: randomUUID(),
       projectId: target.id,
-      title: 'Neue Session',
+      title: 'Neuer Chat',
       titleSource: 'auto',
       provider,
       model: input.model ?? settings[provider].model,
@@ -522,7 +559,7 @@ export class SessionService extends TypedEmitter<Events> {
     await this.syncCli(id).catch((error) => console.warn('[sessions] transcript could not be compared', error))
     const from = s.meta
     const project = this.projects.get(from.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const cli: SessionMeta['cli'] = {}
     for (const provider of Object.keys(from.cli) as ProviderId[]) {
       const link = from.cli[provider]!
@@ -568,7 +605,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const at = s.index.get(itemId)
     if (at === undefined || s.items[at]?.kind !== 'user') throw new Error('Diesen Prompt gibt es im Chat nicht mehr.')
     // Shells and agents started after the prompt go with the rest of it; one from before it would stay
@@ -579,10 +616,12 @@ export class SessionService extends TypedEmitter<Events> {
     // Above a `/clear` no CLI knows the chat any more.
     if (at < (meta.contextFrom ?? 0)) throw new Error('Prompts über „Kontext geleert“ lassen sich nicht mehr bearbeiten.')
     if (!input.text.trim() && !input.images?.length) return
-    // What would stop the prompt, before the chat loses anything.
+    // What would stop the prompt, before the chat loses anything: its CLI is stopped below, so the
+    // pause of another chat would refuse it then.
     this.requireEnabled(meta.provider)
     if (!this.providers.isReady(meta.provider)) throw new Error(`${PROVIDERS[meta.provider].name} ist nicht installiert.`)
     this.requireSignedIn(meta, meta.provider)
+    this.requireNotPaused(id)
 
     // Its process holds the conversation as it was, and a turn it still works on; prompts queued for
     // that turn land after the edited one and go with it.
@@ -1038,6 +1077,17 @@ export class SessionService extends TypedEmitter<Events> {
 
   /** The turn of chat `id` is over: its work for after the turn, then the end of a pause it holds. */
   private async turnOver(id: string, stopped: boolean): Promise<void> {
+    // Its own `stop` below, or a cut-off reported meanwhile, must not end the pause before the work is done.
+    if (this.turningOver.has(id)) return
+    this.turningOver.add(id)
+    try {
+      await this.doTurnOver(id, stopped)
+    } finally {
+      this.turningOver.delete(id)
+    }
+  }
+
+  private async doTurnOver(id: string, stopped: boolean): Promise<void> {
     const tasks = this.afterTurnTasks.get(id) ?? []
     this.afterTurnTasks.delete(id)
     const dropped = stopped ? tasks.filter((t) => !t.whenStopped) : []
@@ -1105,7 +1155,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const provider = meta.provider
     if (!meta.cli[provider]) throw new Error(`${PROVIDERS[provider].name} hat in diesem Chat noch nichts, was sich zusammenfassen ließe.`)
     const status = s.runtime.status
@@ -1490,7 +1540,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const provider = meta.provider
     this.requireEnabled(provider)
     if (!this.providers.isReady(provider)) throw new Error(`${PROVIDERS[provider].name} ist nicht installiert.`)
@@ -1499,7 +1549,10 @@ export class SessionService extends TypedEmitter<Events> {
     // Before the prompt lands in the chat: the CLI couldn't start on it.
     if (!s.run?.alive) this.requireNotPaused(id)
 
-    const accountId = await this.useAccount(s, provider, this.cwdOf(meta, project))
+    // A prompt into the running turn goes with the account that turn runs on: one chosen meanwhile
+    // applies from the next turn (`restartForChange`), and copying the conversation now would end it.
+    const steering = !!s.run?.alive && s.runProvider === provider && !!s.runAccount && (s.runtime.status === 'running' || s.runtime.status === 'waiting')
+    const accountId = steering ? s.runAccount! : await this.useAccount(s, provider, this.cwdOf(meta, project))
     // The commands the user ran with `!` since their last prompt go with this one, as in Claude Code's bash mode.
     const since = Math.max(meta.contextFrom ?? 0, s.items.findLastIndex((i) => i.kind === 'user') + 1)
     const shells = s.items.slice(since).filter((i): i is ToolItem => i.kind === 'tool' && !!i.byUser)
@@ -1556,34 +1609,84 @@ export class SessionService extends TypedEmitter<Events> {
     this.saveSoon()
     void this.projects.touch(project.id)
 
-    const run = await this.ensureRun(s, accountId)
-    if (context) {
-      this.put(s, { kind: 'notice', id: randomUUID(), ts: Date.now(), provider, level: 'info', text: `${PROVIDERS[provider].name} übernimmt die Session`, detail: 'Mit dem bisherigen Verlauf als Kontext' })
-    }
+    s.sending = (s.sending ?? 0) + 1
+    let run: AgentRun | null
     try {
-      const message = afterShell ? AFTER_SHELL_MESSAGE : from ? chatMessage(from.origin, text) : text
-      // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
-      const chatTools = !from && !afterShell && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
-      const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
+      run = await this.deliver(s, user, checkpoint, accountId, () => {
+        if (context) {
+          this.put(s, { kind: 'notice', id: randomUUID(), ts: Date.now(), provider, level: 'info', text: `${PROVIDERS[provider].name} übernimmt den Chat`, detail: 'Mit dem bisherigen Verlauf als Kontext' })
+        }
+        const message = afterShell ? AFTER_SHELL_MESSAGE : from ? chatMessage(from.origin, text) : text
+        // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
+        const chatTools = !from && !afterShell && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
+        const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
+        return {
+          id: user.id,
+          text: [context, missed, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'),
+          images: images.length ? images : input.images,
+        }
+      })
+    } finally {
+      s.sending = Math.max(0, (s.sending ?? 1) - 1)
+    }
+    if (!run) return
+    // Only what went: a page that said something new meanwhile keeps it for the next prompt.
+    for (const [itemId, page] of pages) if (s.appContexts?.get(itemId) === page) s.appContexts.delete(itemId)
+    for (const item of undelivered) {
+      const { undelivered: _, ...delivered } = item
+      this.put(s, delivered)
+    }
+    if (first && text && this.settings().chat.autoTitles) void this.autoTitle(s, run, text)
+  }
+
+  /**
+   * Starts (or takes) the chat's run and hands it the prompt `build` makes (after the start: it needs
+   * the run's tools), once the checkpoint before it is taken. A stop meanwhile (the user, an edit, a
+   * pause, the chat deleted) ends that run: the prompt didn't reach it then and is marked so
+   * (`undelivered`), to go with the next one; null.
+   */
+  private async deliver(
+    s: SessionState,
+    user: UserItem,
+    checkpoint: Promise<void> | null,
+    accountId: string,
+    build: () => Parameters<AgentRun['send']>[0],
+  ): Promise<AgentRun | null> {
+    try {
+      const run = await this.ensureRun(s, accountId)
+      const generation = s.generation
+      const prompt = build()
       // Not before the checkpoint: the agent would change files before they are kept.
       await checkpoint
-      await run.send({
-        id: user.id,
-        text: [context, missed, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'),
-        images: images.length ? images : input.images,
-      })
-      // Only what went: a page that said something new meanwhile keeps it for the next prompt.
-      for (const [itemId, page] of pages) if (s.appContexts?.get(itemId) === page) s.appContexts.delete(itemId)
-      for (const item of undelivered) {
-        const { undelivered: _, ...delivered } = item
-        this.put(s, delivered)
-      }
+      if (s.generation !== generation || s.run !== run || !run.alive) throw new RunCancelled()
+      await run.send(prompt)
+      return run
     } catch (error) {
+      if (error instanceof RunCancelled) {
+        this.notDelivered(s, user)
+        return null
+      }
       // It never reached the CLI: it stays in the chat as written, as any prompt that failed.
       this.takeQueued(s, user.id)
       throw error
     }
-    if (first && text && this.settings().chat.autoTitles) void this.autoTitle(s, run, text)
+  }
+
+  /** A prompt whose run ended before it got it: it goes with the next prompt, as the queued ones do. */
+  private notDelivered(s: SessionState, user: UserItem): void {
+    if (this.sessions.get(s.meta.id) !== s) return
+    // One that waited in the queue: `stop` let it go already (`releaseQueued`).
+    const queued = this.unqueue(s, user.id)
+    const at = s.index.get(user.id)
+    const item = queued ?? (at === undefined ? undefined : s.items?.[at])
+    if (item?.kind !== 'user' || item.undelivered) return
+    this.put(s, { ...item, undelivered: true })
+    this.notice(
+      s.meta.id,
+      `Der Prompt kam nicht mehr bei ${PROVIDERS[item.provider].name} an`,
+      'Der Chat wurde angehalten, bevor die CLI ihn bekam. Er geht mit dem nächsten Prompt mit.',
+      'warning',
+    )
   }
 
   /** The chats as the agents of other chats see them, the newest first. */
@@ -1907,7 +2010,7 @@ export class SessionService extends TypedEmitter<Events> {
   private async startRun(s: SessionState, provider: ProviderId, accountId: string): Promise<AgentRun> {
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const settings = this.settings()
     const cwd = this.cwdOf(meta, project)
     const generation = ++s.generation
@@ -1938,6 +2041,8 @@ export class SessionService extends TypedEmitter<Events> {
           this.emit('attention', meta.id, { kind: 'input', provider, request: item.request, itemId: item.id })
         }
         if (item.kind === 'turn') {
+          // A turn cut off may leave its answer „streaming“ (the CLI sends no end for it).
+          if (item.status === 'interrupted') this.settleItems(s, true)
           this.emit('turnEnded', meta.id)
           // A prompt that waited starts its turn now: its checkpoint begins where this one ends.
           void this.endCheckpoint(s, item.id, s.runtime.queued?.[0]?.id)
@@ -2003,8 +2108,12 @@ export class SessionService extends TypedEmitter<Events> {
         s.run = null
         s.runProvider = null
         s.runAccount = null
+        // Lines the CLI wrote before it ended may still come: they change nothing any more.
+        s.generation++
+        this.settleItems(s)
         this.releaseQueued(s)
         this.setRuntime(s, this.atRest(s, { status: error ? 'error' : 'idle', error }))
+        this.turnCutOff(meta.id)
       },
     }
     try {
@@ -2043,11 +2152,19 @@ export class SessionService extends TypedEmitter<Events> {
           extraArgs: [...this.accounts.extraArgs(accountId), ...(meta.cliArgs?.[provider] ?? [])],
       })
       const run = await this.providers.get(provider).start(options, sink)
+      // Stopped, restarted or deleted while it started: nothing would hear of this run any more, and a
+      // prompt sent to it would work on unseen (and on files of a chat that is gone).
+      if (!current() || this.sessions.get(meta.id) !== s) {
+        await run.stop().catch(() => undefined)
+        throw new RunCancelled()
+      }
       s.run = run
       s.runProvider = provider
       s.runAccount = accountId
       return run
     } catch (error) {
+      // `stop` has put the chat at rest already: no error to show.
+      if (error instanceof RunCancelled) throw error
       const message = error instanceof Error ? error.message : String(error)
       this.releaseQueued(s)
       // With the context ring and the note where else the chat is open (often why it didn't start).
@@ -2058,7 +2175,10 @@ export class SessionService extends TypedEmitter<Events> {
 
   async interrupt(id: string): Promise<void> {
     this.cancelCalls(id)
-    await this.get(id).run?.interrupt()
+    const s = this.get(id)
+    // Still starting, or the prompt on its way: no turn to stop yet, so the prompt mustn't go at all.
+    if (!s.run && (s.starting || s.sending)) return this.stop(id)
+    await s.run?.interrupt()
   }
 
   /** The setting changed: running CLIs that guess the next prompt start or stop doing so at once. */
@@ -2091,7 +2211,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const typed = command.trim()
     if (!typed) return
     const shown = redactSecrets(typed)
@@ -2223,7 +2343,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = this.get(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const provider = meta.provider
     return {
       provider,
@@ -2329,7 +2449,7 @@ export class SessionService extends TypedEmitter<Events> {
   /** A change the CLI takes only at its start: it ends now, or after the turn that runs; the next prompt resumes it. */
   private async restartForChange(s: SessionState): Promise<void> {
     const status = s.runtime.status
-    if (status === 'running' || status === 'waiting' || status === 'starting') s.restartAfterTurn = true
+    if (status === 'running' || status === 'waiting' || status === 'starting' || s.sending) s.restartAfterTurn = true
     else await this.stop(s.meta.id)
   }
 
@@ -2396,7 +2516,7 @@ export class SessionService extends TypedEmitter<Events> {
     const ask = this.asks.get(itemId)
     if (ask?.sessionId === id) return ask.settle(response)
     const s = this.get(id)
-    if (!s.run) throw new Error('Die Session läuft nicht mehr, die Frage ist verfallen.')
+    if (!s.run) throw new Error('Der Chat läuft nicht mehr, die Frage ist verfallen.')
     await s.run.respond(itemId, response)
   }
 
@@ -2435,8 +2555,9 @@ export class SessionService extends TypedEmitter<Events> {
       const account = this.accounts.get(patch.account)
       if (meta.accounts?.[account.provider] !== account.id) {
         meta.accounts = { ...meta.accounts, [account.provider]: account.id }
-        // The next prompt resumes the conversation with the new account (see useAccount).
-        if (s.run && s.runProvider === account.provider) await this.stop(id)
+        // The next prompt resumes the conversation with the new account (see useAccount); a turn that
+        // runs finishes with the old one instead of being cut off.
+        if (s.run && s.runProvider === account.provider) await this.restartForChange(s)
       }
     }
     if (patch.provider !== undefined && patch.provider !== meta.provider) {
@@ -2445,14 +2566,9 @@ export class SessionService extends TypedEmitter<Events> {
       const settings = this.settings()
       meta.model = patch.model ?? settings[patch.provider].model
       meta.effort = patch.effort ?? settings[patch.provider].effort
-      if (s.run) {
-        const old = s.run
-        s.run = null
-        s.runProvider = null
-        s.runAccount = null
-        s.generation++
-        await old.stop().catch(() => undefined)
-      }
+      // As any stop: questions of the old CLI end with it, and a turn it cut off isn't taken for one
+      // made outside Nexa when the chat comes back to it.
+      await this.stop(id)
       // The other CLI counts its own context: none until it has answered.
       delete meta.context
       this.releaseQueued(s)
@@ -2464,8 +2580,9 @@ export class SessionService extends TypedEmitter<Events> {
       if (patch.effort !== undefined) meta.effort = patch.effort
       if (typeof patch.ultracode === 'boolean') meta.ultracode = patch.ultracode
       if (s.run && s.runProvider === 'claude' && (effortChanged || ultracodeChanged)) {
-        // Claude Code takes the effort and Ultracode only at its start; the next prompt resumes with the new ones.
-        await this.stop(id)
+        // Claude Code takes the effort and Ultracode only at its start; the next prompt resumes with the
+        // new ones. A turn that runs finishes first.
+        await this.restartForChange(s)
       } else {
         await s.run?.setModel(meta.model || undefined, meta.effort || undefined).catch(() => undefined)
       }
@@ -2552,7 +2669,7 @@ export class SessionService extends TypedEmitter<Events> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
-    if (!project) throw new Error('Das Projekt der Session gibt es nicht mehr.')
+    if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
     const provider = meta.provider
     this.requireEnabled(provider)
     if (!this.providers.isReady(provider)) throw new Error(`${PROVIDERS[provider].name} ist nicht installiert.`)
@@ -2573,8 +2690,55 @@ export class SessionService extends TypedEmitter<Events> {
     s.runAccount = null
     s.generation++
     await run?.stop().catch(() => undefined)
+    if (run) this.settleItems(s)
+    // A CLI still starting ends itself once it is up (`startRun`): it would write to the conversation.
+    if (s.starting) await s.starting.catch(() => undefined)
     this.releaseQueued(s)
     this.setRuntime(s, this.atRest(s))
+    this.turnCutOff(id)
+  }
+
+  /**
+   * The chat's run ended (stopped, crashed): what it left unfinished stays as far as it got instead of
+   * „streaming“ or running for good, and text cut off mid-answer is saved (`put` keeps no streaming
+   * item). `turnOnly`: a turn cut off while the CLI stays, whose agents and shells in the background
+   * go on; only its text ends.
+   */
+  private settleItems(s: SessionState, turnOnly = false): void {
+    if (!s.items) return
+    const now = Date.now()
+    for (const item of [...s.items]) {
+      if (item.kind === 'assistant' || item.kind === 'thinking') {
+        if (item.streaming && !(turnOnly && item.parentId)) this.put(s, { ...item, streaming: false })
+      } else if (turnOnly) {
+        continue
+      } else if (item.kind === 'tool' && !item.byUser) {
+        const cut = item.status === 'running' || item.status === 'pending'
+        const shell = item.shell?.status === 'running'
+        if (!cut && !shell) continue
+        // As a turn the user interrupted shows it (the CLIs and a transcript loaded after a crash do the same).
+        this.put(s, {
+          ...item,
+          ...(cut ? { status: 'denied' as const, endedAt: item.endedAt ?? now } : {}),
+          ...(shell ? { shell: { ...item.shell!, status: 'stopped' as const, endedAt: now } } : {}),
+        })
+      } else if (item.kind === 'agent' && item.status === 'running') {
+        this.put(s, { ...item, status: 'stopped', endedAt: item.endedAt ?? now, activity: undefined })
+      } else if (item.kind === 'interaction' && item.state === 'pending') {
+        // Nobody would hear the answer: the CLI that asked is gone.
+        this.put(s, { ...item, state: 'cancelled' })
+      }
+    }
+  }
+
+  /**
+   * The chat's CLI ended without its turn's end (stopped, crashed, the chat deleted): the work for after
+   * that turn goes as for a turn the user stopped, and a pause the chat holds ends, instead of waiting
+   * for a turn that won't come.
+   */
+  private turnCutOff(id: string): void {
+    if (this.turningOver.has(id) || !(this.afterTurnTasks.has(id) || this.paused?.by === id)) return
+    setTimeout(() => void this.turnOver(id, true), 0)
   }
 
   /**
@@ -2799,8 +2963,12 @@ export class SessionService extends TypedEmitter<Events> {
 
   async dispose(): Promise<void> {
     this.userShells.stopAll()
-    for (const s of this.sessions.values()) clearTimeout(s.releaseTimer)
-    await Promise.all([...this.sessions.values()].map((s) => s.run?.stop().catch(() => undefined)))
+    for (const s of this.sessions.values()) {
+      clearTimeout(s.releaseTimer)
+      // A CLI still starting ends itself once it is up (`startRun`); else it would outlive the app.
+      if (s.starting) s.generation++
+    }
+    await Promise.all([...this.sessions.values()].map((s) => Promise.all([s.run?.stop().catch(() => undefined), s.starting?.catch(() => undefined)])))
     if (this.saveTimer) {
       clearTimeout(this.saveTimer)
       this.saveTimer = null
@@ -2937,6 +3105,7 @@ export class SessionService extends TypedEmitter<Events> {
   private put(s: SessionState, item: ChatItem): void {
     if (!s.items) s.items = []
     const at = s.index.get(item.id)
+    const before = at === undefined ? undefined : s.items[at]
     if (at === undefined) {
       s.index.set(item.id, s.items.length)
       s.items.push(item)
@@ -2945,7 +3114,7 @@ export class SessionService extends TypedEmitter<Events> {
     }
     this.emit('event', { type: 'item', sessionId: s.meta.id, item })
     const streaming = (item.kind === 'assistant' || item.kind === 'thinking') && item.streaming
-    if (!streaming) this.store.append(s.meta.id, item)
+    if (!streaming && !(before && progressOnly(before, item))) this.store.append(s.meta.id, item)
   }
 
   /** A question of the chat (its CLI's or a form of Nexa's) waits for the user's answer. */

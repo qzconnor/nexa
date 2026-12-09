@@ -83,6 +83,14 @@ export function writeJsonAtomicSync(file: string, data: unknown, options: WriteJ
   }
 }
 
+/**
+ * Replaces a text file atomically (temp file + rename), for a file the caller already writes one at
+ * a time: a crash in between leaves the old content or the new one, never half of it.
+ */
+export function writeTextAtomic(file: string, content: string): Promise<void> {
+  return writeNow(file, content, {})
+}
+
 async function writeNow(file: string, content: string, options: WriteJsonOptions): Promise<void> {
   if (options.guarded) refuseUnread(file)
   await mkdir(dirname(file), { recursive: true })

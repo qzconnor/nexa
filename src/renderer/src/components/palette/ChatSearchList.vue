@@ -5,6 +5,7 @@ import { injectListboxRootContext, ListboxContent, ListboxFilter, ListboxGroup, 
 import { computed, nextTick, onMounted, watch } from 'vue'
 import { subfolderSegments } from '@shared/folders'
 import { PROVIDERS } from '@shared/providers'
+import { SHORTCUTS } from '@shared/shortcuts'
 import type { Project, SessionMeta, SessionSearchHit } from '@shared/types'
 import { searchTerms } from '@shared/utils'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
@@ -173,8 +174,8 @@ function openProject(row: ProjectRow): void {
 
 /** The other modes of the quick open, offered before anything is typed. */
 const MODES = [
-  { prefix: '>', label: 'Befehle anzeigen und ausführen', shortcut: 'Strg+Umschalt+P', icon: ChevronRightIcon },
-  { prefix: '?', label: 'Weitere Möglichkeiten', shortcut: '', icon: CircleHelpIcon },
+  { prefix: '>', label: 'Befehle anzeigen und ausführen', shortcut: SHORTCUTS.commands.keys, icon: ChevronRightIcon },
+  { prefix: '?', label: 'Hilfe und Tastenkürzel', shortcut: '', icon: CircleHelpIcon },
 ]
 
 const rowClass = 'group/row flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 outline-none select-none data-highlighted:bg-accent'
@@ -193,7 +194,7 @@ const groupLabelClass = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foregroun
       class="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
     />
     <Spinner v-if="searching" class="size-3.5 shrink-0 text-muted-foreground" />
-    <span v-else class="shrink-0 text-xs text-muted-foreground">Strg+Umschalt+A</span>
+    <span v-else class="shrink-0 text-xs text-muted-foreground">{{ SHORTCUTS.chats.keys }}</span>
   </div>
 
   <ListboxContent class="max-h-[min(32rem,calc(80vh-6rem))] overflow-y-auto p-1.5 outline-none">

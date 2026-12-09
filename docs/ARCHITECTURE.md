@@ -485,8 +485,15 @@ dazukommt, ohne dass ihr Provider etwas davon weiß:
 - **Wann** (`SessionService`): `send` beginnt vor einem Prompt, der einen Turn beginnt, einen Checkpoint
   (`beginCheckpoint`, der Prompt wartet höchstens `CHECKPOINT_WAIT_MS`), das Item `turn` beendet ihn
   (`endCheckpoint`) und schreibt die Zahlen an den Turn (`TurnItem.fileChanges`). `fork` kopiert die
-  Checkpoints, `edit` streicht die der wegfallenden Prompts, `remove` löscht sie. Einstellung
-  „Checkpoints der Dateien“ (`chat.checkpoints`, an).
+  Checkpoints, `remove` löscht sie. `edit` markiert die der wegfallenden Prompts als `dropped`: Sie stehen
+  nicht mehr in der Liste, aber was ihre Turns geändert haben, geht beim Zurückspulen auf einen früheren
+  Prompt mit zurück (die Dateien sind ja noch so). Einstellung „Checkpoints der Dateien“
+  (`chat.checkpoints`, an).
+- **Repositorys im Ordner**: Git zeigt ein Repository in einem Ordner (eines je App und Server, ein
+  Submodul) nur als `sub/`, nie seine Dateien. `takeAll` gibt jedem davon einen eigenen Ordner im
+  Checkpoint mit eigenem Schatten-Repository (höchstens `MAX_NESTED`, bis `MAX_NESTED_DEPTH` tief). Eines,
+  das sich nicht festhalten lässt (zu groß), fällt weg, nicht der ganze Checkpoint. Verknüpfte Worktrees
+  (`.git`-Datei mit `…/worktrees/…`) zählen nicht: Ihr Chat hat eigene Checkpoints.
 - **Anzeige**: Unter dem Turn „3 Dateien +12 −4“ (`TurnFooter`), das den Dialog „Änderungen je Prompt“
   (`PromptChangesDialog`) an seinem Prompt öffnet; ebenso „…“ im Chat-Kopf und `/rewind`. Der Dialog zeigt
   die Prompts mit ihren Dateien und jede Änderung als Diff (`DiffView` des Chats, `sessions:change-diff`).
@@ -494,7 +501,9 @@ dazukommt, ohne dass ihr Provider etwas davon weiß:
   Zurückspulen dazukommt, und reicht sie per `provideChatChanges` an Prompts und Turns weiter.
 - **Zurückspulen** (Symbol links neben einem Prompt mit Checkpoint, oder im Dialog): erst die Vorschau
   (`sessions:rewind-preview`: was zurückgesetzt, wiederhergestellt oder gelöscht wird, was seit dem letzten
-  Turn auch außerhalb geändert wurde), dann `sessions:rewind`. Nicht während der Chat arbeitet. Der Chat
+  Turn auch außerhalb geändert wurde), dann `sessions:rewind`. Nicht während der Chat arbeitet. Fehlt
+  einem Ordner des Prompts der Checkpoint (`PromptChanges.missing`), gehen die anderen zurück; erst wenn
+  keiner einen hat (`unavailable`), gibt es kein Zurückspulen. Der Chat
   bleibt, wie er ist; ein Hinweis (`NoticeItem.rewind`) steht im Verlauf, und mit dem nächsten Prompt
   erfährt die CLI davon (`rewindContext`, `<nexa-rewind>`). „Rückgängig“ im Toast oder „Zurücknehmen“ im
   Dialog (`sessions:rewind-undo`) setzt die Dateien wieder auf den Stand davor.

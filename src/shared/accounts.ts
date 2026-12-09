@@ -207,7 +207,7 @@ const BROWSER_LOGINS: Record<ProviderId, string> = { claude: 'Browser-Login', co
 export function accountKindLabel(kind: AccountKind, provider: ProviderId): string {
   if (kind === 'system') return `Standard (${SYSTEM_FOLDERS[provider]})`
   if (kind === 'oauth') return BROWSER_LOGINS[provider]
-  if (kind === 'token') return 'Long-lived Token'
+  if (kind === 'token') return 'Langzeit-Token'
   return 'API-Key'
 }
 

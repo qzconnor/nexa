@@ -15,6 +15,7 @@ import { attempt } from '@/lib/errors'
 import { andList } from '@/lib/format'
 import { provideProjectPath } from '@/composables/useProjectPath'
 import { useAccountsStore } from '@/stores/accounts'
+import { useComposerStore } from '@/stores/composer'
 import { useDevice, useDeviceApi } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
 import { useProjectsStore } from '@/stores/projects'
@@ -33,6 +34,7 @@ const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const composer = useComposerStore()
 /** The start page of another device (Remote Control): its projects, CLIs and defaults; the chat runs there. */
 const device = useDevice()
 const api = useDeviceApi()
@@ -180,15 +182,18 @@ async function pickFolder(): Promise<void> {
   if (created) ui.homeProjectId = created.id
 }
 
-/** A new chat in the picked project (the folder asked for first when there is none), then `first` in it. */
-async function start(first: (id: string) => Promise<unknown>, failed: string): Promise<void> {
+/**
+ * A new chat in the picked project (the folder asked for first when there is none), then `first` in it;
+ * true once that went.
+ */
+async function start(first: (id: string) => Promise<unknown>, failed: string): Promise<boolean> {
   let target = project.value
   // Another device's folders aren't picked from here: it needs a project first (sidebar, on it).
-  if (!target && device) return
+  if (!target && device) return false
   if (!target) {
     await pickFolder()
     target = project.value
-    if (!target) return
+    if (!target) return false
   }
   starting.value = true
   try {
@@ -205,15 +210,28 @@ async function start(first: (id: string) => Promise<unknown>, failed: string): P
         }),
       'Chat ließ sich nicht anlegen',
     )
-    if (!meta) return
+    if (!meta) return false
     ui.view = 'chat'
-    await attempt(() => first(meta.id), failed)
+    return (await attempt(async () => (await first(meta.id), true), failed)) ?? false
   } finally {
     starting.value = false
   }
 }
 
-const send = (input: { text: string; images: string[] }) => start((id) => sessions.send(id, input), 'Senden fehlgeschlagen')
+/** The start page's draft, per device whose start page it is. */
+const draftKey = computed(() => (device ? `home:${device}` : 'home'))
+
+/**
+ * A prompt that didn't go stays: in the new chat's field when that is open by then, else back in the
+ * start page's (the folder dialog cancelled, the chat not made).
+ */
+async function send(input: { text: string; images: string[] }): Promise<boolean> {
+  const made: { chat?: string } = {}
+  const sent = await start((id) => ((made.chat = id), sessions.send(id, input)), 'Senden fehlgeschlagen')
+  if (sent || !made.chat) return sent
+  composer.giveBack(made.chat, input)
+  return true
+}
 // A command first (`!`): the chat begins with it, the first prompt then hands it to the CLI.
 const runShell = (command: string) => start((id) => api.sessions.runShell(id, command), 'Befehl ließ sich nicht ausführen')
 </script>
@@ -256,6 +274,7 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
           @update:mode="pickMode"
           @update:ultracode="ultracode = $event"
           :disabled="!anyReady || starting || !canStart || (!project && !!device)"
+          :draft-key="draftKey"
           autofocus
           @send="send"
           @shell="runShell"

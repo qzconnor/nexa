@@ -284,7 +284,8 @@ export class ClaudeRun implements AgentRun {
 
   async interrupt(): Promise<void> {
     if (!this.process.alive) return
-    this.interrupting = true
+    // Without a turn Claude Code sends no result that would clear it: the next turn would count as stopped.
+    if (this.turnStartedAt !== null) this.interrupting = true
     await this.request({ subtype: 'interrupt' }).catch(() => undefined)
   }
 
@@ -1084,7 +1085,7 @@ export class ClaudeRun implements AgentRun {
       const view = viewOfClaudeTool(toolName, input)
       const suggestions = Array.isArray(request.permission_suggestions) ? request.permission_suggestions : []
       const options: PermissionOption[] = [{ id: 'allow', label: 'Erlauben' }]
-      if (suggestions.length && request.suppress_always_allow_rule !== true) options.push({ id: 'allow-session', label: 'Für diese Session erlauben' })
+      if (suggestions.length && request.suppress_always_allow_rule !== true) options.push({ id: 'allow-session', label: 'Für diesen Chat erlauben' })
       options.push({ id: 'deny', label: 'Ablehnen' })
       interaction = {
         type: 'permission',
@@ -1168,8 +1169,14 @@ export class ClaudeRun implements AgentRun {
   // ------------------------------------------------------------------------------------------
 
   private turnStarted(): void {
-    if (this.turnStartedAt === null) this.turnStartedAt = Date.now()
-    this.sink.runtime({ status: 'running', turnStartedAt: this.turnStartedAt, error: undefined, suggestion: undefined })
+    const at = this.turnStartedAt ?? this.begin()
+    this.sink.runtime({ status: 'running', turnStartedAt: at, error: undefined, suggestion: undefined })
+  }
+
+  /** A new turn: a stop meant for one before it (whose result never came) isn't this one's. */
+  private begin(): number {
+    this.interrupting = false
+    return (this.turnStartedAt = Date.now())
   }
 
   /**
@@ -1182,8 +1189,7 @@ export class ClaudeRun implements AgentRun {
     if (parentId !== null || this.turnStartedAt !== null) return
     if (this.interactions.size === 0) return this.turnStarted()
     // An agent in the background still asks: the chat waits for that answer while the turn runs.
-    this.turnStartedAt = Date.now()
-    this.sink.runtime({ turnStartedAt: this.turnStartedAt, error: undefined, suggestion: undefined })
+    this.sink.runtime({ turnStartedAt: this.begin(), error: undefined, suggestion: undefined })
   }
 
   /** Items still streaming when a turn ends are finished as they are. */

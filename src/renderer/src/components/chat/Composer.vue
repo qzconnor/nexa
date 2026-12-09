@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 import { tooltipAt } from '@/lib/tooltip'
 import { spokenText, voiceAnchor, withSpoken, type VoiceAnchor } from '@/lib/voice-text'
 import { useAccountsStore } from '@/stores/accounts'
-import { useComposerStore } from '@/stores/composer'
+import { returnedDraft, useComposerStore, type Draft } from '@/stores/composer'
 import { useDevice } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
 import { useProvidersStore } from '@/stores/providers'
@@ -75,16 +75,21 @@ const props = defineProps<{
   floating?: boolean
   /** What the user will likely write next (`SessionRuntime.suggestion`): grey in the empty field, Tab or → takes it. */
   suggestion?: string
+  /**
+   * Sends a prompt (`@send`); a prop, not an event, so the field hears back: `false` when it didn't go,
+   * and the prompt comes back into the field (or its chat's draft) instead of being lost.
+   */
+  onSend?: (input: Draft) => Promise<boolean | void> | boolean | void
+  /** Stops the turn (`@stop`); `false` when that failed, and the button is there again at once. */
+  onStop?: () => Promise<boolean | void> | boolean | void
 }>()
 const emit = defineEmits<{
-  send: [input: { text: string; images: string[] }]
   /** One of Nexa's own commands (lib/chat-commands.ts), in a chat only: the chat runs it, the CLI never sees it. */
   command: [input: { command: AppCommand; args: string }]
   /** A command typed in the shell mode (`!`): Nexa runs it, the CLI hears of it once it ended or with the next prompt. */
   shell: [command: string]
   /** Text put in from elsewhere (a file mentioned in the tree, review comments): it wants to be seen. */
   inserted: []
-  stop: []
   'update:provider': [ProviderId]
   'update:account': [string]
   'update:model': [string]
@@ -135,6 +140,8 @@ const placeholder = computed(() => {
   if (dictating.value) return 'Sprich jetzt …'
   if (shellMode.value) return `Befehl in ${shellName.value} ausführen …`
   if (suggested.value) return suggested.value
+  // A message now would only wait behind the question: the agent goes on once it is answered.
+  if (waiting.value) return 'Der Agent wartet auf deine Antwort im Chat …'
   return props.busy ? 'Nachricht senden, während der Agent arbeitet …' : `Nachricht an ${PROVIDERS[props.provider].name} …`
 })
 const sendHint = computed(() => (settings.settings.chat.enterSends ? 'Senden (Enter)' : 'Senden (Strg+Enter)'))
@@ -249,7 +256,7 @@ watch(
     text.value = draft?.text ?? ''
     images.value = draft?.images ? [...draft.images] : []
     shellMode.value = false
-    if (next) composer.attach(next, insertText, readDraft)
+    if (next) composer.attach(next, insertText, readDraft, takeBack)
     // The first draft comes with the composer; focus waits for onMounted then.
     if (previous === undefined) return
     void nextTick(() => {
@@ -265,8 +272,12 @@ onMounted(() => {
   if (props.autofocus) input.value?.focus()
 })
 
+/** Gone from the window: a prompt that comes back finds no field here. */
+let unmounted = false
+
 // Unsent words survive the chat being closed (the start page, another view).
 onBeforeUnmount(() => {
+  unmounted = true
   if (!props.draftKey) return
   composer.saveDraft(props.draftKey, { text: text.value, images: images.value })
   composer.detach(props.draftKey, insertText)
@@ -275,6 +286,19 @@ onBeforeUnmount(() => {
 /** What the field holds now, for a chat that moves to another window with what is written. */
 function readDraft(): { text: string; images: string[] } {
   return { text: text.value, images: [...images.value] }
+}
+
+/** A prompt of the chat shown here that didn't go: back into the field, before what was written since. */
+function takeBack(draft: Draft): void {
+  voice.cancel()
+  const back = returnedDraft(draft, { text: text.value, images: images.value })
+  text.value = back.text
+  images.value = back.images
+  if (props.draftKey) composer.saveDraft(props.draftKey, back)
+  void nextTick(() => {
+    resize()
+    input.value?.focus()
+  })
 }
 
 /** Puts text at the cursor (a file mentioned in the tree, review comments), with a space before it. */
@@ -515,6 +539,33 @@ watch(() => props.draftKey, closeSuggest)
 // ── Earlier prompts with ↑ and ↓, as in a shell ──
 
 const sessions = useSessionsStore()
+/** The chat's agent waits for an answer to its question (or a permission). */
+const waiting = computed(() => !!props.sessionId && sessions.runtime(props.sessionId).status === 'waiting')
+
+/**
+ * The stop was asked for: the button shows it until the turn ends, instead of looking as if nothing
+ * happened. A stop that failed (its toast says so) gives the button back; one the CLI doesn't act on,
+ * after a while.
+ */
+const stopAsked = ref(false)
+let stopTimer: ReturnType<typeof setTimeout> | undefined
+const STOP_WAIT_MS = 10_000
+
+function stopDone(): void {
+  stopAsked.value = false
+  clearTimeout(stopTimer)
+}
+
+function stop(): void {
+  if (stopAsked.value) return
+  stopAsked.value = true
+  clearTimeout(stopTimer)
+  stopTimer = setTimeout(stopDone, STOP_WAIT_MS)
+  void Promise.resolve(props.onStop?.()).then((stopped) => stopped === false && stopDone(), stopDone)
+}
+
+watch(() => [props.busy, props.sessionId] as const, stopDone)
+onBeforeUnmount(() => clearTimeout(stopTimer))
 /** The walk under way; it ends when something is typed, sent, or ↓ is back at what was written. */
 let walk: HistoryWalk | null = null
 
@@ -676,21 +727,33 @@ function send(): void {
   void nextTick(resize)
   // Last: a command may put something into the field itself (`/help` the list of commands).
   if (command) emit('command', command)
-  else emit('send', input)
+  else void deliver(input, props.draftKey)
 }
 
-function onInput(): void {
+/**
+ * Hands the prompt on; one that didn't go (the CLI is off, the chat paused, no account) comes back to
+ * the chat it was written for, wherever that is shown by then, or into this field without a chat.
+ */
+async function deliver(prompt: Draft, key: string | undefined): Promise<void> {
+  const sent = await Promise.resolve(props.onSend?.(prompt)).catch(() => false)
+  if (sent !== false) return
+  if (key) composer.giveBack(key, prompt)
+  else if (!unmounted) takeBack(prompt)
+}
+
+function onInput(event: Event): void {
   // What was taken from the history and changed is a draft of its own now.
   walk = null
   // The marks move with the text; the pointer finds them again when it moves.
   if (hoverChat.value) leaveMarks()
-  // `!` at the start of the line (typed or pasted) switches to the shell mode.
-  if (!shellMode.value && text.value.startsWith('!')) {
+  // `!` typed at the start of the line switches to the shell mode. Not pasted text that starts with
+  // one (a Markdown picture `![…](…)`, „!important“): that is meant as written.
+  const typed = event instanceof InputEvent && event.inputType === 'insertText' && event.data === '!'
+  const el = input.value
+  if (!shellMode.value && typed && text.value.startsWith('!') && el?.selectionStart === 1) {
     shellMode.value = true
     text.value = text.value.slice(1)
-    const el = input.value
-    const cursor = Math.max(0, (el?.selectionStart ?? 1) - 1)
-    void nextTick(() => el?.setSelectionRange(cursor, cursor))
+    void nextTick(() => el.setSelectionRange(0, 0))
   }
   resize()
   updateSuggest()
@@ -752,11 +815,30 @@ async function addImageFile(file: File): Promise<void> {
   if (saved) images.value.push(saved)
 }
 
+/**
+ * Files pasted or dropped from outside (Explorer, Finder): pictures are attached, the others mentioned,
+ * as from the dialog (Strg+U). False when there were none.
+ */
+function addFiles(files: File[]): boolean {
+  if (!files.length) return false
+  const others: string[] = []
+  for (const file of files) {
+    if (file.type.startsWith('image/')) void addImageFile(file)
+    else {
+      const path = window.api.app.pathForFile(file)
+      if (path) others.push(path)
+    }
+  }
+  if (others.length && device) {
+    toast('Nur Bilder gehen mit', { description: 'Der Agent arbeitet auf dem anderen Gerät, Dateien von diesem kennt er nicht.' })
+  } else if (others.length) {
+    mentionPaths(others)
+  }
+  return true
+}
+
 function onPaste(event: ClipboardEvent): void {
-  const files = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
-  if (!files.length) return
-  event.preventDefault()
-  for (const file of files) void addImageFile(file)
+  if (addFiles([...(event.clipboardData?.files ?? [])])) event.preventDefault()
 }
 
 function onDrop(event: DragEvent): void {
@@ -767,8 +849,12 @@ function onDrop(event: DragEvent): void {
     insertText(mentionOf(relative(treePath)))
     return
   }
-  const files = [...(event.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'))
-  for (const file of files) void addImageFile(file)
+  addFiles([...(event.dataTransfer?.files ?? [])])
+}
+
+/** Mentions of files at the cursor, relative to the project where they are in it. */
+function mentionPaths(paths: string[]): void {
+  insertText(paths.map((p) => mentionOf(relative(p)).trimEnd()).join(' ') + ' ')
 }
 
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp)$/i
@@ -783,7 +869,7 @@ async function pickFiles(): Promise<void> {
     // A file of this device means nothing to an agent on another one; pictures go there with the prompt.
     else if (!device) others.push(path)
   }
-  if (others.length) insertText(others.map((p) => mentionOf(relative(p)).trimEnd()).join(' ') + ' ')
+  if (others.length) mentionPaths(others)
   else void nextTick(() => input.value?.focus())
 }
 
@@ -875,7 +961,7 @@ defineExpose({
         </button>
         <button
           type="button"
-          class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-popover opacity-0 transition-opacity group-hover/img:opacity-100"
+          class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-popover opacity-0 transition-opacity outline-none group-hover/img:opacity-100 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label="Bild entfernen"
           @click="images.splice(i, 1)"
         >
@@ -996,8 +1082,17 @@ defineExpose({
           <!-- Recording: the capsule filled, its stand as lines. -->
           <MicIcon v-else :class="cn('size-4', dictating && '[&_rect]:fill-current')" />
         </Button>
-        <Button v-if="busy && !canSend && !dictating" size="icon-sm" variant="secondary" aria-label="Anhalten" v-tooltip="'Anhalten (Esc)'" @click="emit('stop')">
-          <SquareIcon class="size-3 fill-current" />
+        <Button
+          v-if="busy && !canSend && !dictating"
+          size="icon-sm"
+          variant="secondary"
+          :disabled="stopAsked"
+          :aria-label="stopAsked ? 'Wird angehalten' : 'Anhalten'"
+          v-tooltip="stopAsked ? 'Wird angehalten …' : 'Anhalten (Esc)'"
+          @click="stop"
+        >
+          <Spinner v-if="stopAsked" class="size-3.5" />
+          <SquareIcon v-else class="size-3 fill-current" />
         </Button>
         <!-- Also while the agent works: the chat shows the prompt waiting („Wartet“) until the agent takes it up. -->
         <Button v-else size="icon-sm" :disabled="!canSend" aria-label="Senden" v-tooltip="sendHint" class="rounded-full" @click="submit">

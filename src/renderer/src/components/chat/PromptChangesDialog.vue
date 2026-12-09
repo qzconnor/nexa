@@ -293,6 +293,9 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
               </div>
               <div v-if="expanded.has(p.promptId)" class="mb-2 ml-5 flex flex-col gap-0.5">
                 <p v-if="p.unavailable" class="px-2 py-1 text-[0.8rem] text-muted-foreground">{{ p.unavailable }}</p>
+                <p v-else-if="p.missing" class="px-2 py-1 text-[0.8rem] text-muted-foreground">
+                  Nicht jeder Ordner hat einen Checkpoint: {{ p.missing.replace(/\.$/, '') }}. Dort bleiben die Dateien beim Zurückspulen, wie sie sind.
+                </p>
                 <template v-for="file in p.files" :key="file.path">
                   <button
                     type="button"

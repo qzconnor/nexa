@@ -1,7 +1,9 @@
 import { sectionIdOf } from '@shared/sections'
 import { hasTag } from '@shared/session-tags'
+import { SHORTCUTS } from '@shared/shortcuts'
 import type { SessionMeta, SessionMoveInput } from '@shared/types'
 import { toast } from 'vue-sonner'
+import type { ChatAction } from '@/lib/chat-menu'
 import { isChatWindow } from '@/lib/chat-window'
 import { groupState, isLive, type ChatState, type GroupState } from '@/lib/chat-state'
 import { attempt, toastError } from '@/lib/errors'
@@ -11,7 +13,7 @@ import { apiOf, useDevice, useShownDeviceStore } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
-import { useChatRemoval } from './useChatRemoval'
+import { UNDO_MS, useChatRemoval } from './useChatRemoval'
 import { foldKey } from './useSidebarFold'
 
 export type { ChatState } from '@/lib/chat-state'
@@ -54,7 +56,7 @@ export function useChatActions(of?: string | null) {
     const windows = useChatWindowsStore()
     if (!device && windows.elsewhere(id)) return windows.show(id)
     ui.view = 'chat'
-    await attempt(() => sessions.open(id), 'Session ließ sich nicht öffnen')
+    await attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
   }
 
   /** The start page of the device, with the project a new chat goes to (null: the last one used there). */
@@ -149,6 +151,30 @@ export function useChatActions(of?: string | null) {
     if (path) toast('Chat gespeichert', { description: path, action: { label: 'Zeigen', onClick: () => void window.api.app.showItem(path) } })
   }
 
+  function pin(meta: SessionMeta, pinned = !meta.pinned): void {
+    void attempt(() => sessions.update(meta.id, { pinned }), 'Ändern fehlgeschlagen')
+  }
+
+  /**
+   * Out of the sidebar, as deleting for 8 s to be brought back from the toast; after that the quick
+   * open still finds it, and its menus take it out of the archive.
+   */
+  async function archive(meta: SessionMeta): Promise<void> {
+    const done = await attempt(() => sessions.update(meta.id, { archived: true }).then(() => true), 'Archivieren fehlgeschlagen')
+    if (!done) return
+    toast(`„${meta.title}“ archiviert`, {
+      description: `Die Schnellsuche (${SHORTCUTS.chats.keys}) findet den Chat weiterhin.`,
+      duration: UNDO_MS,
+      action: { label: 'Rückgängig', onClick: () => void unarchive(meta) },
+    })
+  }
+
+  /** Back in the sidebar, where it shows the chat (`showInSidebar`). */
+  async function unarchive(meta: SessionMeta): Promise<void> {
+    const done = await attempt(() => sessions.update(meta.id, { archived: false }).then(() => true), 'Zurückholen fehlgeschlagen')
+    if (done) showInSidebar(sessions.get(meta.id) ?? { ...meta, archived: false })
+  }
+
   /** Gone at once, for 8 s to be brought back (useChatRemoval). */
   async function remove(meta: SessionMeta): Promise<void> {
     // From a chat's own window the main window deletes it, where „Rückgängig“ outlives this window.
@@ -210,6 +236,40 @@ export function useChatActions(of?: string | null) {
     })
   }
 
+  /**
+   * An action of a chat's menus (lib/chat-menu.ts) the way both run it. What needs the chat on screen
+   * (its search, its changes, its status …) is the header's own (ChatView); `move` is a submenu.
+   */
+  function runMenu(meta: SessionMeta, action: ChatAction): void {
+    switch (action) {
+      case 'rename':
+        return void rename(meta)
+      case 'pin':
+        return pin(meta)
+      case 'tags':
+        ui.tagsRequest = { device, id: meta.id }
+        return
+      case 'fork':
+        return void fork(meta.id)
+      case 'window':
+        return void popOut(meta)
+      case 'archive':
+        return void (meta.archived ? unarchive(meta) : archive(meta))
+      case 'copy-answer':
+        return void copyLastAnswer(meta.id)
+      case 'export':
+        return void exportMarkdown(meta.id)
+      case 'restart':
+        return void restart(meta)
+      case 'end':
+        return void end(meta)
+      case 'delete':
+        return void remove(meta)
+      default:
+        console.warn('[chat] menu action without a handler here', action)
+    }
+  }
+
   return {
     state,
     group,
@@ -224,10 +284,14 @@ export function useChatActions(of?: string | null) {
     fork,
     copyLastAnswer,
     exportMarkdown,
+    pin,
+    archive,
+    unarchive,
     remove,
     restart,
     end,
     popOut,
     offerRestart,
+    runMenu,
   }
 }

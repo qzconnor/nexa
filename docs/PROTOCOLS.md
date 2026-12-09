@@ -179,10 +179,14 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   schaltet einen Server im laufenden Prozess; geprüft mit 2.1.330: Claude Code speichert das nicht
   (`.claude.json` bleibt gleich), Nexa schickt es deshalb nach jedem Start für die Server, die im Projekt
   aus sind. Ohne laufenden Chat fragt Nexa einen kurzen Prozess (`initialize`, gut 2 s warten, bis die
-  Server verbunden sind, dann `mcp_status`). Weitere Untertypen, die Nexa noch nicht nutzt:
-  `cancel_async_message` (eine eingereihte Nachricht zurücknehmen), `apply_flag_settings`,
-  `get_session_cost`, `set_cwd`; zu `rewind_files` und `rewind_conversation` siehe „Checkpoints“.
-  `mcp_read_resource` und `mcp_call` siehe „MCP Apps“.
+  Server verbunden sind, dann `mcp_status`). `cancel_async_message { message_uuid }` nimmt eine
+  eingereihte Nachricht zurück (`withdraw`, Antwort `{ cancelled }`). Das mitgelieferte SDK kennt viele
+  weitere Untertypen, die Nexa noch nicht nutzt, darunter `apply_flag_settings`, `get_session_cost`,
+  `set_cwd`, `side_question`, `update_settings`, `get_memory_dialog`, `get_skills_dialog`,
+  `list_permission_rules`, `rename_session`, `reload_skills`, `set_max_thinking_tokens`,
+  `update_queued_message` und `export_conversation` (Ideen dazu in `docs/REVIEW-2026-12.md`, „Fähigkeiten
+  der CLIs“); zu `rewind_files` und `rewind_conversation` siehe „Checkpoints“. `mcp_read_resource` und
+  `mcp_call` siehe „MCP Apps“.
 - **Checkpoints** (geprüft am Binary von 2.1.332): Mit `-p` legt Claude Code keine Sicherungen unter
   `file-history/<id>/` an, außer mit der Umgebungsvariablen `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`
   (`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` oder `fileCheckpointingEnabled: false` in den Einstellungen
@@ -559,7 +563,9 @@ Ein Prozess je Account für alle seine Sessions, JSON-RPC 2.0 über stdio
   schon vorbei, ein Fehler). Beide nehmen `clientUserMessageId`, das als `clientId` am `userMessage`-Item
   zurückkommt, bei `turn/steer` sofort: Codex nimmt die Nachricht gleich in den laufenden Turn auf.
   Darum wartet bei Codex keine Nachricht unter dem Chat, und „Jetzt senden“ gibt es nicht. Einen
-  Vorschlag für den nächsten Prompt wie Claude Code hat der App-Server nicht (0.169).
+  Vorschlag für den nächsten Prompt hat der App-Server nur als experimentelle Methode (0.169):
+  `thread/prediction/request { threadId, sourceTurnId }`, das Ergebnis kommt als
+  `thread/prediction/updated` mit `result { type: "completed", text }`. Nexa nutzt sie noch nicht.
   `turn/interrupt` bricht ab. Weitere Ordner zum Schreiben stehen in `sandboxPolicy.writableRoots`
   (`{ type: "workspaceWrite", writableRoots, networkAccess }`) von `turn/start`.
 - **Warteschlange** (nur mit `capabilities.experimentalApi`, abgelesen an 0.169, Nexa nutzt sie nicht):
@@ -951,7 +957,7 @@ Verlauf ab), `session/prompt { sessionId, prompt: ContentBlock[] }`, `session/se
 **`session/request_permission`** (Antigravity → Client, Anfrage) `{ sessionId, toolCall { toolCallId, name,
 args, … }, options: [{ optionId, name, kind }] }` mit `kind` `allow_once`, `allow_always`, `reject_once`.
 Antwort: `{ outcome: { outcome: 'selected', optionId } }` oder `{ outcome: { outcome: 'cancelled' } }`.
-Nexa bietet „Erlauben“, „Für diese Session erlauben“ und „Ablehnen“; Nexas eigene Werkzeuge, die keine
+Nexa bietet „Erlauben“, „Für diesen Chat erlauben“ und „Ablehnen“; Nexas eigene Werkzeuge, die keine
 Rückfrage brauchen (`tool-grant.ts`), erlaubt `AntigravityRun` selbst.
 
 - **Plan**: Im Modus `plan` schreibt Antigravity den Plan als Artefakt `implementation_plan.md` (Argumente
@@ -1193,7 +1199,10 @@ Ordner eines Chats deshalb selbst fest, für jede CLI gleich (`src/main/files/ch
   `.gitignore` des Ordners ausschließt, `node_modules/`, `.venv/` u. a., die Regeln ohne Pfad aus
   `.gitignore`-Dateien darüber und das `info/exclude` des Projekts (auch eines Worktrees, über
   `commondir`), Dateien über 5 MB und Verknüpfungen (beide als „nicht gesichert“ mit Größe und Zeit, damit
-  sich zeigt, wenn sie sich änderten), eingebettete Repositories. Der erste Stand eines Ordners mit über
+  sich zeigt, wenn sie sich änderten) und eingebettete Repositories: git listet eines nur als `sub/`, nie
+  seine Dateien. Darum bekommt jedes (mit `.git`-Ordner oder als Submodul, nicht ein verknüpfter
+  Worktree) einen eigenen Stand mit eigenem Schatten-Repository, höchstens 20 und drei Ebenen tief; eines,
+  das sich nicht festhalten lässt, fällt weg, ohne den Checkpoint. Der erste Stand eines Ordners mit über
   30 000 Dateien oder 500 MB unterbleibt (zehn Minuten lang nicht neu versucht), ebenso Laufwerke, der
   Benutzerordner und seine großen Ordner (Desktop, Dokumente, Downloads …).
 - **Je Prompt** (`<Datenordner>/checkpoints/sessions/<Chat>.json`): vor einem Prompt, der einen Turn
@@ -1207,8 +1216,9 @@ Ordner eines Chats deshalb selbst fest, für jede CLI gleich (`src/main/files/ch
   außerhalb geändert wurde, ist markiert. Dann schreibt Nexa ihren Inhalt vor N selbst (`cat-file
   --batch`), löscht, was es vor N nicht gab (mit leer gewordenen Ordnern), und hält den Stand davor für
   „Zurücknehmen“ fest. Der Chat bleibt; die CLI erfährt es mit dem nächsten Prompt (`<nexa-rewind>`).
-- **Aufräumen**: Abzweigen kopiert die Checkpoints, Bearbeiten eines Prompts streicht die der
-  wegfallenden Prompts, Löschen des Chats seine. Ein Schatten-Repository, von dem kein Chat mehr
+- **Aufräumen**: Abzweigen kopiert die Checkpoints, Bearbeiten eines Prompts markiert die der
+  wegfallenden Prompts (nicht mehr gelistet, ihre Änderungen gehen beim Zurückspulen auf einen früheren
+  Prompt mit zurück), Löschen des Chats löscht seine. Ein Schatten-Repository, von dem kein Chat mehr
   Checkpoints hat, geht ganz; gc läuft sonst nie (keine Ref hält die Bäume).
 
 ## WSL (`wsl.exe`)

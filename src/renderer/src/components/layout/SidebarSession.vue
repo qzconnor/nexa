@@ -1,27 +1,15 @@
 <script setup lang="ts">
-import {
-  ArchiveIcon,
-  CalendarClockIcon,
-  CopyIcon,
-  FileDownIcon,
-  GitForkIcon,
-  MonitorIcon,
-  PencilIcon,
-  PinIcon,
-  PinOffIcon,
-  SquareArrowOutUpRightIcon,
-  TagIcon,
-  Trash2Icon,
-} from '@lucide/vue'
+import { CalendarClockIcon, MonitorIcon, PinIcon, SquareArrowOutUpRightIcon, TagIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import type { SessionMeta } from '@shared/types'
 import AccountDot from '@/components/accounts/AccountDot.vue'
+import ChatMenuItems from '@/components/chat/ChatMenuItems.vue'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatActions } from '@/composables/useChatActions'
 import { useSessionDrag } from '@/composables/useSessionDrag'
-import { attempt } from '@/lib/errors'
+import { chatMenu } from '@/lib/chat-menu'
 import { formatAge } from '@/lib/format'
 import { chatKey } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
@@ -30,7 +18,6 @@ import { useChatWindowsStore } from '@/stores/chat-windows'
 import { useDevice } from '@/stores/device'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
-import SessionMoveMenu from './SessionMoveMenu.vue'
 
 /**
  * A chat in the sidebar: its state at a glance, its name and age; renaming and the like on right-click.
@@ -56,7 +43,6 @@ const device = useDevice()
 const ownWindow = computed(() => !device && chatWindows.hasWindow(props.meta.id))
 /** Where it works, and on which device when it is another's. */
 const placeTitle = computed(() => (props.deviceName && props.meta.cwd ? `${props.deviceName}: ${props.meta.cwd}` : props.meta.cwd))
-const update = (patch: { pinned?: boolean; archived?: boolean }) => void attempt(() => sessions.update(props.meta.id, patch))
 
 /** Whose login the chat runs with; only worth a dot while its CLI has more than one account. */
 const account = computed(() => (accounts.ofProvider(props.meta.provider).length > 1 ? accounts.get(accounts.sessionAccount(props.meta)) : undefined))
@@ -76,8 +62,21 @@ const background = computed(() => {
 const chat = useChatActions()
 const state = () => chat.state(props.meta.id)
 const open = () => chat.open(props.meta.id)
-const rename = () => chat.rename(props.meta)
-const remove = () => chat.remove(props.meta)
+
+/** The same actions as „Mehr“ in the chat's header, but for those that need the chat on screen. */
+const menu = computed(() =>
+  chatMenu({
+    where: 'sidebar',
+    pinned: !!props.meta.pinned,
+    archived: !!props.meta.archived,
+    remote: !!device,
+    working: chat.working(props.meta.id),
+    connected: sessions.runtime(props.meta.id).connected,
+    window: ownWindow.value ? 'elsewhere' : 'main',
+    hasProject: true,
+    syncNames: '',
+  }),
+)
 
 const drag = useSessionDrag()
 
@@ -163,22 +162,7 @@ function endDrag(): void {
       </button>
     </ContextMenuTrigger>
     <ContextMenuContent class="w-56">
-      <ContextMenuItem @select="rename"><PencilIcon /> Umbenennen</ContextMenuItem>
-      <ContextMenuItem v-if="!device" @select="chat.popOut(meta)">
-        <SquareArrowOutUpRightIcon /> {{ ownWindow ? 'Fenster des Chats zeigen' : 'In eigenem Fenster öffnen' }}
-      </ContextMenuItem>
-      <ContextMenuItem @select="update({ pinned: !meta.pinned })">
-        <component :is="meta.pinned ? PinOffIcon : PinIcon" /> {{ meta.pinned ? 'Lösen' : 'Anheften' }}
-      </ContextMenuItem>
-      <ContextMenuItem @select="ui.tagsRequest = { device, id: meta.id }"><TagIcon /> Schlagwörter …</ContextMenuItem>
-      <SessionMoveMenu :meta="meta" />
-      <ContextMenuItem :disabled="chat.working(meta.id)" @select="chat.fork(meta.id)"><GitForkIcon /> Abzweigen</ContextMenuItem>
-      <ContextMenuItem @select="update({ archived: true })"><ArchiveIcon /> Archivieren</ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem @select="chat.copyLastAnswer(meta.id)"><CopyIcon /> Letzte Antwort kopieren</ContextMenuItem>
-      <ContextMenuItem v-if="!device" @select="chat.exportMarkdown(meta.id)"><FileDownIcon /> Als Markdown speichern …</ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Löschen</ContextMenuItem>
+      <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="(action) => chat.runMenu(meta, action)" />
     </ContextMenuContent>
   </ContextMenu>
 </template>
