@@ -192,6 +192,13 @@ export interface BrowserFrame {
   height: number
 }
 
+/** A picture of a page for another device (Remote Control, `browser:next-frame`). */
+export interface BrowserFrameUpdate {
+  /** Names the picture: the device's next ask passes it, and only a newer one comes. */
+  seq: number
+  frame: BrowserFrame
+}
+
 /** Where the agent acts in the page, for the highlight over it; in pixels of the view. */
 export interface BrowserHighlight {
   label: string

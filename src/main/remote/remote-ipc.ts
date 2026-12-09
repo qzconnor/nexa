@@ -32,6 +32,8 @@ export interface RegisterRemoteDeps {
   log?: (message: string) => void
   /** Requests of other devices' chat tools (`chats.*`, `RemoteChatsHost`). */
   chats?: RemoteDeps['chats']
+  /** The chat whose browser has a tab. */
+  browserChat?: RemoteDeps['browserChat']
 }
 
 /**

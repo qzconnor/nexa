@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { BrowserEvent, BrowserInvoke } from './browser-ipc'
 import type { ChatItem } from './chat'
 import { FilesEvent, FilesInvoke } from './files-ipc'
 import { IpcEvent, IpcInvoke } from './ipc'
@@ -69,6 +70,25 @@ describe('channelLevel', () => {
     for (const ch of write) expect(channelLevel(ch, ['F:\\nexa', 'a.ts'])).toBe('full')
     // Whether a folder can get a worktree is the host's own business.
     expect(channelLevel(FilesInvoke.gitWorktreeCheck, ['F:\\nexa'])).toBeNull()
+  })
+
+  it('lets another device watch the browser, not use it', () => {
+    for (const ch of [BrowserInvoke.tabs, BrowserInvoke.controls, BrowserInvoke.log, BrowserInvoke.nextFrame]) expect(channelLevel(ch, ['tab1'])).toBe('read')
+    const own = [
+      BrowserInvoke.openTab,
+      BrowserInvoke.closeTab,
+      BrowserInvoke.showTab,
+      BrowserInvoke.page,
+      BrowserInvoke.attach,
+      BrowserInvoke.clearLog,
+      BrowserInvoke.takeOver,
+      BrowserInvoke.clearData,
+      BrowserInvoke.downloads,
+      BrowserInvoke.downloadAction,
+      BrowserInvoke.loginAnswer,
+      BrowserInvoke.watchFrames,
+    ]
+    for (const ch of own) expect(channelLevel(ch, ['tab1']), ch).toBeNull()
   })
 
   it('lets nothing else through: the host’s windows, dialogs, files and terminals stay its own', () => {
@@ -266,6 +286,29 @@ describe('parseRemoteEvents', () => {
       ],
     })
     expect(events).toEqual([changed, touched, branch, noBranch])
+  })
+
+  it('takes the browser’s events only in the shapes its store reads', () => {
+    const tabs = { ch: BrowserEvent.tabs, args: [{ tabs: [{ id: 'tab1', sessionId: 's', url: 'https://example.com/', title: 'Example', openedByAgent: true }], shown: { s: 'tab1' } }] }
+    const control = { ch: BrowserEvent.control, args: ['tab1', { sessionId: 's', busy: true, takenOver: false }] }
+    const released = { ch: BrowserEvent.control, args: ['tab1', null] }
+    const activity = { ch: BrowserEvent.activity, args: ['tab1', { id: 3, label: 'Klickt auf „Anmelden“', status: 'running' }] }
+    const events = parseRemoteEvents({
+      events: [
+        tabs,
+        control,
+        released,
+        activity,
+        { ch: BrowserEvent.tabs, args: [{ tabs: [{ id: 'tab1' }], shown: {} }] },
+        { ch: BrowserEvent.control, args: ['tab1', { busy: true }] },
+        { ch: BrowserEvent.activity, args: ['tab1', { id: '3', label: 'x', status: 'done' }] },
+        // Where the agent points, and the browser's own business, stay at the host.
+        { ch: BrowserEvent.highlight, args: ['tab1', { label: 'x', rect: null, point: null, click: false, moveMs: 0 }] },
+        { ch: BrowserEvent.login, args: [{ id: 'l1' }] },
+        { ch: BrowserEvent.frame, args: ['tab1', { url: 'data:', width: 1, height: 1 }] },
+      ],
+    })
+    expect(events).toEqual([tabs, control, released, activity])
   })
 
   it('refuses what has no events at all', () => {

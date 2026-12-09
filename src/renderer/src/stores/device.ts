@@ -78,6 +78,11 @@ function subscribe(instance: string, ch: string, cb: (...args: unknown[]) => voi
   }
 }
 
+/** An event of another device's windows (Remote Control), for what `apiOf` doesn't cover. */
+export function onDeviceEvent<Args extends unknown[]>(device: string, ch: string, cb: (...args: Args) => void): Unsubscribe {
+  return subscribe(device, ch, cb as (...args: unknown[]) => void)
+}
+
 /**
  * The window API of `device`: this device's own (`window.api`), or another's, whose calls go there by
  * Remote Control and whose events come from there.

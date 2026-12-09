@@ -1,4 +1,5 @@
 import type { NativeImage, WebContents } from 'electron'
+import type { BrowserFrame } from '@shared/browser'
 import { BrowserEvent } from '@shared/browser-ipc'
 
 /** At most this many pictures a second per page; the chat's preview needs no more. */
@@ -9,9 +10,15 @@ const JPEG_QUALITY = 72
 /** How often a watched tab without a page (asleep, not attached yet) is looked at again. */
 const RETRY_MS = 1000
 
+/** Main itself watching a page (Remote Control): it gets each picture as it is, at the same pace as the windows. */
+export type FrameListener = (image: NativeImage) => void
+
+/** Who watches a page: a window (gets small JPEGs), or main itself. */
+type FrameHost = WebContents | FrameListener
+
 interface Watch {
-  /** The windows that watch, with how many of their parts do. */
-  hosts: Map<WebContents, number>
+  /** The windows (and listeners of main) that watch, with how many of their parts do. */
+  hosts: Map<FrameHost, number>
   contents: WebContents | null
   latest: NativeImage | null
   sentAt: number
@@ -23,15 +30,16 @@ interface Watch {
  * Live pictures of browser pages for the chat's browser cards, which only look on (the page itself
  * stays in its `<webview>`). While a window watches a tab, each painted frame of its page goes there
  * as a small JPEG, a few a second at most. A page that isn't drawn (no panel shows it and no agent
- * drives it) paints nothing: the window keeps the last picture.
+ * drives it) paints nothing: the window keeps the last picture. Main watches the same way for other
+ * devices (`RemoteFrames`).
  */
 export class BrowserFrames {
   private readonly watches = new Map<string, Watch>()
 
   constructor(private readonly contentsOf: (browserId: string) => WebContents | null) {}
 
-  /** A part of the window starts or stops watching a tab; counted, as several cards may show one. */
-  watch(browserId: string, host: WebContents, on: boolean): void {
+  /** A part of the window (or main) starts or stops watching a tab; counted, as several cards may show one. */
+  watch(browserId: string, host: FrameHost, on: boolean): void {
     let watch = this.watches.get(browserId)
     if (on) {
       if (!watch) {
@@ -40,7 +48,7 @@ export class BrowserFrames {
       }
       const known = watch.hosts.has(host)
       watch.hosts.set(host, (watch.hosts.get(host) ?? 0) + 1)
-      if (!known) host.once('destroyed', () => this.dropHost(browserId, host))
+      if (!known && typeof host !== 'function') host.once('destroyed', () => this.dropHost(browserId, host))
       this.subscribe(browserId, watch)
       return
     }
@@ -127,10 +135,23 @@ export class BrowserFrames {
   private send(browserId: string, watch: Watch, image: NativeImage): void {
     const size = image.getSize()
     if (!size.width || !size.height) return
-    const scaled = size.width > FRAME_WIDTH ? image.resize({ width: FRAME_WIDTH, quality: 'good' }) : image
-    const frame = { url: `data:image/jpeg;base64,${scaled.toJPEG(JPEG_QUALITY).toString('base64')}`, width: size.width, height: size.height }
-    for (const host of watch.hosts.keys()) {
-      if (!host.isDestroyed()) host.send(BrowserEvent.frame, browserId, frame)
+    // Made once for all windows, and only when one watches: main's listeners make their own.
+    let frame: BrowserFrame | null = null
+    for (const host of [...watch.hosts.keys()]) {
+      if (typeof host === 'function') {
+        try {
+          host(image)
+        } catch (error) {
+          console.warn('[browser] frame listener failed', error)
+        }
+        continue
+      }
+      if (host.isDestroyed()) continue
+      if (!frame) {
+        const scaled = size.width > FRAME_WIDTH ? image.resize({ width: FRAME_WIDTH, quality: 'good' }) : image
+        frame = { url: `data:image/jpeg;base64,${scaled.toJPEG(JPEG_QUALITY).toString('base64')}`, width: size.width, height: size.height }
+      }
+      host.send(BrowserEvent.frame, browserId, frame)
     }
   }
 }
