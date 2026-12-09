@@ -1,12 +1,15 @@
+import type { NativeImage } from 'electron'
 import type { BrowserCredentials, BrowserDownloadAction } from '@shared/browser'
 import { BrowserEvent, BrowserInvoke } from '@shared/browser-ipc'
-import { broadcast, handle } from '../ipc'
+import { broadcast, handle, remoteCaller } from '../ipc'
+import { remoteSender } from '../lib/per-window'
 import { browserDownloads } from '../window/browser-downloads'
 import { clearBrowserData, loadFavicon } from '../window/browser-guests'
 import { browserLogins } from '../window/browser-logins'
 import type { BrowserControl } from './browser-control'
 import { BrowserFrames } from './browser-frames'
 import type { BrowserTabs } from './browser-tabs'
+import { RemoteFrames, remoteFrame } from './remote-frames'
 
 /** A page's icon address; inline icons are data URLs of up to the largest icon (see browser-policy.ts). */
 const MAX_FAVICON_URL_LENGTH = 400_000
@@ -63,6 +66,18 @@ export function registerBrowserIpc(tabs: BrowserTabs, control: BrowserControl, s
   handle(BrowserInvoke.loginAnswer, (_e, id: unknown, credentials: unknown) => browserLogins.answer(requireId(id, 'id'), credentialsOf(credentials)))
   const frames = new BrowserFrames((id) => control.pageOf(id))
   handle(BrowserInvoke.watchFrames, (event, id: unknown, on: unknown) => frames.watch(requireId(id, 'id'), event.sender, on === true))
+  // Other devices ask for one picture at a time; Remote Control lets them only for a chat they have open.
+  const remoteFrames = new RemoteFrames<NativeImage>({
+    watch: (id, listener, on) => frames.watch(id, listener, on),
+    shareable: (id) => control.sharesPage(id),
+    encode: remoteFrame,
+    onDeviceEnd: (device, end) => remoteSender(device).once('destroyed', end),
+  })
+  handle(BrowserInvoke.nextFrame, (event, id: unknown, after: unknown) => {
+    const device = remoteCaller(event)
+    if (device === null) throw new Error('Nur für andere Geräte.')
+    return remoteFrames.next(device, requireId(id, 'id'), typeof after === 'number' && Number.isFinite(after) ? after : null)
+  })
 
   tabs.on('changed', (state) => broadcast(BrowserEvent.tabs, state))
   browserDownloads.on('changed', (downloads) => broadcast(BrowserEvent.downloads, downloads))

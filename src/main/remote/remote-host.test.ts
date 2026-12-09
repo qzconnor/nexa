@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BrowserActivity } from '@shared/browser'
+import { BrowserEvent, BrowserInvoke } from '@shared/browser-ipc'
 import type { ChatItem, SessionEvent } from '@shared/chat'
 import { FilesEvent, FilesInvoke } from '@shared/files-ipc'
 import { IpcEvent, IpcInvoke } from '@shared/ipc'
@@ -92,6 +94,7 @@ function setup(levels: Record<string, RemoteLevel> = { laptop: 'read' }, enabled
       if (!handler) throw new Error(`no handler for ${ch}`)
       return handler(...args)
     },
+    browserChat: (tab) => ({ tab1: 'c1', tab2: 'c2' })[tab] ?? null,
     version: '1.2.3',
   }
   host = new RemoteHost(deps)
@@ -622,6 +625,84 @@ describe('RemoteHost', () => {
     state.levels.laptop = 'off'
     host.onRemoteChanged()
     expect(dropped).toEqual(['laptop', 'laptop', 'laptop', 'laptop'])
+  })
+
+  it('sends who drives the browsers to every device, what an agent does there only for open chats, the newest per tab and line', async () => {
+    const { ask, host, events } = setup({ laptop: 'read', tablet: 'read' })
+    await ask('watch', { ids: ['c1'] })
+    await ask('watch', { ids: [] }, 'tablet')
+    const control = (sessionId: string, busy: boolean) => ({ sessionId, sessionTitle: 'Chat', agent: 'Claude', busy, active: true, takenOver: false, viewport: null, emulation: null, routes: [] })
+    const line = (id: number, label: string, status: BrowserActivity['status'], extra: Partial<BrowserActivity> = {}): BrowserActivity => ({
+      id,
+      at: '2026-12-09T10:00:00.000Z',
+      kind: 'click',
+      label,
+      status,
+      sensitive: false,
+      detail: null,
+      durationMs: null,
+      image: null,
+      ...extra,
+    })
+    const tabs = { tabs: [{ id: 'tab1', sessionId: 'c1', url: 'https://example.com/', title: 'Example', openedByAgent: true }], shown: { c1: 'tab1' } }
+
+    host.onBroadcast(BrowserEvent.tabs, [tabs])
+    host.onBroadcast(BrowserEvent.control, ['tab1', control('c1', true)])
+    host.onBroadcast(BrowserEvent.control, ['tab2', control('c2', true)])
+    host.onBroadcast(BrowserEvent.activity, ['tab1', line(1, 'Klickt auf „Anmelden“', 'running')])
+    host.onBroadcast(BrowserEvent.activity, ['tab1', line(2, 'Tippt', 'running')])
+    host.onBroadcast(BrowserEvent.activity, ['tab2', line(1, 'Lädt c2', 'running')])
+    // An action that ended takes the place of its running line; a picture of the page stays here.
+    host.onBroadcast(BrowserEvent.activity, ['tab1', line(1, 'Klickt auf „Anmelden“', 'done', { image: 'data:image/jpeg;base64,AAAA', detail: 'x'.repeat(5000) })])
+    host.onBroadcast(BrowserEvent.control, ['tab1', control('c1', false)])
+    // Where the agent's pointer goes stays with this device's windows.
+    host.onBroadcast(BrowserEvent.highlight, ['tab1', { label: 'Anmelden', rect: null, point: null, click: true, moveMs: 0 }])
+    await vi.advanceTimersByTimeAsync(150)
+
+    const sent = events()
+    expect(sent.map((e) => [e.ch, 'args' in e ? e.args[0] : null])).toEqual([
+      [BrowserEvent.tabs, tabs],
+      [BrowserEvent.control, 'tab1'],
+      [BrowserEvent.control, 'tab2'],
+      [BrowserEvent.activity, 'tab1'],
+      [BrowserEvent.activity, 'tab1'],
+    ])
+    expect(sent[1]).toMatchObject({ args: ['tab1', { busy: false }] })
+    const done = ('args' in sent[3]! ? sent[3].args[1] : null) as BrowserActivity
+    expect(done).toMatchObject({ id: 1, status: 'done', image: null })
+    expect(done.detail!.length).toBeLessThan(2100)
+    expect(events('tablet').map((e) => e.ch)).toEqual([BrowserEvent.tabs, BrowserEvent.control, BrowserEvent.control])
+  })
+
+  it('gives pictures of a browser only for a chat the device has open while it watches', async () => {
+    const { ask, invoke, calls, callers, handlers } = setup({ laptop: 'read' })
+    const update = { seq: 7, frame: { url: 'data:image/jpeg;base64,AAAA', width: 1280, height: 800 } }
+    handlers[BrowserInvoke.nextFrame] = () => update
+    /** A no comes only after a while, so a device that asks again at once doesn't flood the host. */
+    const refused = async (args: unknown[]) => {
+      let answer: RemoteResponse | null = null
+      void invoke(BrowserInvoke.nextFrame, args).then((a) => (answer = a))
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(answer).toBeNull()
+      await vi.advanceTimersByTimeAsync(1_500)
+      return answer
+    }
+    // Not watching yet.
+    expect(await refused(['tab1', null])).toEqual({ re: expect.any(String), r: null })
+    await ask('watch', { ids: ['c1'] })
+    expect(await invoke(BrowserInvoke.nextFrame, ['tab1', null])).toEqual({ re: expect.any(String), r: update })
+    // A tab of a chat it hasn't open, or none at all.
+    expect(await refused(['tab2', 7])).toEqual({ re: expect.any(String), r: null })
+    expect(await refused(['tab9', 7])).toEqual({ re: expect.any(String), r: null })
+    expect(await invoke(BrowserInvoke.nextFrame, ['tab1', null], 'stranger')).toMatchObject({ e: { code: 'forbidden' } })
+    expect(calls).toEqual([{ ch: BrowserInvoke.nextFrame, args: ['tab1', null] }])
+    expect(callers).toEqual(['laptop'])
+  })
+
+  it('gives a browser’s log without the pictures of its pages', async () => {
+    const { invoke, handlers } = setup({ laptop: 'read' })
+    handlers[BrowserInvoke.log] = () => [{ id: 1, at: '', kind: 'screenshot', label: 'Bildschirmfoto', status: 'done', sensitive: false, detail: null, durationMs: 40, image: 'data:image/jpeg;base64,AAAA' }]
+    expect(await invoke(BrowserInvoke.log, ['tab1'])).toMatchObject({ r: [{ id: 1, label: 'Bildschirmfoto', image: null }] })
   })
 
   it('stops everything when disposed', async () => {

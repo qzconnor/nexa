@@ -603,6 +603,12 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
       - [x] QR-Code zum Koppeln unter „Gerät hinzufügen“, wenn der Server die PWA ausliefert.
       - [x] Posteingang auch in der App, unter „Neuer Chat“: dieselben Abschnitte wie die Inbox der PWA,
             für dieses und die anderen Geräte, Rückfragen direkt beantwortbar.
+      - [ ] Dem Browser eines Chats zusehen: Seite live, was der Agent gerade tut, Adresse
+            (`PROTOCOLS.md`, „Remote Control“ › „Browser“).
+        - [x] App als Host: Tabs, wer sie steuert, Protokoll, Bilder auf Abruf (eins nach dem anderen, nicht
+              während der Nutzer den Browser übernommen hat).
+        - [ ] PWA (Repo `nexa-server`): Browser-Karte mit Livebild im Chat.
+        - [ ] App als Steuerung: dieselbe Karte für Chats anderer Rechner.
       - [ ] Web Push für Rückfragen, Freigaben, fertige Antworten und Limits.
         - [x] App: dieselben Benachrichtigungen wie auf dem Desktop, je Handy versiegelt, Einstellung
               „Aufs Handy“ (aus, wenn du weg bist, immer).

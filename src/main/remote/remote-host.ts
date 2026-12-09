@@ -1,3 +1,5 @@
+import type { BrowserActivity } from '@shared/browser'
+import { BrowserInvoke } from '@shared/browser-ipc'
 import type { SessionEvent } from '@shared/chat'
 import { IpcEvent, IpcInvoke } from '@shared/ipc'
 import type { ServerLimits } from '@shared/nexa-server/protocol'
@@ -27,6 +29,7 @@ import type { RemoteController } from '@shared/remote-ipc'
 import type { SessionDetail } from '@shared/types'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { MessageTooLargeError } from '../server-link/device-channel'
+import { BROWSER_EVENTS, isBrowserEventFor, queueBrowserEvent, slimActivity } from './remote-browser'
 import { FILES_EVENTS, isFilesEventFor, NO_FILES_WATCH, queueFilesEvent, watchedBy, type FilesWatch } from './remote-files'
 
 /** Events are bundled this long before they go, so streamed text costs a message per bundle. */
@@ -37,6 +40,8 @@ const EVENTS_RATE_SHARE = 0.25
 const SENT_KEPT = 256
 /** A picture for a prompt, as base64 (the host takes at most 20 MB of it). */
 const MAX_IMAGE_BASE64 = 28 * 1024 * 1024
+/** How long an ask for a page's picture the device may not have waits for its answer (none). */
+const REFUSED_FRAME_MS = 5_000
 
 export interface RemoteHostDeps {
   link: {
@@ -57,6 +62,8 @@ export interface RemoteHostDeps {
   invoke(channel: string, args: unknown[], from: string): Promise<unknown>
   /** A request of another device's chat tools (`chats.*`, remote-chats.ts), past the level; none: refused. */
   chats?: (from: string, request: RemoteChatRequest) => Promise<unknown>
+  /** The chat whose browser has the tab; null: no such tab. */
+  browserChat?: (tabId: string) => string | null
   version: string
   log?: (message: string) => void
 }
@@ -101,6 +108,8 @@ export class RemoteHost extends TypedEmitter<{
   constructor(private readonly deps: RemoteHostDeps) {
     super()
   }
+
+  private readonly browserChat = (tabId: string): string | null => this.deps.browserChat?.(tabId) ?? null
 
   /** The devices that watch this one now (Einstellungen › Geräte). */
   controllers(): RemoteController[] {
@@ -152,6 +161,10 @@ export class RemoteHost extends TypedEmitter<{
     } else if (FILES_EVENTS.has(channel)) {
       for (const watcher of this.watchers.values()) {
         if (isFilesEventFor(channel, args, watcher.files, watcher.ids)) watcher.queue = queueFilesEvent(watcher.queue, channel, args)
+      }
+    } else if (BROWSER_EVENTS.has(channel)) {
+      for (const watcher of this.watchers.values()) {
+        if (isBrowserEventFor(channel, args, watcher.ids, this.browserChat)) watcher.queue = queueBrowserEvent(watcher.queue, channel, args)
       }
     } else {
       // The newest state of a list or the settings is all that counts: it replaces one still waiting.
@@ -253,6 +266,19 @@ export class RemoteHost extends TypedEmitter<{
       return this.deps.invoke(channel, [Buffer.from(data, 'base64'), mime], from)
     }
     if (channel === SESSIONS_OLDER) return this.older(from, args)
+    if (channel === BrowserInvoke.nextFrame) {
+      // Pictures only of the browser of a chat the device has open, and only while it watches: the end
+      // of its watch ends them (`dropped`).
+      const watcher = this.watchers.get(from)
+      const chat = typeof args[0] === 'string' ? this.browserChat(args[0]) : null
+      // The no takes a while, as a wait for a picture would: a device that asks again at once doesn't flood.
+      if (!watcher || chat === null || !watcher.ids.has(chat)) return new Promise((resolve) => setTimeout(() => resolve(null), REFUSED_FRAME_MS))
+      return this.deps.invoke(channel, args, from)
+    }
+    if (channel === BrowserInvoke.log) {
+      const log = await this.deps.invoke(channel, args, from)
+      return Array.isArray(log) ? (log as BrowserActivity[]).map(slimActivity) : log
+    }
     const watched = watchedBy(channel, args)
     if (watched) {
       // Without a watch of the device its file events wouldn't go to it, and nothing would end its

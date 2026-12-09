@@ -238,6 +238,15 @@ export class BrowserControl extends TypedEmitter<Events> {
     return contents && !contents.isDestroyed() ? contents : null
   }
 
+  /**
+   * Whether other devices may see the page (Remote Control): an agent drives it, and the user hasn't
+   * taken it over. The user's own tabs and what they do in one they took over stay on this device.
+   */
+  sharesPage(browserId: string): boolean {
+    const control = this.browsers.get(browserId)?.control
+    return !!control && !control.takenOver
+  }
+
   log(browserId: string): BrowserActivity[] {
     return [...(this.browsers.get(browserId)?.log ?? [])]
   }

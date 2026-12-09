@@ -37,6 +37,13 @@ export const BrowserInvoke = {
   clearDownloads: 'browser:clear-downloads',
   loginAnswer: 'browser:login-answer',
   watchFrames: 'browser:watch-frames',
+  /**
+   * Only for other devices (Remote Control), whose pictures go through the server: `[tabId, after]` →
+   * `BrowserFrameUpdate | null`. One picture per ask, the next only once the device has the last, so a
+   * slow connection never fills up with pictures. Waits for a picture newer than `after` (its `seq`,
+   * null for any) and answers null after a while without one; this device's windows use `watchFrames`.
+   */
+  nextFrame: 'browser:next-frame',
 } as const
 
 export const BrowserEvent = {

@@ -8,7 +8,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { attempt } from '@/lib/errors'
 import { formatDay, sameDay } from '@/lib/format'
 import { chatBlocks, type ChatBlock } from '@/lib/tools'
-import { useDevice } from '@/stores/device'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import AgentCard from './AgentCard.vue'
@@ -28,8 +27,6 @@ import UserShellBlock from './UserShellBlock.vue'
 const props = defineProps<{ items: ChatItem[]; sessionId: string; parentId?: string | null }>()
 const settings = useSettingsStore()
 const sessions = useSessionsStore()
-/** The chat of another device (Remote Control), or null for this one's. */
-const device = useDevice()
 
 /**
  * Built anew when an item comes, goes or is replaced, not for every piece of streamed text: the texts
@@ -234,8 +231,7 @@ defineExpose({ hidden, showAll, reveal })
 
 /** The newest browser card shows the page live; the others as it was when they ended. */
 const liveBrowser = computed(() => {
-  // The browser of another device's chat runs there; here only the pictures in its cards show.
-  if (device) return null
+  // Also in another device's chat: its browser runs there, the card shows the pictures it sends.
   const last = blocks.value.findLast((b) => b.type === 'browser')
   return last?.type === 'browser' ? last.id : null
 })

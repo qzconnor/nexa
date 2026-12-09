@@ -474,6 +474,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     version: app.getVersion(),
     log: (message) => console.info('[remote]', message),
     chats: (from, request) => remoteChats.handle(from, request),
+    browserChat: (tabId) => browserTabs.get(tabId)?.sessionId ?? null,
   })
   // Pictures of another device's chats come from there; it gives out only those of the chat's prompts.
   setRemoteImages((device, sessionId, path) => remote.client.invoke(device, IpcInvoke.sessionsImage, [sessionId, path]) as Promise<RemoteImage | null>)

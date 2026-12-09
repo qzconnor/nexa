@@ -17,6 +17,8 @@ export interface RemoteDeps {
   onBroadcast(listener: (channel: string, args: unknown[]) => void): () => void
   /** Requests of other devices' chat tools (`chats.*`, `RemoteChatsHost`). */
   chats?: RemoteHostDeps['chats']
+  /** The chat whose browser has a tab. */
+  browserChat?: RemoteHostDeps['browserChat']
   version: string
   log?: (message: string) => void
 }
@@ -48,6 +50,7 @@ export function createRemote(deps: RemoteDeps): Remote {
     },
     invoke: deps.invoke,
     chats: deps.chats,
+    browserChat: deps.browserChat,
     version: deps.version,
     log: deps.log,
   })

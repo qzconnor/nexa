@@ -1679,8 +1679,8 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   8). Der Host führt ihn mit dem Handler aus, den seine Fenster nutzen (`invokeHandler` in
   `src/main/ipc.ts`, mit einem Absender `{ sender: null, remote: true, device }`, den `remoteCaller`
   erkennt). Nur Kanäle in `CHANNELS` (`channelLevel`) gehen, jeder mit seiner Stufe; was mit den Fenstern,
-  Dialogen, Terminals oder dem Browser des Hosts arbeitet, nicht, Dateien nur in den Ordnern seiner Chats
-  (siehe „Dateien“). Manche hängen von den Argumenten ab: `sessions:update` braucht
+  Dialogen oder Terminals des Hosts arbeitet, nicht, Dateien nur in den Ordnern seiner Chats (siehe
+  „Dateien“), vom Browser nur Zusehen (siehe „Browser“). Manche hängen von den Argumenten ab: `sessions:update` braucht
   `full`, sobald es Felder des Agents ändert (`provider`, `account`, `model`, `effort`, `ultracode`,
   `permissionMode`, `dirs` …), sonst `prompt`; `sessions:create` braucht `full` mit `cliArgs` oder einem
   Modus außer `ask` und `plan`.
@@ -1716,6 +1716,33 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   `null` ohne Wirkung); die Listen ersetzen jeweils die letzte des Geräts und gelten getrennt von denen
   der eigenen Fenster, bis die Beobachtung endet. Danach (auch nach `fresh: true`) meldet die Steuerung
   ihre Ordner neu. `git:worktree-check` bleibt beim Host.
+- **Browser** (der neben jedem Chat, den die Agents über `browser_*` steuern): Andere Geräte sehen zu, bedienen
+  ihn aber nicht (keine Tabs öffnen, nicht übernehmen, keine Downloads oder Logins). Alles mit `read`:
+  - `browser:tabs` → `BrowserTabsState` (alle Tabs aller Chats, `shown` je Chat), `browser:controls` →
+    `Record<tabId, BrowserControlState>` (wer welchen Tab steuert, `busy`, `takenOver` …), `browser:log
+    [tabId]` → `BrowserActivity[]`, ohne die Bilder (`image: null`, der Chat hat die Bildschirmfotos des
+    Agents) und mit `detail` höchstens 2000 Zeichen (`slimActivity`).
+  - Ereignisse in `rc.events`: `event:browser-tabs [state]` und `event:browser-control [tabId, state | null]`
+    an jedes beobachtende Gerät, `event:browser-activity [tabId, activity]` nur für Tabs seiner beobachteten
+    Chats, ebenso gekürzt. Ein neuerer Stand desselben Tabs (bzw. derselben Zeile, `id`) ersetzt den
+    wartenden an dessen Stelle. Was der Agent im Tab als Nächstes ansteuert (`event:browser-highlight`)
+    bleibt beim Host.
+  - **Bilder** der Seite auf Abruf, nicht als Ereignis: `browser:next-frame [tabId, after]` →
+    `BrowserFrameUpdate { seq, frame: { url, width, height } } | null`. `url` ist ein JPEG als Data-URL, in
+    1024 × 1024 Pixel eingepasst (Qualität 60, über 400 KB kleiner und gröber, sonst keins); `width` und
+    `height` sind die Maße der Seite, für das Seitenverhältnis. Der Host antwortet mit dem neuesten Bild,
+    dessen `seq` nicht `after` ist (`null` für irgendeins), höchstens eins je Sekunde und Tab, und
+    wartet bis zu 20 s auf eins; kommt keins, `null`. Das Gerät fragt erst nach dem nächsten, wenn es das
+    letzte hat: So gehen über eine langsame Leitung weniger Bilder, und keins staut sich beim Server vor
+    den Ereignissen des Chats (der sonst `busy` meldete und die Beobachtung endete). Eine neue Frage
+    desselben Geräts zum selben Tab beantwortet die wartende mit `null`. `seq` zählt von der Uhr des Hosts
+    beim Start an, sinkt also auch nach einem Neustart nicht.
+  - Bilder nur von einem Tab eines Chats, den das Gerät beobachtet (sonst `null`), nur solange ein Agent ihn
+    steuert und nicht, solange der Nutzer ihn übernommen hat (`takenOver`; dann wartet die Frage): Was er
+    dort tippt (ein Login), bleibt auf dem Gerät, wie es auch der Agent nicht bekommt. Höchstens 4 Tabs je
+    Gerät zugleich; nach der letzten Antwort beobachtet der Host die Seite noch 10 s für die nächste
+    Frage, und mit der Beobachtung des Geräts enden seine Bilder. Eine Seite, die sich nicht neu zeichnet
+    (kein Agent am Werk, nicht sichtbar), liefert kein neues Bild; das Gerät behält das letzte.
 - **Beobachten**: Mit `watch` nennt das Gerät die Chats, die es geöffnet hat (höchstens 32); `sessions:open`
   über `invoke` nimmt den Chat sofort dazu. Eine Wahl gilt 90 Sekunden, die Steuerung erneuert sie alle
   30 Sekunden. `renewed: false` heißt, der Host kannte keine (Neustart, abgelaufen) oder das Gerät bat mit

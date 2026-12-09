@@ -7,6 +7,7 @@
  * every call itself, against the list below and the level it gives the asking device.
  */
 
+import { BrowserEvent, BrowserInvoke } from './browser-ipc'
 import type { ChatItem, InteractionResponse, PermissionMode, SessionEvent } from './chat'
 import { FilesEvent, FilesInvoke } from './files-ipc'
 import { IpcEvent, IpcInvoke } from './ipc'
@@ -222,6 +223,13 @@ const CHANNELS: Record<string, ChannelRule> = {
   [FilesInvoke.hunk]: 'full',
   // A picture for a prompt, as bytes (base64): the host keeps it with its own attachments.
   [IpcInvoke.appSaveImage]: 'prompt',
+  // The browser beside the chats, to watch what an agent does there: its tabs, who drives which, the
+  // log, and pictures of a page an agent drives in a chat the device has open, one at a time as it
+  // asks (none while the user has the page to themselves). Using the pages stays at the host.
+  [BrowserInvoke.tabs]: 'read',
+  [BrowserInvoke.controls]: 'read',
+  [BrowserInvoke.log]: 'read',
+  [BrowserInvoke.nextFrame]: 'read',
 }
 
 /** The level a call of the window API takes when another device makes it; null: not over Remote Control. */
@@ -233,8 +241,8 @@ export function channelLevel(ch: string, args: readonly unknown[]): RemoteLevel 
 
 /**
  * The host's window events another device gets while it watches: a chat's own (its items, the files
- * its agent touches) only for its open chats, a folder's changes and branch only for the folders it
- * watches (`files:watch`, `git:watch`).
+ * its agent touches, the lines of its browser's log) only for its open chats, a folder's changes and
+ * branch only for the folders it watches (`files:watch`, `git:watch`).
  */
 export const REMOTE_EVENTS: ReadonlySet<string> = new Set<string>([
   IpcEvent.settingsChanged,
@@ -248,6 +256,9 @@ export const REMOTE_EVENTS: ReadonlySet<string> = new Set<string>([
   FilesEvent.changed,
   FilesEvent.touched,
   FilesEvent.gitBranchChanged,
+  BrowserEvent.tabs,
+  BrowserEvent.control,
+  BrowserEvent.activity,
 ])
 
 /**
@@ -452,6 +463,7 @@ export function parseRemoteEvents(data: unknown): RemoteEvent[] | null {
     if (Array.isArray(event.args)) {
       if (event.ch === IpcEvent.sessionEvent && !isSessionEvent(event.args[0])) continue
       if (!isFilesEvent(event.ch, event.args)) continue
+      if (!isBrowserEvent(event.ch, event.args)) continue
       events.push({ ch: event.ch, args: event.args })
     } else if (LIST_EVENTS.has(event.ch) && isRecord(event.diff)) {
       const { ids, changed } = event.diff
@@ -471,6 +483,26 @@ function isFilesEvent(ch: string, args: unknown[]): boolean {
       return typeof args[0] === 'string' && Array.isArray(args[1]) && args[1].every((t) => isRecord(t) && typeof t.path === 'string' && typeof t.kind === 'string')
     case FilesEvent.gitBranchChanged:
       return typeof args[0] === 'string' && (args[1] === null || isRecord(args[1]))
+    default:
+      return true
+  }
+}
+
+/** The browser's events in the shapes its store reads them (other channels pass). */
+function isBrowserEvent(ch: string, args: unknown[]): boolean {
+  switch (ch) {
+    case BrowserEvent.tabs: {
+      const state = args[0]
+      return isRecord(state) && Array.isArray(state.tabs) && state.tabs.every((t) => isRecord(t) && typeof t.id === 'string' && typeof t.sessionId === 'string') && isRecord(state.shown)
+    }
+    case BrowserEvent.control: {
+      const control = args[1]
+      return typeof args[0] === 'string' && (control === null || (isRecord(control) && typeof control.sessionId === 'string' && typeof control.busy === 'boolean'))
+    }
+    case BrowserEvent.activity: {
+      const activity = args[1]
+      return typeof args[0] === 'string' && isRecord(activity) && Number.isInteger(activity.id) && typeof activity.label === 'string' && typeof activity.status === 'string'
+    }
     default:
       return true
   }

@@ -237,6 +237,9 @@ Was die App als Host dafür hat (`PROTOCOLS.md`, „Remote Control“):
 - Den Stand für die Inbox in einer Antwort (`sessions:inbox`), mit den offenen Rückfragen.
 - Den QR-Code unter „Gerät hinzufügen“ (siehe oben).
 - Die Benachrichtigungen per Push (`server-link/push-notifier.ts`, siehe oben).
+- Den Browser der Chats zum Zusehen: Tabs, wer sie steuert, was der Agent tut, und Bilder der Seite auf
+  Abruf, eins nach dem anderen, damit sich über eine langsame Leitung nichts staut (`PROTOCOLS.md`,
+  „Remote Control“ › „Browser“).
 
 ## Settings-Sync
 
