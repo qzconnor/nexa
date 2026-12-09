@@ -1737,12 +1737,16 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
     den Ereignissen des Chats (der sonst `busy` meldete und die Beobachtung endete). Eine neue Frage
     desselben Geräts zum selben Tab beantwortet die wartende mit `null`. `seq` zählt von der Uhr des Hosts
     beim Start an, sinkt also auch nach einem Neustart nicht.
-  - Bilder nur von einem Tab eines Chats, den das Gerät beobachtet (sonst `null`), nur solange ein Agent ihn
-    steuert und nicht, solange der Nutzer ihn übernommen hat (`takenOver`; dann wartet die Frage): Was er
+  - Bilder nur von einem Tab eines Chats, den das Gerät beobachtet (sonst `null`, nach 5 s, damit eine
+    Steuerung, die gleich wieder fragt, den Host nicht flutet), nur von einem Tab, den ein Agent gesteuert
+    hat (`control` nicht `null`; das bleibt nach dem Lauf, bis der Chat geht), und nicht, solange der
+    Nutzer ihn übernommen hat (`takenOver`; dann wartet die Frage): Was er
     dort tippt (ein Login), bleibt auf dem Gerät, wie es auch der Agent nicht bekommt. Höchstens 4 Tabs je
     Gerät zugleich; nach der letzten Antwort beobachtet der Host die Seite noch 10 s für die nächste
     Frage, und mit der Beobachtung des Geräts enden seine Bilder. Eine Seite, die sich nicht neu zeichnet
-    (kein Agent am Werk, nicht sichtbar), liefert kein neues Bild; das Gerät behält das letzte.
+    (kein Agent am Werk, nicht sichtbar), liefert kein neues Bild; das Gerät behält das letzte. Die
+    Steuerung fragt deshalb wie die Karte in der App nur, solange der Agent im Tab arbeitet (`busy` oder
+    ein laufender Schritt), ein paar Sekunden danach und solange sie noch kein Bild hat.
 - **Beobachten**: Mit `watch` nennt das Gerät die Chats, die es geöffnet hat (höchstens 32); `sessions:open`
   über `invoke` nimmt den Chat sofort dazu. Eine Wahl gilt 90 Sekunden, die Steuerung erneuert sie alle
   30 Sekunden. `renewed: false` heißt, der Host kannte keine (Neustart, abgelaufen) oder das Gerät bat mit

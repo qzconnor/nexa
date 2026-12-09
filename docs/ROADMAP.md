@@ -608,7 +608,7 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
         - [x] App als Host: Tabs, wer sie steuert, Protokoll, Bilder auf Abruf (eins nach dem anderen, nicht
               während der Nutzer den Browser übernommen hat).
         - [ ] PWA (Repo `nexa-server`): Browser-Karte mit Livebild im Chat.
-        - [ ] App als Steuerung: dieselbe Karte für Chats anderer Rechner.
+        - [x] App als Steuerung: dieselbe Karte für Chats anderer Rechner.
       - [ ] Web Push für Rückfragen, Freigaben, fertige Antworten und Limits.
         - [x] App: dieselben Benachrichtigungen wie auf dem Desktop, je Handy versiegelt, Einstellung
               „Aufs Handy“ (aus, wenn du weg bist, immer).
