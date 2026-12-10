@@ -219,8 +219,10 @@ watch(
     </div>
 
     <!-- The scroll bar's gutter always: „Aktiv“ is often short enough to need none, and the switch and rows
-         would grow and shrink by its width with every change. The gutter is the right margin then. -->
-    <nav ref="nav" class="min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
+         would grow and shrink by its width with every change. The gutter is the right margin then.
+         `relative`: absolutely placed elements in the rows (the devices' sr-only state) belong to the list
+         and scroll and clip with it, instead of hanging below the window. -->
+    <nav ref="nav" class="relative min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
       <SidebarPinned :now="now" />
       <!-- For the projects below, on every device; the pinned above stay as they are. -->
       <!-- A click keeps the focus where it was (the composer): held by the switch, the next key press
