@@ -58,6 +58,7 @@ import type {
   SessionStorage,
   SessionUpdateInput,
   ShellOutput,
+  SideAnswer,
   ToolSettings,
   UsageDay,
   UsageStats,
@@ -1194,6 +1195,32 @@ export class SessionService extends TypedEmitter<Events> {
       return
     }
     await run.compact()
+  }
+
+  /**
+   * `/btw`: a question beside the conversation, answered by the chat's CLI from what it holds, also
+   * while a turn runs, which goes on (Claude Code's `side_question`). It goes into neither the chat's
+   * history nor the conversation; without a running CLI one starts for it, as for a prompt.
+   */
+  async sideQuestion(id: string, question: string): Promise<SideAnswer> {
+    const text = question.trim()
+    if (!text) throw new Error('Die Frage fehlt.')
+    const s = await this.loaded(id)
+    const meta = s.meta
+    const provider = meta.provider
+    const name = PROVIDERS[provider].name
+    if (!PROVIDERS[provider].sideQuestions) throw new Error(`Nebenfragen gehen bisher nur mit Claude Code, nicht mit ${name}.`)
+    if (!meta.cli[provider]) throw new Error(`${name} hat in diesem Chat noch keine Unterhaltung, zu der sich etwas fragen ließe.`)
+    let run = s.run?.alive && s.runProvider === provider ? s.run : null
+    if (!run) {
+      const project = this.projects.get(meta.projectId)
+      if (!project) throw new Error('Das Projekt des Chats gibt es nicht mehr.')
+      this.requireEnabled(provider)
+      const accountId = await this.useAccount(s, provider, this.cwdOf(meta, project))
+      run = await this.ensureRun(s, accountId)
+    }
+    if (!run.sideQuestion) throw new Error(`Nebenfragen gehen bisher nur mit Claude Code, nicht mit ${name}.`)
+    return run.sideQuestion(text)
   }
 
   /**

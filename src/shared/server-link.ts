@@ -4,6 +4,7 @@
  * `shared/nexa-server`.
  */
 
+import type { DeviceInfo, SpeedTest } from './device-info'
 import type { Role } from './nexa-server/protocol'
 import type { RemoteLevel } from './remote'
 
@@ -124,6 +125,8 @@ export const ServerLinkInvoke = {
   disconnect: 'server-link:disconnect',
   setRemote: 'server-link:set-remote',
   setLevel: 'server-link:set-level',
+  deviceInfo: 'server-link:device-info',
+  speedTest: 'server-link:speed-test',
 } as const
 
 export const ServerLinkEvent = {
@@ -147,5 +150,12 @@ export interface ServerLinkApi {
   setRemote(enabled: boolean): Promise<void>
   /** What another device may do here by Remote Control. */
   setLevel(instance: string, level: RemoteLevel): Promise<void>
+  /**
+   * What a device tells about itself (`shared/device-info.ts`), this one with `null`; another one is
+   * asked over the server. Errors come as German text.
+   */
+  deviceInfo(instance: string | null): Promise<DeviceInfo>
+  /** Runs a speed test on a device, this one with `null` (about 20 s); its result is in its info from then on. */
+  speedTest(instance: string | null): Promise<SpeedTest>
   onChanged(cb: (state: ServerLinkState) => void): Unsubscribe
 }

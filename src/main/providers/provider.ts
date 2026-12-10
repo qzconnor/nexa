@@ -11,6 +11,7 @@ import type {
   ProviderUsage,
   SendInput,
   ShellOutput,
+  SideAnswer,
 } from '@shared/types'
 
 /** An MCP server as a CLI reports it; whether it is on for the project is Nexa's. */
@@ -173,6 +174,11 @@ export interface AgentRun {
    * name; null when it has none to give.
    */
   title?(prompt: string): Promise<string | null>
+  /**
+   * A question beside the conversation (`/btw`), also while a turn runs: answered from what the
+   * conversation holds, without going into it or interrupting the turn (Claude Code's `side_question`).
+   */
+  sideQuestion?(question: string): Promise<SideAnswer>
   stop(): Promise<void>
   readonly alive: boolean
   /** The CLI's process, to tell it from others that have the same conversation open. */

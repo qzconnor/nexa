@@ -10,6 +10,31 @@ export interface GitBranch {
   detached: boolean
 }
 
+/** A branch of a repository, as the branch chip lists them (read only). */
+export interface GitBranchEntry {
+  /** `main`, or for a remote one `origin/feature`. */
+  name: string
+  /** It is checked out in this folder. */
+  current: boolean
+  /** Its last commit (ms) and that commit's subject. */
+  date: number | null
+  subject: string
+  /** The remote branch it tracks (`origin/main`), with how far it is ahead and behind; local branches only. */
+  upstream: string | null
+  ahead: number
+  behind: number
+  /** Its upstream is gone on the remote (`[gone]`). */
+  gone: boolean
+}
+
+/** The branches of a repository: local ones, then remote ones that no local branch tracks. */
+export interface GitBranchList {
+  local: GitBranchEntry[]
+  remote: GitBranchEntry[]
+  /** More than were listed (`MAX_BRANCHES` each). */
+  more: boolean
+}
+
 /**
  * What a new worktree branches from, as Claude Code's `worktree.baseRef`: `fresh` the default branch of
  * `origin` (`origin/main`), so it starts from what is pushed; `head` the HEAD of the folder it is made from,

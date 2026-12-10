@@ -69,6 +69,8 @@ interface Active {
   clockTimer: ReturnType<typeof setTimeout> | null
   /** What the server takes, as it said at login; its defaults until then. */
   limits: ServerLimits
+  /** When this connection logged in (`ready`); null while not online. */
+  onlineAt: number | null
 }
 
 type Events = {
@@ -406,6 +408,27 @@ export class ServerLinkService extends TypedEmitter<Events> {
     this.emit('remoteChanged')
   }
 
+  /** Since when this device is connected to its server without a break; null while it isn't. */
+  onlineSince(): number | null {
+    return this.active?.connection.status === 'online' ? this.active.onlineAt : null
+  }
+
+  /**
+   * The round trip to the server now (ms), with the smallest request it answers (`instances`); null
+   * while not connected or when no answer came.
+   */
+  async ping(): Promise<number | null> {
+    const active = this.active
+    if (!active || active.connection.status !== 'online') return null
+    const start = performance.now()
+    try {
+      await active.connection.request({ t: 'instances' })
+    } catch {
+      return null
+    }
+    return Math.round(performance.now() - start)
+  }
+
   /**
    * After the computer woke up: the connection is likely gone, and waiting for the next attempt helps
    * nobody; one that seems to have lasted is checked (`ServerConnection.retryNow`).
@@ -472,18 +495,21 @@ export class ServerLinkService extends TypedEmitter<Events> {
       clock: null,
       clockTimer: null,
       limits: DEFAULT_SERVER_LIMITS,
+      onlineAt: null,
     }
     let wasOnline = false
     active.offs.push(
       connection.on('status', (status) => {
         const lost = wasOnline && status !== 'online'
         wasOnline = status === 'online'
+        if (!wasOnline) active.onlineAt = null
         this.changed()
         if (lost) this.emit('disconnected')
       }),
       connection.on('ready', (ready) => {
         active.devices = new Map(ready.instances.map((d) => [d.id, d]))
         active.limits = ready.limits
+        active.onlineAt = Date.now()
         const self = active.devices.get(profile.instance)
         if (self) profile.name = self.name
         // The server stamps this device's `lastSeen` at login, just before `ready`: its clock, give or take the trip.

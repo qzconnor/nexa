@@ -10,6 +10,8 @@ describe('appCommandOf', () => {
     expect(appCommandOf('/reset', 'claude')?.command.id).toBe('clear')
     expect(appCommandOf('/new', 'claude')?.command.id).toBe('new')
     expect(appCommandOf('/branch Anderer Weg', 'claude')).toMatchObject({ command: { id: 'fork' }, args: 'Anderer Weg' })
+    // Nexa's with every CLI: one that can't answer says so, the question doesn't go in as a prompt.
+    expect(appCommandOf('/btw Warum eine Map?', 'codex')).toMatchObject({ command: { id: 'btw' }, args: 'Warum eine Map?' })
     expect(appCommandOf('  /rename  Neuer Titel ', 'codex')).toMatchObject({ command: { id: 'rename' }, args: 'Neuer Titel' })
     expect(appCommandOf('/RENAME x', 'claude')?.command.id).toBe('rename')
   })

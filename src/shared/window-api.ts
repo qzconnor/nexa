@@ -18,7 +18,7 @@ export type DeviceApi = Pick<NexaApi, 'settings' | 'providers' | 'accounts' | 'u
   mcpApps: Pick<McpAppsApi, 'callTool' | 'readResource' | 'modelContext'>
   /** The file panel beside a chat: on another device only in the folders of its chats (the host checks). */
   files: FilesApi
-  git: Pick<GitApi, 'branch' | 'watch' | 'onBranchChanged' | 'webUrl' | 'mainWorktree' | 'pullRequests'>
+  git: Pick<GitApi, 'branch' | 'watch' | 'onBranchChanged' | 'webUrl' | 'branches' | 'branchUrl' | 'mainWorktree' | 'pullRequests'>
 }
 
 export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): DeviceApi {
@@ -113,6 +113,7 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       editedBy: (path) => invoke(IpcInvoke.sessionsEditedBy, path),
       move: (id, target) => invoke(IpcInvoke.sessionsMove, id, target),
       compact: (id) => invoke(IpcInvoke.sessionsCompact, id),
+      sideQuestion: (id, question) => invoke(IpcInvoke.sessionsSideQuestion, id, question),
       fork: (id) => invoke(IpcInvoke.sessionsFork, id),
       clear: (id) => invoke(IpcInvoke.sessionsClear, id),
       exportMarkdown: (id) => invoke(IpcInvoke.sessionsExportMarkdown, id),
@@ -155,6 +156,8 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       branch: (cwd) => invoke(FilesInvoke.gitBranch, cwd),
       watch: (cwds) => invoke(FilesInvoke.gitWatch, cwds),
       webUrl: (cwd) => invoke(FilesInvoke.gitWebUrl, cwd),
+      branches: (cwd) => invoke(FilesInvoke.gitBranches, cwd),
+      branchUrl: (cwd) => invoke(FilesInvoke.gitBranchUrl, cwd),
       mainWorktree: (cwd) => invoke(FilesInvoke.gitMainWorktree, cwd),
       pullRequests: (cwd, fresh) => invoke(FilesInvoke.gitPullRequests, cwd, fresh === true),
       onBranchChanged: (cb) => subscribe(FilesEvent.gitBranchChanged, cb),

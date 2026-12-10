@@ -9,6 +9,7 @@ import { effortLabel } from './effort'
  * takes none at all. Nexa has a place of its own for most of them.
  */
 export type AppCommandId =
+  | 'btw'
   | 'clear'
   | 'new'
   | 'fork'
@@ -44,6 +45,12 @@ export interface AppCommand {
 }
 
 export const APP_COMMANDS: readonly AppCommand[] = [
+  {
+    id: 'btw',
+    argumentHint: '<Frage>',
+    // For every CLI: one that can't answer it says so, instead of the question going in as a prompt.
+    description: 'Nebenfrage, auch während der Agent arbeitet: Die Antwort steht über dem Eingabefeld und kommt nicht in den Verlauf',
+  },
   { id: 'clear', aliases: ['reset'], description: 'Kontext leeren: Der Chat bleibt mit Name und Pin, der Agent fängt neu an' },
   { id: 'new', description: 'Neuer Chat im selben Ordner mit denselben Einstellungen; dieser bleibt in der Seitenleiste' },
   { id: 'fork', aliases: ['branch'], argumentHint: '[Name]', description: 'Chat abzweigen: ein neuer Chat geht von hier aus weiter, dieser bleibt, wie er ist' },

@@ -54,6 +54,8 @@ const IMAGE_TYPES: Record<string, string> = {
   'image/webp': 'webp',
 }
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** A side question (`/btw`) is a question, not a document: longer goes as a prompt. */
+const SIDE_QUESTION_MAX = 4000
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 type BroadcastListener = (channel: string, args: unknown[]) => void
@@ -461,6 +463,9 @@ export function registerIpc(ctx: AppContext): void {
   handle(IpcInvoke.sessionsEditedBy, (_e, path: unknown) => sessions.editedBy(str(path, 'Der Pfad')))
   handle(IpcInvoke.sessionsMove, (_e, id: unknown, target: unknown) => sessions.move(str(id, 'Die Session'), moveArg(target)))
   handle(IpcInvoke.sessionsCompact, (_e, id: unknown) => sessions.compact(str(id, 'Die Session')))
+  handle(IpcInvoke.sessionsSideQuestion, (_e, id: unknown, question: unknown) =>
+    sessions.sideQuestion(str(id, 'Die Session'), str(question, 'Die Frage').slice(0, SIDE_QUESTION_MAX)),
+  )
   handle(IpcInvoke.sessionsFork, (_e, id: unknown) => sessions.fork(str(id, 'Die Session')))
   handle(IpcInvoke.sessionsClear, (_e, id: unknown) => sessions.clear(str(id, 'Die Session')))
   handle(IpcInvoke.sessionsLastAnswer, (_e, id: unknown) => sessions.lastAnswer(str(id, 'Die Session')))

@@ -95,6 +95,8 @@ export function registerFilesIpc(
     return watchGit(senderOf(event), cwds.map((cwd) => repoDir(event, cwd, 'cwds')))
   })
   handle(FilesInvoke.gitWebUrl, (e, cwd: unknown) => git.webUrl(repoDir(e, cwd, 'cwd')))
+  handle(FilesInvoke.gitBranches, (e, cwd: unknown) => git.branches(repoDir(e, cwd, 'cwd')))
+  handle(FilesInvoke.gitBranchUrl, (e, cwd: unknown) => git.branchUrl(repoDir(e, cwd, 'cwd')))
   handle(FilesInvoke.gitMainWorktree, (e, cwd: unknown) => git.mainWorktree(repoDir(e, cwd, 'cwd')))
   handle(FilesInvoke.gitWorktreeCheck, (e, cwd: unknown) => git.worktreeCheck(pathOf(e, cwd, 'cwd')))
   // The open pull requests under the composer, with the GitHub CLI's login of this device.

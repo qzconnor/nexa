@@ -9,6 +9,7 @@
 
 import { BrowserEvent, BrowserInvoke } from './browser-ipc'
 import type { ChatItem, InteractionResponse, PermissionMode, SessionEvent } from './chat'
+import type { DeviceInfo, SpeedTest } from './device-info'
 import { FilesEvent, FilesInvoke } from './files-ipc'
 import { IpcEvent, IpcInvoke } from './ipc'
 import { McpAppsInvoke } from './mcp-apps'
@@ -76,6 +77,13 @@ export interface RemoteMethods extends RemoteChatMethods {
   unwatch: { params: Record<string, never>; result: null }
   /** A call of the host's window API (`IpcInvoke`), as far as `channelLevel` lets it through. */
   invoke: { params: { ch: string; args: unknown[] }; result: unknown }
+  /**
+   * What the device is and how it is doing (`shared/device-info.ts`): every member may ask, also while
+   * Remote Control is off there; none of it is about chats.
+   */
+  'device.info': { params: Record<string, never>; result: DeviceInfo }
+  /** Runs a speed test of the device's internet connection (about 20 s) and answers its result. */
+  'device.speedtest': { params: Record<string, never>; result: SpeedTest }
 }
 export type RemoteMethod = keyof RemoteMethods
 
@@ -85,6 +93,9 @@ export const METHOD_LEVEL: Record<RemoteMethod, RemoteLevel | null> = {
   watch: 'read',
   unwatch: null,
   invoke: null,
+  'device.info': null,
+  // It takes the host's line for a while and some of its data volume: acting, not looking.
+  'device.speedtest': 'prompt',
   ...CHAT_METHOD_LEVEL,
 }
 
@@ -178,6 +189,8 @@ const CHANNELS: Record<string, ChannelRule> = {
   // The inbox (shared/inbox.ts): the phone's, and the app's of another device's chats.
   [IpcInvoke.sessionsInbox]: 'read',
   [IpcInvoke.sessionsCompact]: 'prompt',
+  // A question to the chat's agent, like a prompt, only beside the conversation.
+  [IpcInvoke.sessionsSideQuestion]: 'prompt',
   [IpcInvoke.sessionsFork]: 'prompt',
   [IpcInvoke.sessionsClear]: 'prompt',
   [IpcInvoke.sessionsMove]: 'prompt',
@@ -210,6 +223,8 @@ const CHANNELS: Record<string, ChannelRule> = {
   [FilesInvoke.gitBranch]: 'read',
   [FilesInvoke.gitWatch]: 'read',
   [FilesInvoke.gitWebUrl]: 'read',
+  [FilesInvoke.gitBranches]: 'read',
+  [FilesInvoke.gitBranchUrl]: 'read',
   [FilesInvoke.gitMainWorktree]: 'read',
   // The open pull requests of a chat's repository, read with this device's GitHub CLI.
   [FilesInvoke.gitPullRequests]: 'read',
@@ -388,6 +403,8 @@ export function parseRemoteRequest(data: unknown): RemoteRequest | null {
   switch (data.m) {
     case 'hello':
     case 'unwatch':
+    case 'device.info':
+    case 'device.speedtest':
       return { m: data.m, p: {} }
     case 'watch': {
       if (!Array.isArray(p.ids) || p.ids.length > MAX_WATCHED_CHATS || !p.ids.every(isId)) return null

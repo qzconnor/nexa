@@ -16,7 +16,7 @@ import type {
   ToolItem,
 } from '@shared/chat'
 import { compactionNotice } from '@shared/chat'
-import type { McpAuthStart, ShellOutput, UsageWindow } from '@shared/types'
+import type { McpAuthStart, ShellOutput, SideAnswer, UsageWindow } from '@shared/types'
 import { renderSpecOf } from '@shared/render'
 import { appResultOf, claudeServerKey, type McpAppToolResult, type McpToolUi } from '@shared/mcp-apps'
 import { isPlainObject, withTimeout } from '@shared/utils'
@@ -38,6 +38,8 @@ type Json = Record<string, unknown>
 
 /** How long the context's count may take before the card makes do with the last one. */
 const CONTEXT_TIMEOUT_MS = 8000
+/** A side question is one request to the model, with the conversation's cache: longer means it hangs. */
+const SIDE_QUESTION_TIMEOUT_MS = 120_000
 
 /**
  * Nexa shows MCP Apps: Claude Code then tells the servers so (the extension `io.modelcontextprotocol/ui`
@@ -462,6 +464,18 @@ export class ClaudeRun implements AgentRun {
     const request = this.request({ subtype: 'generate_session_title', description: titleDescription(prompt), persist: true })
     const answer = await withTimeout(request, TITLE_TIMEOUT_MS)
     return cleanTitle(str(answer.title))
+  }
+
+  /**
+   * `/btw`: Claude Code answers from the conversation as it is, also in the middle of a turn, which
+   * goes on; neither question nor answer goes into the conversation.
+   */
+  async sideQuestion(question: string): Promise<SideAnswer> {
+    if (!this.process.alive) throw new Error('Claude Code läuft nicht.')
+    const answer = await withTimeout(this.request({ subtype: 'side_question', question }), SIDE_QUESTION_TIMEOUT_MS, 'Claude Code antwortete nicht.')
+    const text = str(answer.response)?.trim()
+    if (!text) throw new Error('Claude Code gab keine Antwort.')
+    return { text, ...(answer.synthetic === true ? { synthetic: true } : {}) }
   }
 
   async setModel(model: string | undefined): Promise<void> {

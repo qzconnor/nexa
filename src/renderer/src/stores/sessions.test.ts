@@ -110,6 +110,24 @@ describe('a chat that fails to open', () => {
   })
 })
 
+describe('a chat that went into a window of its own', () => {
+  it('is let go of here, unless it is the one on screen, and loads anew when opened again', async () => {
+    const { useSessionsStore } = await import('./sessions')
+    const sessions = useSessionsStore(null)
+    api.sessions.list.mockResolvedValueOnce([meta('s1'), meta('s2')])
+    await sessions.load()
+    await sessions.open('s1')
+    await sessions.open('s2')
+    sessions.unload('s2')
+    expect(sessions.chats.has('s2')).toBe(true)
+    sessions.unload('s1')
+    expect(sessions.chats.has('s1')).toBe(false)
+    await sessions.open('s1')
+    expect(api.sessions.open).toHaveBeenLastCalledWith('s1')
+    expect(sessions.chats.get('s1')?.loaded).toBe(true)
+  })
+})
+
 describe('a long chat of another device', () => {
   /** The chat `r1` there: 5 items, of which the newest 2 come when it opens. */
   async function openRemote() {

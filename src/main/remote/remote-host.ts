@@ -1,6 +1,7 @@
 import type { BrowserActivity } from '@shared/browser'
 import { BrowserInvoke } from '@shared/browser-ipc'
 import type { SessionEvent } from '@shared/chat'
+import type { DeviceInfo, SpeedTest } from '@shared/device-info'
 import { IpcEvent, IpcInvoke } from '@shared/ipc'
 import type { ServerLimits } from '@shared/nexa-server/protocol'
 import {
@@ -64,6 +65,8 @@ export interface RemoteHostDeps {
   chats?: (from: string, request: RemoteChatRequest) => Promise<unknown>
   /** The chat whose browser has the tab; null: no such tab. */
   browserChat?: (tabId: string) => string | null
+  /** What this device tells about itself (`device.info`) and its speed test; none: it tells nothing. */
+  device?: { info(): Promise<DeviceInfo>; speedTest(): Promise<SpeedTest> }
   version: string
   log?: (message: string) => void
 }
@@ -251,6 +254,12 @@ export class RemoteHost extends TypedEmitter<{
         return null
       case 'invoke':
         return this.invoke(from, request.p.ch, request.p.args)
+      case 'device.info':
+        if (!this.deps.device) throw new Refused({ code: 'not-found', message: 'no device info here' })
+        return this.deps.device.info()
+      case 'device.speedtest':
+        if (!this.deps.device) throw new Refused({ code: 'not-found', message: 'no speed test here' })
+        return this.deps.device.speedTest()
       default:
         // `chats.*`: the setting „Nachrichten zwischen Chats“ and the other checks follow there.
         if (!this.deps.chats) throw new Refused({ code: 'forbidden', message: 'messages between chats are not available there.' })

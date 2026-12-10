@@ -52,24 +52,21 @@ describe('chatMenu', () => {
     working: false,
     connected: false,
     window: 'main',
-    hasProject: true,
     syncNames: '',
   }
   const actions = (groups: ChatMenuGroup[]) => groups.map((g) => g.entries.map((e) => e.action))
   const entry = (groups: ChatMenuGroup[], action: ChatAction) => groups.flatMap((g) => g.entries).find((e) => e.action === action)
 
-  it('gives both menus the same actions under the same names, the chat on screen more', () => {
+  it('gives the header only what its buttons and keys don’t do, the sidebar what it needs without the chat', () => {
     const header = chatMenu(state)
     const sidebar = chatMenu({ ...state, where: 'sidebar' })
-    expect(actions(header)).toEqual([
-      ['rename', 'pin', 'tags', 'move', 'fork', 'window', 'archive'],
-      ['find', 'copy-answer', 'export', 'changes'],
-      ['open-folder', 'start-commands'],
-      ['status', 'restart', 'end'],
-      ['delete'],
-    ])
+    expect(actions(header)).toEqual([['pin', 'tags', 'move', 'fork', 'archive'], ['changes', 'export'], ['status', 'end'], ['delete']])
     expect(actions(sidebar)).toEqual([['rename', 'pin', 'tags', 'move', 'fork', 'window', 'archive'], ['copy-answer', 'export'], ['delete']])
-    for (const e of sidebar.flatMap((g) => g.entries)) expect(entry(header, e.action)?.label).toBe(e.label)
+    // The same action has the same name in both.
+    for (const e of sidebar.flatMap((g) => g.entries)) {
+      const there = entry(header, e.action)
+      if (there) expect(there.label).toBe(e.label)
+    }
   })
 
   it('offers restarting and ending in the sidebar while the CLI runs', () => {
@@ -77,7 +74,7 @@ describe('chatMenu', () => {
   })
 
   it('says what pinning, archiving and the window do now', () => {
-    const groups = chatMenu({ ...state, pinned: true, archived: true, window: 'own' })
+    const groups = chatMenu({ ...state, where: 'sidebar', pinned: true, archived: true, window: 'own' })
     expect(entry(groups, 'pin')?.label).toBe('Lösen')
     expect(entry(groups, 'archive')?.label).toBe('Aus dem Archiv holen')
     expect(entry(groups, 'window')?.label).toBe('Zurück ins Hauptfenster')
@@ -87,7 +84,8 @@ describe('chatMenu', () => {
   it('leaves out what works on this device’s files and windows for another device’s chat', () => {
     const groups = chatMenu({ ...state, remote: true, syncNames: 'Claude Code' })
     const all = actions(groups).flat()
-    for (const action of ['window', 'export', 'open-folder', 'start-commands'] as const) expect(all).not.toContain(action)
+    for (const action of ['window', 'export'] as const) expect(all).not.toContain(action)
+    expect(actions(chatMenu({ ...state, where: 'sidebar', remote: true })).flat()).not.toContain('window')
     expect(entry(groups, 'sync')?.label).toBe('Mit Claude Code abgleichen')
   })
 

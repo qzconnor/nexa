@@ -506,13 +506,15 @@ const TREE = [
       {
         id: 'devices.list',
         title: 'Geräte',
-        keywords: 'Instanzen Gerät hinzufügen entfernen umbenennen ausblenden einblenden verstecken Seitenleiste Laptop Desktop Handy bestätigt Schlüssel',
-      },
-      {
-        id: 'devices.remote',
-        title: 'Fernsteuerung',
-        keywords: 'Remote Control steuern mitlesen Prompts Freigaben Rückfragen Stufe Berechtigung erlauben',
-        fields: [{ id: 'devices.remoteEnabled', label: 'Andere Geräte dürfen dieses steuern', keywords: 'einschalten aktivieren an aus' }],
+        keywords:
+          'Instanzen Gerät hinzufügen entfernen umbenennen ausblenden einblenden verstecken Seitenleiste Laptop Desktop PC Handy Tablet bestätigt Schlüssel Auslastung CPU Prozessor Kerne Arbeitsspeicher RAM Akku Batterie Netz Netzwerk Ping Speedtest Download Upload Uptime Laufzeit online',
+        fields: [
+          {
+            id: 'devices.remoteEnabled',
+            label: 'Fernsteuerung',
+            keywords: 'Remote Control steuern mitlesen Prompts Freigaben Rückfragen Stufe Berechtigung erlauben einschalten aktivieren an aus',
+          },
+        ],
       },
       {
         id: 'devices.sync',

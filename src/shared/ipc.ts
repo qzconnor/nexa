@@ -43,6 +43,7 @@ import type {
   SessionStorage,
   SessionUpdateInput,
   ShellOutput,
+  SideAnswer,
   WindowState,
 } from './types'
 import type { FilesApi, GitApi } from './files-ipc'
@@ -167,6 +168,7 @@ export const IpcInvoke = {
   sessionsEditedBy: 'sessions:edited-by',
   sessionsMove: 'sessions:move',
   sessionsCompact: 'sessions:compact',
+  sessionsSideQuestion: 'sessions:side-question',
   sessionsFork: 'sessions:fork',
   sessionsClear: 'sessions:clear',
   sessionsExportMarkdown: 'sessions:export-markdown',
@@ -498,6 +500,8 @@ export interface NexaApi {
     move(id: string, target: SessionMoveInput): Promise<SessionMeta>
     /** Has the chat's CLI compact its conversation now (Codex; Claude Code gets `/compact` as a prompt). */
     compact(id: string): Promise<void>
+    /** `/btw`: a question beside the conversation, also while a turn runs; it goes into no history. */
+    sideQuestion(id: string, question: string): Promise<SideAnswer>
     /** A new chat that goes on from where this one is now, with each CLI's conversation forked (not while its CLI works). */
     fork(id: string): Promise<SessionMeta>
     /** Empties the context in the same chat (`/clear`): the next prompt starts a new conversation (not while its CLI works). */

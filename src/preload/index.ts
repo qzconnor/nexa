@@ -55,6 +55,8 @@ const api: NexaApi = {
     disconnect: () => invoke(ServerLinkInvoke.disconnect),
     setRemote: (enabled) => invoke(ServerLinkInvoke.setRemote, enabled),
     setLevel: (instance, level) => invoke(ServerLinkInvoke.setLevel, instance, level),
+    deviceInfo: (instance) => invoke(ServerLinkInvoke.deviceInfo, instance),
+    speedTest: (instance) => invoke(ServerLinkInvoke.speedTest, instance),
     onChanged: (cb) => subscribe(ServerLinkEvent.changed, cb),
   },
   remote: {

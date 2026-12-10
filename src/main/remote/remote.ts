@@ -19,6 +19,8 @@ export interface RemoteDeps {
   chats?: RemoteHostDeps['chats']
   /** The chat whose browser has a tab. */
   browserChat?: RemoteHostDeps['browserChat']
+  /** What this device tells about itself (`device.info`). */
+  device?: RemoteHostDeps['device']
   version: string
   log?: (message: string) => void
 }
@@ -51,6 +53,7 @@ export function createRemote(deps: RemoteDeps): Remote {
     invoke: deps.invoke,
     chats: deps.chats,
     browserChat: deps.browserChat,
+    device: deps.device,
     version: deps.version,
     log: deps.log,
   })

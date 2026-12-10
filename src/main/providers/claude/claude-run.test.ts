@@ -116,6 +116,26 @@ describe('ClaudeRun prompts', () => {
     expect(await title).toBe('Reise nach Kyoto')
   })
 
+  it('asks a side question while the turn goes on, and takes the answer as Claude Code 2.1.335 gives it', async () => {
+    await run.send({ id: 'p1', text: 'zähle bis 60' })
+    stream({ type: 'command_lifecycle', command_uuid: 'p1', state: 'started' })
+    const answer = run.sideQuestion('Welche Zahl solltest du dir merken?')
+    const request = fake.written.at(-1) as { request_id: string; request: unknown }
+    expect(request).toMatchObject({ type: 'control_request', request: { subtype: 'side_question', question: 'Welche Zahl solltest du dir merken?' } })
+    // Its progress is no item of the chat.
+    stream({ type: 'system', subtype: 'control_request_progress', request_id: request.request_id, status: 'started' })
+    stream({ type: 'control_response', response: { subtype: 'success', request_id: request.request_id, response: { response: '4711', synthetic: false } } })
+    expect(await answer).toEqual({ text: '4711' })
+    expect(runtime.status).toBe('running')
+  })
+
+  it('says so when a side question finds no answer', async () => {
+    const answer = run.sideQuestion('Warum?')
+    const request = fake.written.at(-1) as { request_id: string }
+    stream({ type: 'control_response', response: { subtype: 'error', request_id: request.request_id, error: 'side_question_busy' } })
+    await expect(answer).rejects.toThrow('side_question_busy')
+  })
+
   it('works on when Claude Code takes a permission request back (auto mode allowed it)', async () => {
     await run.send({ id: 'p1', text: 'ändere die Datei' })
     stream({ type: 'command_lifecycle', command_uuid: 'p1', state: 'started' })

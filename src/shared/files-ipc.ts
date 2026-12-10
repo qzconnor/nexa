@@ -6,6 +6,7 @@ import type {
   FileTouch,
   FileTreeWatch,
   GitBranch,
+  GitBranchList,
   GitTreeStatus,
   ReviewBase,
   TimedTouch,
@@ -35,6 +36,8 @@ export const FilesInvoke = {
   gitBranch: 'git:branch',
   gitWatch: 'git:watch',
   gitWebUrl: 'git:web-url',
+  gitBranches: 'git:branches',
+  gitBranchUrl: 'git:branch-url',
   gitMainWorktree: 'git:main-worktree',
   gitWorktreeCheck: 'git:worktree-check',
   gitPullRequests: 'git:pull-requests',
@@ -57,6 +60,13 @@ export interface GitApi {
   onBranchChanged(cb: (cwd: string, branch: GitBranch | null) => void): Unsubscribe
   /** Web page of the repository `cwd` lies in, from its remote (GitHub, GitLab …); null without one. */
   webUrl(cwd: string): Promise<string | null>
+  /** The branches of the repository `cwd` lies in, newest first; null without git or outside a repository. */
+  branches(cwd: string): Promise<GitBranchList | null>
+  /**
+   * The web page of the branch checked out in `cwd`, on the remote it tracks; the repository's page when
+   * it tracks none (not pushed yet), null without one.
+   */
+  branchUrl(cwd: string): Promise<string | null>
   /** Folder of the main checkout when `cwd` lies in a linked worktree; null otherwise. */
   mainWorktree(cwd: string): Promise<string | null>
   /** Whether a chat in `cwd` (absolute) can get a worktree of its own, and which there are. */

@@ -116,6 +116,12 @@ if (isChatWindow) {
       if (gone) chatActions.newChat(sessions.active?.projectId ?? null)
     },
   )
+  // A chat in a window of its own is held there: this window lets go of its items (`unload`).
+  watch(
+    () => [...chatWindows.ids].filter((id) => id !== sessions.activeId),
+    (ids) => ids.forEach((id) => sessions.unload(id)),
+    { immediate: true },
+  )
 
   // What the main process asks or tells (quitting while chats work, `nx` failing): in the app's own
   // dialog, never a native box. Asked before the page listened, it comes with `pendingDialogs`.
