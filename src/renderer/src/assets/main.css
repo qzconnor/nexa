@@ -173,6 +173,14 @@
     height: 100%;
     overflow: hidden;
   }
+  /* The window's frame never scrolls. Hidden, it still could: an absolutely placed element below the
+     window (an sr-only label far down the sidebar) made it scrollable, scrollIntoView then moved the whole
+     app up and nothing moved it back. `clip` is no scroll container, and as containing block #app clips
+     such elements, so the root gets no overflow either. */
+  #app {
+    position: relative;
+    overflow: clip;
+  }
   html {
     /* transparent so the window material (acrylic/mica) shows through */
     background: transparent;
