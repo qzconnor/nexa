@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { ChevronRightIcon, EyeOffIcon, LoaderCircleIcon, MonitorIcon, RotateCwIcon, SettingsIcon, SquarePenIcon } from '@lucide/vue'
+import { ChevronRightIcon, EyeOffIcon, LoaderCircleIcon, RotateCwIcon, SettingsIcon, SquarePenIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { toast } from 'vue-sonner'
+import DeviceHoverInfo from '@/components/devices/DeviceHoverInfo.vue'
+import DeviceIcon from '@/components/devices/DeviceIcon.vue'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { useChatActions } from '@/composables/useChatActions'
 import { cn } from '@/lib/utils'
 import { useShownDeviceStore } from '@/stores/device'
+import { useDeviceInfoStore } from '@/stores/device-info'
 import { useDevicesStore, type RemoteDevice } from '@/stores/devices'
 import { useSessionsStore } from '@/stores/sessions'
 import { PAGE_VIEWS, useUiStore } from '@/stores/ui'
@@ -14,7 +18,8 @@ import SidebarTree from './SidebarTree.vue'
 
 /**
  * Another device in the sidebar (Remote Control), inside a `DeviceScope` of it: its name, and below it
- * its projects and chats as this device's show above, or why they don't show. Right-click hides it.
+ * its projects and chats as this device's show above, or why they don't show. Right-click hides it;
+ * resting on its name shows how it is doing (`DeviceHoverInfo`).
  */
 const props = defineProps<{ device: RemoteDevice; now: number }>()
 const devices = useDevicesStore()
@@ -22,6 +27,8 @@ const ui = useUiStore()
 const shown = useShownDeviceStore()
 const sessions = useSessionsStore()
 const chat = useChatActions()
+const infos = useDeviceInfoStore()
+const kind = computed(() => infos.kindOf({ id: props.device.id, role: 'host' }))
 
 const open = computed(() => !ui.foldedDevices.has(props.device.id))
 /** Its start page is on screen: the button for a new chat shows it, as the one on top does for this device. */
@@ -35,7 +42,7 @@ function hide(): void {
   const { id, name } = props.device
   ui.setDeviceHidden(id, true)
   toast(`„${name}“ ausgeblendet`, {
-    description: 'Unter Einstellungen › Geräte blendest du es mit seinem Schalter wieder ein.',
+    description: 'Unter Einstellungen › Geräte blendest du es bei ihm wieder ein.',
     action: { label: 'Rückgängig', onClick: () => ui.setDeviceHidden(id, false) },
   })
 }
@@ -53,13 +60,18 @@ function hide(): void {
             class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
             @click="ui.toggleDevice(device.id)"
           >
-            <MonitorIcon class="size-3.5 shrink-0 text-muted-foreground" />
-            <span class="truncate text-[0.8rem] font-medium">{{ device.name }}</span>
-            <span
-              :class="cn('size-1.5 shrink-0 rounded-full', device.online ? 'bg-success' : 'bg-muted-foreground/40')"
-              :aria-label="device.online ? 'Verbunden' : 'Nicht verbunden'"
-              v-tooltip="device.online ? 'Verbunden' : 'Nicht verbunden'"
-            />
+            <HoverCard :open-delay="450" :close-delay="120">
+              <HoverCardTrigger as-child>
+                <span class="flex min-w-0 items-center gap-1.5">
+                  <DeviceIcon :kind="kind" :online="device.online" ring="ring-sidebar" class="size-3.5 text-muted-foreground" />
+                  <span class="truncate text-[0.8rem] font-medium">{{ device.name }}</span>
+                  <span class="sr-only">{{ device.online ? 'Verbunden' : 'Nicht verbunden' }}</span>
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent side="right" align="start" class="w-72 p-3">
+                <DeviceHoverInfo :id="device.id" :name="device.name" :online="device.online" />
+              </HoverCardContent>
+            </HoverCard>
             <ChevronRightIcon
               :class="cn('size-3 shrink-0 text-muted-foreground transition-[transform,opacity]', open && 'rotate-90 opacity-0 group-hover/device:opacity-100')"
             />

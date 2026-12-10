@@ -132,11 +132,19 @@ nicht von selbst neu, bei 4403 (entfernt) vergisst es die Kopplung.
 
 Von Desktop zu Desktop **gebaut** (Protokoll in `PROTOCOLS.md`, „Remote Control“).
 
-- **Aus, bis man es einschaltet**, je Host (Einstellungen › Geräte › Fernsteuerung). Dazu je steuernder
-  Instanz eine Stufe: *Aus*, *Nur mitlesen* (Vorgabe für Geräte ohne eigene Einstellung), *Prompts senden
-  und Chats ordnen*, *Alles, wie am Gerät selbst*.
-- Welche Geräte gerade die Chats eines Hosts offen haben, steht dort unter Einstellungen › Geräte ›
-  Fernsteuerung, mit „Trennen“, das die Stufe des Geräts auf „Aus“ setzt.
+- **Aus, bis man es einschaltet**, je Host (Einstellungen › Geräte, Schalter „Fernsteuerung“ über der
+  Liste der Geräte). Dazu je steuernder Instanz eine Stufe, direkt in ihrer Zeile: *Aus*, *Nur mitlesen*
+  (Vorgabe für Geräte ohne eigene Einstellung), *Prompts senden und Chats ordnen*, *Alles, wie am Gerät
+  selbst*.
+- Welche Geräte gerade die Chats eines Hosts offen haben, steht in ihrer Zeile, mit „Trennen“ in ihrem
+  Menü, das die Stufe des Geräts auf „Aus“ setzt.
+- **Wie es den Geräten geht**: Jede Zeile zeigt, was das Gerät ist (PC, Laptop, Handy, Tablet, Browser, mit
+  eigenem Symbol), wie lange es online ist, Prozessor, Speicher, Akku (nur mobil) und Ping; aufgeklappt
+  dazu System, Version, Laufzeit, Verkehr gerade und einen Speedtest. Dieselben Angaben in kurz zeigt die
+  Karte über dem Namen eines Geräts in der Seitenleiste. Gefragt wird mit `device.info` (auch bei
+  ausgeschalteter Fernsteuerung) und `device.speedtest` (ab *Prompts senden*; PROTOCOLS.md, „Remote
+  Control“); die PWA
+  soll dieselbe Ansicht bekommen und selbst mit den Angaben ihres Browsers antworten.
 - **In der Seitenleiste**: Auf der steuernden Seite stehen unter den eigenen Projekten die anderen Geräte
   mit ihren Projekten und Chats, bedient wie die eigenen; ein neuer Chat beginnt am Knopf des Geräts oder
   eines seiner Projekte. Der Server reicht dafür nur Nachrichten weiter (`rc.*`, große in Teilen

@@ -393,8 +393,28 @@
   - [x] Rückfragen von Subagents im Hauptchat, Fragekarten per Tastatur, Nachfrage bei Feedback zum Plan
   - [x] Ein Menü für Kopf und Seitenleiste, Archivieren mit „Rückgängig“, Tastenkürzel in Tooltips und in
         der Hilfe der Schnellsuche, Aktionen bei Fehlern und Limits, „Chat“ statt „Session“
+- [x] Geräteseite überarbeitet: Symbole nach Art (PC, Laptop, Handy, Tablet, Browser), online seit,
+      Prozessor mit Kernen, Speicher, Akku, Ping, Verkehr gerade und Speedtest je Gerät (`device.info`,
+      `device.speedtest`); Fernsteuerung mit Stufe direkt in der Zeile jedes Geräts, Verbindung in einer
+      Zeile; die Angaben in kurz auch in der Karte über einem Gerät in der Seitenleiste
+- [x] `/btw <Frage>` für Claude Code: Nebenfrage auch während der Agent arbeitet, Antwort über dem
+      Eingabefeld, nicht im Verlauf (`REVIEW-2026-12.md`, F5)
+- [x] Branch-Chip: Liste der Branches beim Darüberfahren (nur zum Ansehen), ein Klick öffnet den
+      ausgecheckten Branch beim Hoster statt der Startseite des Repositorys
+- [x] Menü „Mehr“ im Kopf des Chats entschlackt: ohne Überschriften und ohne, was eigene Knöpfe und
+      Tastenkürzel schon tun (Umbenennen per Doppelklick, eigenes Fenster, Neustart, Suche mit Strg+F,
+      Antwort kopieren, Ordner und Startbefehle in der Titelleiste)
+- [x] Aktivität am Knopf der eingeklappten Dateileiste in den Farben der Werkzeuge, wie im Claude Manager
+- [x] Chat in eigenem Fenster: Das Hauptfenster hält den Chat nicht mehr ein zweites Mal (Speicher und
+      Ruckler bei langen Chats)
 
 ## Als Nächstes
+
+- [ ] **`/btw` für Codex und Antigravity CLI**: Codex über `thread/sample` (experimentell, dazu
+      `capabilities.experimentalApi` bei `initialize`; PROTOCOLS.md, „Nebenfrage“), Antigravity über eine
+      Kopie der Unterhaltung wie beim Abzweigen.
+- [ ] **Geräteinfos in der PWA** (im Chat „Nexa-Server“): dieselbe Geräteseite und Karten, und die
+      Web-App antwortet selbst auf `device.info` mit den Angaben ihres Browsers.
 
 - [ ] **Portweiterleitung über den nexa-server**: den Port eines Dev-Servers eines anderen Geräts hier
       unter `127.0.0.1:<port>` öffnen, etwa den Vite-Server des Desktops auf dem Laptop. Der Tunnel läuft in

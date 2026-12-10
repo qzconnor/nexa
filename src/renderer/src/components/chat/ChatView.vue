@@ -3,7 +3,6 @@ import {
   ArrowDownIcon,
   BotIcon,
   ChevronRightIcon,
-  FolderTreeIcon,
   MonitorIcon,
   MoreHorizontalIcon,
   RotateCwIcon,
@@ -17,6 +16,7 @@ import { toast } from 'vue-sonner'
 import { computed, nextTick, ref, watch } from 'vue'
 import { PROVIDER_IDS, type AgentItem, type ChatItem, type TodoItem } from '@shared/chat'
 import type { ChatChanges } from '@shared/checkpoints'
+import type { FileTouchKind } from '@shared/files'
 import { SHORTCUTS } from '@shared/shortcuts'
 import type { SessionUpdateInput } from '@shared/types'
 import { PROVIDERS } from '@shared/providers'
@@ -27,6 +27,7 @@ import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import ChangesView from '@/components/files/ChangesView.vue'
 import DiffView from '@/components/files/DiffView.vue'
 import FileTreePanel from '@/components/files/FileTreePanel.vue'
+import FilesActivityIcon from '@/components/files/FilesActivityIcon.vue'
 import TerminalPanel from '@/components/terminal/TerminalPanel.vue'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -46,6 +47,7 @@ import { andList, formatDuration } from '@/lib/format'
 import { runErrorToShow } from '@/lib/run-error'
 import { glideTo } from '@/lib/scroll-jump'
 import { dockShells } from '@/lib/shells'
+import { TOUCH_RANK } from '@/lib/file-tree'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBrowsersStore } from '@/stores/browsers'
@@ -70,6 +72,7 @@ import Composer from './Composer.vue'
 import LimitBanner from './LimitBanner.vue'
 import MessageList from './MessageList.vue'
 import ShellDock from './ShellDock.vue'
+import SideQuestions from './SideQuestions.vue'
 import StartCommandsMenu from './StartCommandsMenu.vue'
 import TodoCard from './TodoCard.vue'
 import UserMessage from './UserMessage.vue'
@@ -138,6 +141,24 @@ const canRead = computed(() => devices.can(device, 'read'))
 const treeTarget = computed(() => (canRead.value ? fileTree.targetOf(meta.value?.id) : null))
 /** Open or not in each chat by itself, as the terminal. */
 const treeShown = computed(() => fileTree.isOpen(meta.value?.id) && !!treeTarget.value)
+/**
+ * What the agent does in the chat's files right now, the strongest kind (as the tree shows it), while
+ * the panel is closed: its button lights up in that colour. An open panel shows it itself.
+ */
+const treeActivity = computed<FileTouchKind | null>(() => {
+  if (treeShown.value || !treeTarget.value) return null
+  let strongest: FileTouchKind | null = null
+  for (const touch of fileTree.touchesOf(treeTarget.value.id)?.values() ?? []) {
+    if (!strongest || TOUCH_RANK[touch.kind] > TOUCH_RANK[strongest]) strongest = touch.kind
+  }
+  return strongest
+})
+const TOUCH_HINT: Record<FileTouchKind, string> = {
+  read: 'Der Agent liest gerade Dateien',
+  search: 'Der Agent durchsucht gerade Dateien',
+  write: 'Der Agent schreibt gerade Dateien',
+  commit: 'Der Agent hat gerade committet',
+}
 /** The tree takes at most a share of the chat's area, so the chat keeps room. */
 const treeMax = computed(() => Math.max(180, Math.round(areaWidth.value * MAX_TREE_SHARE)))
 const treeWidth = computed(() => Math.min(fileTree.width, treeMax.value))
@@ -482,10 +503,6 @@ function finishRename(save: boolean): void {
   }
 }
 
-function openFolder(): void {
-  if (cwd.value) void window.api.app.openPath(cwd.value)
-}
-
 // ── „Mehr“: the actions of the chat, as its row in the sidebar has them (lib/chat-menu.ts) ──
 
 const menu = computed(() =>
@@ -498,49 +515,23 @@ const menu = computed(() =>
         working: busy.value,
         connected: runtime.value.connected,
         window: isChatWindow ? 'own' : 'main',
-        hasProject: !!project.value,
         syncNames: syncable.value ? syncNames.value : '',
-        findOff: !!diff.value,
-        restarting: restarting.value,
       })
     : [],
 )
 
-/**
- * The action put the keyboard somewhere, into the title or the search: the closing menu mustn't take
- * it back to its button (the title's blur would save it at once).
- */
-let menuMovedFocus = false
-function keepMenuFocus(event: Event): void {
-  if (menuMovedFocus) event.preventDefault()
-  menuMovedFocus = false
-}
-
-/** What only the chat on screen does here (renaming in place, its search …); the rest as the sidebar does it. */
+/** What only the chat on screen does here (its changes, its status …); the rest as the sidebar does it. */
 function runMenu(action: ChatAction): void {
   const current = meta.value
   if (!current) return
   switch (action) {
-    case 'rename':
-      menuMovedFocus = true
-      return void startRename()
-    case 'find':
-      menuMovedFocus = true
-      return openFind()
     case 'changes':
       return openChanges()
-    case 'open-folder':
-      return openFolder()
-    case 'start-commands':
-      ui.startCommandsProject = current.projectId
-      return
     case 'status':
       statusOpen.value = true
       return
     case 'sync':
       return void syncNow()
-    case 'restart':
-      return void restart()
     default:
       chatActions.runMenu(current, action)
   }
@@ -693,15 +684,18 @@ async function jumpToPrompt(id: string): Promise<void> {
           v-if="canRead"
           variant="ghost"
           size="icon-sm"
-          :class="cn('-ml-2', treeShown && 'bg-muted')"
+          :class="cn('relative -ml-2', treeShown && 'bg-muted', treeActivity && 'text-(--touch) hover:text-(--touch)')"
+          :data-touch="treeActivity ?? undefined"
           :aria-label="treeShown ? 'Dateien ausblenden' : 'Dateien zeigen'"
           :aria-pressed="treeShown"
           :disabled="!treeTarget"
-          v-tooltip="`${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (${SHORTCUTS.files.keys})`"
+          v-tooltip="
+            `${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (${SHORTCUTS.files.keys})${treeActivity ? `\n${TOUCH_HINT[treeActivity]}` : ''}`
+          "
           @click="fileTree.toggle(meta.id)"
         >
           <!-- Not PanelLeft: that is the sidebar's, in the title bar just above. -->
-          <FolderTreeIcon />
+          <FilesActivityIcon :activity="treeActivity" />
         </Button>
         <ProviderIcon :provider="meta.provider" class="size-4 shrink-0" />
         <input
@@ -740,7 +734,9 @@ async function jumpToPrompt(id: string): Promise<void> {
             </span>
           </template>
         </nav>
-        <button v-else type="button" class="min-w-0 truncate text-sm font-medium" :title="meta.title" @dblclick="startRename">{{ meta.title }}</button>
+        <button v-else type="button" class="min-w-0 truncate text-sm font-medium" v-tooltip.bottom="`${meta.title}\nDoppelklick zum Umbenennen`" @dblclick="startRename">
+          {{ meta.title }}
+        </button>
         <span v-if="deviceName" class="flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[0.72rem] text-muted-foreground" v-tooltip="'Der Chat läuft auf diesem Gerät'">
           <MonitorIcon class="size-3" />
           {{ deviceName }}
@@ -787,7 +783,7 @@ async function jumpToPrompt(id: string): Promise<void> {
                 <MoreHorizontalIcon />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56" @close-auto-focus="keepMenuFocus">
+            <DropdownMenuContent align="end" class="w-56">
               <ChatMenuItems kind="dropdown" :meta="meta" :groups="menu" @select="runMenu" />
             </DropdownMenuContent>
           </DropdownMenu>
@@ -954,6 +950,7 @@ async function jumpToPrompt(id: string): Promise<void> {
               </p>
             </div>
           </div>
+          <SideQuestions :session-id="meta.id" :provider="meta.provider" />
           <LimitBanner
             :session-id="meta.id"
             :provider="meta.provider"

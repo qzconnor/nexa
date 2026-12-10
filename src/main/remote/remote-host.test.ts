@@ -95,6 +95,10 @@ function setup(levels: Record<string, RemoteLevel> = { laptop: 'read' }, enabled
       return handler(...args)
     },
     browserChat: (tab) => ({ tab1: 'c1', tab2: 'c2' })[tab] ?? null,
+    device: {
+      info: async () => ({ kind: 'laptop', os: 'Windows 11 Pro', version: '1.2.3', cpu: null, memory: null, battery: null, uptime: 1, online: 1, net: { ping: 20, rx: null, tx: null, type: null, speed: null }, speedTest: true }),
+      speedTest: async () => ({ down: 1e8, up: 2e7, latency: 12, at: 5 }),
+    },
     version: '1.2.3',
   }
   host = new RemoteHost(deps)
@@ -139,6 +143,16 @@ describe('RemoteHost', () => {
     expect(await invoke(IpcInvoke.sessionsSend, ['c1', { text: 'Los' }])).toMatchObject({ e: { code: 'disabled' } })
     expect(await ask('watch', { ids: ['c1'] })).toMatchObject({ e: { code: 'disabled' } })
     expect(calls).toEqual([])
+  })
+
+  it('tells every member about itself, also with Remote Control off; a speed test only from the prompt level on', async () => {
+    const { ask, state } = setup({ laptop: 'read', tablet: 'prompt' })
+    expect(await ask('device.info')).toMatchObject({ r: { kind: 'laptop', net: { ping: 20 } } })
+    expect(await ask('device.speedtest')).toMatchObject({ e: { code: 'forbidden' } })
+    expect(await ask('device.speedtest', {}, 'tablet')).toMatchObject({ r: { down: 1e8 } })
+    state.enabled = false
+    expect(await ask('device.info')).toMatchObject({ r: { kind: 'laptop' } })
+    expect(await ask('device.speedtest', {}, 'tablet')).toMatchObject({ e: { code: 'disabled' } })
   })
 
   it('refuses channels not on the list, whatever the level', async () => {

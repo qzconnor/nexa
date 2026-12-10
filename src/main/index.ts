@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
 import { PROVIDER_IDS } from '@shared/chat'
 import { ChatWindowsEvent, type MainWindowRequest } from '@shared/chat-windows'
 import { PUSH_AWAY_MINUTES } from '@shared/defaults'
@@ -73,6 +73,9 @@ import { registerRemote } from './remote/remote-ipc'
 import { DeviceChats, RemoteChatsHost } from './remote/remote-chats'
 import { PushNotifier } from './server-link/push-notifier'
 import { registerServerLinkIpc } from './server-link/server-link-ipc'
+import { readBattery } from './devices/battery'
+import { DeviceInfoService } from './devices/device-info-service'
+import { registerDevicesIpc } from './devices/devices-ipc'
 import { ServerLinkService } from './server-link/server-link-service'
 import { registerVoiceIpc, voiceAccounts } from './voice/voice-ipc'
 import { VoiceService } from './voice/voice-service'
@@ -476,13 +479,25 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
         nexaToolOn(settings.get().tools, tool) ? manageOps.run(caller, tool, args, confirmed) : { text: `${tool} is switched off on that device.`, isError: true },
     },
   })
+  // What this device tells the others about itself (Einstellungen › Geräte): kind, load, battery, network.
+  const deviceInfo = new DeviceInfoService({
+    userDataDir,
+    version: app.getVersion(),
+    battery: readBattery,
+    ping: () => serverLink.ping(),
+    onlineSince: () => serverLink.onlineSince(),
+    fetch: (url, init) => net.fetch(url, init),
+    log: (message) => console.info('[device]', message),
+  })
   const remote = registerRemote({
     link: serverLink,
     version: app.getVersion(),
     log: (message) => console.info('[remote]', message),
     chats: (from, request) => remoteChats.handle(from, request),
     browserChat: (tabId) => browserTabs.get(tabId)?.sessionId ?? null,
+    device: { info: () => deviceInfo.info(), speedTest: () => deviceInfo.speedTest() },
   })
+  registerDevicesIpc({ device: deviceInfo, client: remote.client, self: () => serverLink.self()?.instance ?? null })
   // Pictures of another device's chats come from there; it gives out only those of the chat's prompts.
   setRemoteImages((device, sessionId, path) => remote.client.invoke(device, IpcInvoke.sessionsImage, [sessionId, path]) as Promise<RemoteImage | null>)
   registerRemoteMcpAppsIpc(mcpAppViews, (device, channel, args) => remote.client.invoke(device, channel, args))

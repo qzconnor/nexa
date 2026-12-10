@@ -31,6 +31,8 @@ export interface ProviderMeta {
   untilInstalled?: boolean
   /** Its name in the switchers of the settings, when people know it by another (Gemini). Else `short`. */
   settingsLabel?: string
+  /** It answers a question beside the conversation (`/btw`, `AgentRun.sideQuestion`). */
+  sideQuestions?: boolean
 }
 
 export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
@@ -43,6 +45,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     installHint: 'irm https://claude.ai/install.ps1 | iex',
     loginCommand: 'claude auth login',
     permissionModes: ['ask', 'edits', 'plan', 'auto', 'full'],
+    sideQuestions: true,
   },
   codex: {
     id: 'codex',

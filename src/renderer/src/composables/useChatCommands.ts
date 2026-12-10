@@ -13,6 +13,7 @@ import { useDevice, useDeviceApi } from '@/stores/device'
 import { useFileTreeStore } from '@/stores/file-tree'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
+import { sideQuestionKey, useSideQuestionsStore } from '@/stores/side-questions'
 import { useStartCommandsStore } from '@/stores/start-commands'
 import { useUiStore } from '@/stores/ui'
 import { useChatActions } from './useChatActions'
@@ -55,6 +56,7 @@ export function useChatCommands(options: {
   const app = useAppStore()
   const ui = useUiStore()
   const startCommands = useStartCommandsStore()
+  const sideQuestions = useSideQuestionsStore()
   const chat = useChatActions()
   /** A chat of another device: its calls go there; what needs this device's dialogs doesn't. */
   const device = useDevice()
@@ -168,11 +170,26 @@ export function useChatCommands(options: {
     ui.shellId = shown ? shown.id : startShellId(start!.id)
   }
 
+  /** `/btw`: asked beside the conversation; the answer shows above the composer (SideQuestions.vue). */
+  async function sideQuestion(meta: SessionMeta, question: string): Promise<void> {
+    if (!PROVIDERS[meta.provider].sideQuestions) {
+      toast.error(`Nebenfragen kann ${PROVIDERS[meta.provider].name} noch nicht`, { description: 'Bisher gehen sie nur in Chats mit Claude Code.' })
+      return
+    }
+    if (!question) {
+      toast('Die Frage gehört hinter /btw', { description: 'Etwa: /btw Warum nimmst du hier eine Map?' })
+      return
+    }
+    await sideQuestions.ask(sideQuestionKey(device, meta.id), question, () => api.sessions.sideQuestion(meta.id, question))
+  }
+
   async function run(command: AppCommand, args: string): Promise<void> {
     const meta = options.meta.value
     if (!meta) return
     const composer = options.composer.value
     switch (command.id) {
+      case 'btw':
+        return sideQuestion(meta, args)
       case 'clear':
         // In the same chat, unlike the CLI's new session: its name, pin and place stay.
         await attempt(() => sessions.clear(meta.id), 'Leeren ging nicht')

@@ -393,6 +393,15 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     if (activeId.value && gone.has(activeId.value)) activeId.value = null
   }
 
+  /**
+   * Lets go of a chat's items in this window (it went into a window of its own). A long chat held twice,
+   * with every event applied in both windows, cost the memory and the pauses of both; opened here again,
+   * it loads as it is then.
+   */
+  function unload(id: string): void {
+    if (id !== activeId.value) chats.delete(id)
+  }
+
   return {
     device,
     all,
@@ -429,6 +438,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     unhide,
     remove,
     forget,
+    unload,
     interrupt: (id: string) => api.sessions.interrupt(id),
     withdrawQueued,
     stop: (id: string) => api.sessions.stop(id),

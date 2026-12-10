@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, posix, resolve } from 'node:path'
-import type { AddedWorktree, GitBranch, WorktreeBaseChoice, WorktreeCheck, WorktreeOptions } from '@shared/files'
+import type { AddedWorktree, GitBranch, GitBranchEntry, GitBranchList, WorktreeBaseChoice, WorktreeCheck, WorktreeOptions } from '@shared/files'
 import { folderKey, inFolder } from '@shared/folders'
 import { randomWorktreeName, worktreeBranch, worktreeFolder, worktreeNameError } from '@shared/worktree'
 import { isWslPath, toLinuxPath, toWindowsPath, wslLocation } from '@shared/wsl'
@@ -321,6 +321,26 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
   async webUrl(cwd: string): Promise<string | null> {
     const remote = await runGit(cwd, ['ls-remote', '--get-url'])
     return remote.ok ? repoWebUrl(remote.out) : null
+  }
+
+  /** The branches of the repository `cwd` lies in, newest first; null without git or outside a repository. */
+  async branches(cwd: string): Promise<GitBranchList | null> {
+    const refs = await runGit(cwd, ['for-each-ref', '--sort=-committerdate', `--format=${BRANCH_FORMAT}`, 'refs/heads', 'refs/remotes'], { maxBuffer: 8 * 1024 * 1024 })
+    return refs.ok ? parseBranchRefs(refs.out) : null
+  }
+
+  /**
+   * The page of the branch checked out in `cwd` on the remote it tracks (under its name there, which may
+   * differ); the repository's page while it tracks none, which a branch not yet pushed doesn't.
+   */
+  async branchUrl(cwd: string): Promise<string | null> {
+    const upstream = await runGit(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])
+    const slash = upstream.ok ? upstream.out.indexOf('/') : -1
+    if (!upstream.ok || slash < 1) return this.webUrl(cwd)
+    const remote = upstream.out.slice(0, slash)
+    const url = await runGit(cwd, ['remote', 'get-url', remote])
+    const web = url.ok ? repoWebUrl(url.out) : null
+    return web ? branchWebUrl(web, upstream.out.slice(slash + 1)) : this.webUrl(cwd)
   }
 
   private async gitDir(cwd: string): Promise<string | null> {
@@ -676,6 +696,54 @@ export function repoWebUrl(remote: string): string | null {
   const azure = /^https:\/\/ssh\.dev\.azure\.com$/i.test(origin) && /^\/v3\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path)
   if (azure) return `https://dev.azure.com/${azure[1]}/${azure[2]}/_git/${azure[3]}`
   return origin + path
+}
+
+/**
+ * The page of `branch` on the host of `web` (`repoWebUrl`): GitHub, GitLab, Bitbucket and Azure DevOps,
+ * also self-hosted ones named after them; another host's page of the repository itself.
+ */
+export function branchWebUrl(web: string, branch: string): string {
+  const host = /^https?:\/\/([^/:]+)/i.exec(web)?.[1]?.toLowerCase() ?? ''
+  const ref = branch.split('/').map(encodeURIComponent).join('/')
+  if (host.includes('github') || host.includes('gitea') || host.includes('codeberg')) return `${web}/tree/${ref}`
+  if (host.includes('gitlab')) return `${web}/-/tree/${ref}`
+  if (host.includes('bitbucket')) return `${web}/src/${ref}`
+  if (host === 'dev.azure.com' || host.endsWith('.visualstudio.com')) return `${web}?version=GB${encodeURIComponent(branch)}`
+  return web
+}
+
+/** Fields of a branch for `for-each-ref`, separated by NUL (a subject may hold anything else). */
+const BRANCH_FORMAT = ['%(refname)', '%(refname:short)', '%(HEAD)', '%(committerdate:unix)', '%(upstream:short)', '%(upstream:track,nobracket)', '%(subject)'].join('%00')
+/** Branches listed of each kind: a repository with hundreds of old ones shows its newest. */
+export const MAX_BRANCHES = 100
+
+/**
+ * The output of `for-each-ref` with `BRANCH_FORMAT`: local branches, then the remote ones no local
+ * branch tracks (newest first, as git sorted them); the remotes' `HEAD` left out.
+ */
+export function parseBranchRefs(output: string): GitBranchList {
+  const local: GitBranchEntry[] = []
+  const remote: GitBranchEntry[] = []
+  for (const line of output.split(/\r?\n/)) {
+    const [ref, name, head, date, upstream, track, subject] = line.split('\0')
+    if (!ref || !name || subject === undefined) continue
+    const seconds = Number(date)
+    const entry: GitBranchEntry = {
+      name,
+      current: head === '*',
+      date: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null,
+      subject,
+      upstream: upstream || null,
+      ahead: Number(/ahead (\d+)/.exec(track ?? '')?.[1] ?? 0),
+      behind: Number(/behind (\d+)/.exec(track ?? '')?.[1] ?? 0),
+      gone: track === 'gone',
+    }
+    if (ref.startsWith('refs/heads/')) local.push(entry)
+    else if (ref.startsWith('refs/remotes/') && !ref.endsWith('/HEAD')) remote.push({ ...entry, upstream: null })
+  }
+  const tracked = new Set(local.flatMap((b) => (b.upstream ? [b.upstream] : [])))
+  const untracked = remote.filter((b) => !tracked.has(b.name))
+  return { local: local.slice(0, MAX_BRANCHES), remote: untracked.slice(0, MAX_BRANCHES), more: local.length > MAX_BRANCHES || untracked.length > MAX_BRANCHES }
 }
 
 /**

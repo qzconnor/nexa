@@ -9,7 +9,6 @@ import {
   CopyIcon,
   FileDownIcon,
   FolderInputIcon,
-  FolderOpenIcon,
   GitForkIcon,
   InfoIcon,
   PencilIcon,
@@ -19,15 +18,12 @@ import {
   RefreshCwIcon,
   RotateCcwIcon,
   RotateCwIcon,
-  SearchIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
-  SquareTerminalIcon,
   TagIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import type { Component } from 'vue'
-import { SHORTCUTS } from '@shared/shortcuts'
 import type { FoundPath } from './text-paths'
 
 /** A path such a menu offers (PathMenuItems). */
@@ -92,12 +88,9 @@ export type ChatAction =
   | 'fork'
   | 'window'
   | 'archive'
-  | 'find'
   | 'copy-answer'
   | 'export'
   | 'changes'
-  | 'open-folder'
-  | 'start-commands'
   | 'status'
   | 'sync'
   | 'restart'
@@ -108,19 +101,18 @@ export interface ChatMenuEntry {
   action: ChatAction
   label: string
   icon: Component
-  shortcut?: string
   disabled?: boolean
   destructive?: boolean
 }
 
 export interface ChatMenuGroup {
-  /** Over the group in the header's menu; the context menu, smaller, has only the lines between. */
+  /** What the group is about; the menus show only lines between groups. */
   label: string
   entries: ChatMenuEntry[]
 }
 
 export interface ChatMenuState {
-  /** The header has what only the chat on screen offers: its search, its changes, its project, its status. */
+  /** The header has what only the chat on screen offers (its changes, its status) and leaves out what its own buttons do. */
   where: 'header' | 'sidebar'
   pinned: boolean
   archived: boolean
@@ -135,12 +127,8 @@ export interface ChatMenuState {
    * (`elsewhere`), or the menu is in that window of its own (`own`).
    */
   window: 'main' | 'elsewhere' | 'own'
-  hasProject: boolean
   /** The CLIs it can take in what was said outside Nexa from, by name; empty: none. */
   syncNames: string
-  /** Its search can't run now (a file's changes cover the chat). */
-  findOff?: boolean
-  restarting?: boolean
 }
 
 const WINDOW_ENTRY: Record<ChatMenuState['window'], Pick<ChatMenuEntry, 'label' | 'icon'>> = {
@@ -151,24 +139,27 @@ const WINDOW_ENTRY: Record<ChatMenuState['window'], Pick<ChatMenuEntry, 'label' 
 
 /**
  * The actions of a chat in groups, for both of its menus: one list, so the same action has the same
- * name in either and neither lacks what the other has. Restarting and ending the CLI, from the
- * sidebar, only while it runs; what needs the chat on screen only in the header.
+ * name in either. The header's is short: what its own buttons and keys do (renaming by a double click
+ * on the title, the window, a new start, the search with Strg+F, copying under each answer, the
+ * project's folder and start commands in the title bar) isn't in it again. Restarting and ending the
+ * CLI, from the sidebar, only while it runs.
  */
 export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
   const header = state.where === 'header'
+  const sidebar = !header
   const local = !state.remote
   const entries = (...list: (ChatMenuEntry | false)[]) => list.filter((e): e is ChatMenuEntry => !!e)
   const groups: ChatMenuGroup[] = [
     {
       label: 'Chat',
       entries: entries(
-        { action: 'rename', label: 'Umbenennen', icon: PencilIcon },
+        sidebar && { action: 'rename', label: 'Umbenennen', icon: PencilIcon },
         { action: 'pin', label: state.pinned ? 'Lösen' : 'Anheften', icon: state.pinned ? PinOffIcon : PinIcon },
         { action: 'tags', label: 'Schlagwörter …', icon: TagIcon },
         // SessionMoveMenu, a submenu: it greys itself out while the chat works.
         { action: 'move', label: 'Verschieben nach', icon: FolderInputIcon },
         { action: 'fork', label: 'Abzweigen', icon: GitForkIcon, disabled: state.working },
-        local && { action: 'window', ...WINDOW_ENTRY[state.window] },
+        sidebar && local && { action: 'window', ...WINDOW_ENTRY[state.window] },
         state.archived
           ? { action: 'archive', label: 'Aus dem Archiv holen', icon: ArchiveRestoreIcon }
           : { action: 'archive', label: 'Archivieren', icon: ArchiveIcon },
@@ -177,17 +168,9 @@ export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
     {
       label: 'Verlauf',
       entries: entries(
-        header && { action: 'find', label: 'Im Chat suchen', icon: SearchIcon, shortcut: SHORTCUTS.find.keys, disabled: state.findOff },
-        { action: 'copy-answer', label: 'Letzte Antwort kopieren', icon: CopyIcon },
-        local && { action: 'export', label: 'Als Markdown speichern …', icon: FileDownIcon },
+        sidebar && { action: 'copy-answer', label: 'Letzte Antwort kopieren', icon: CopyIcon },
         header && { action: 'changes', label: 'Änderungen je Prompt …', icon: RotateCcwIcon },
-      ),
-    },
-    {
-      label: 'Projekt',
-      entries: entries(
-        header && local && state.hasProject && { action: 'open-folder', label: 'Projektordner öffnen', icon: FolderOpenIcon },
-        header && local && state.hasProject && { action: 'start-commands', label: 'Startbefehle …', icon: SquareTerminalIcon },
+        local && { action: 'export', label: 'Als Markdown speichern …', icon: FileDownIcon },
       ),
     },
     {
@@ -195,7 +178,7 @@ export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
       entries: entries(
         header && { action: 'status', label: 'Status', icon: InfoIcon },
         header && !!state.syncNames && { action: 'sync', label: `Mit ${state.syncNames} abgleichen`, icon: RefreshCwIcon, disabled: state.working },
-        (header || state.connected) && { action: 'restart', label: 'Chat neu starten', icon: RotateCwIcon, disabled: state.restarting },
+        sidebar && state.connected && { action: 'restart', label: 'Chat neu starten', icon: RotateCwIcon },
         (header || state.connected) && { action: 'end', label: 'Chat beenden', icon: PowerIcon },
       ),
     },

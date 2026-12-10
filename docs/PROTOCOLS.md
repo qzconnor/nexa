@@ -182,11 +182,19 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   Server verbunden sind, dann `mcp_status`). `cancel_async_message { message_uuid }` nimmt eine
   eingereihte Nachricht zurück (`withdraw`, Antwort `{ cancelled }`). Das mitgelieferte SDK kennt viele
   weitere Untertypen, die Nexa noch nicht nutzt, darunter `apply_flag_settings`, `get_session_cost`,
-  `set_cwd`, `side_question`, `update_settings`, `get_memory_dialog`, `get_skills_dialog`,
+  `set_cwd`, `update_settings`, `get_memory_dialog`, `get_skills_dialog`,
   `list_permission_rules`, `rename_session`, `reload_skills`, `set_max_thinking_tokens`,
   `update_queued_message` und `export_conversation` (Ideen dazu in `docs/REVIEW-2026-12.md`, „Fähigkeiten
   der CLIs“); zu `rewind_files` und `rewind_conversation` siehe „Checkpoints“. `mcp_read_resource` und
   `mcp_call` siehe „MCP Apps“.
+- **Nebenfragen** (`/btw`, geprüft mit 2.1.335): `side_question { question }` beantwortet eine Frage zum
+  bisherigen Chat, ohne dass sie oder die Antwort in die Unterhaltung kommen, auch mitten in einem Turn,
+  der dabei weiterläuft. Davor kommt `system/control_request_progress { request_id, status: "started" }`
+  (Nexa übergeht es), dann `control_response` mit `response: { response, synthetic }`: `response` ist der
+  Text, `synthetic: true` heißt, er stammt nicht vom Modell (etwa „(No answer available for this side
+  question…)“). Läuft schon eine Nebenfrage, antwortet es mit dem Fehler `side_question_busy`. Nexa wartet
+  bis zu 2 min (`ClaudeRun.sideQuestion`) und zeigt die Antwort über dem Eingabefeld, nicht im Verlauf
+  (`SideQuestions.vue`). Ohne laufenden Prozess startet Nexa einen mit `--resume`.
 - **Checkpoints** (geprüft am Binary von 2.1.332): Mit `-p` legt Claude Code keine Sicherungen unter
   `file-history/<id>/` an, außer mit der Umgebungsvariablen `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`
   (`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` oder `fileCheckpointingEnabled: false` in den Einstellungen
@@ -574,6 +582,13 @@ Ein Prozess je Account für alle seine Sessions, JSON-RPC 2.0 über stdio
   { threadId, queuedSubmissionId? }` (→ `{ turn }`) und die Meldung `thread/queue/changed { threadId }`.
   Ob ein anderer Prozess (die TUI, die den Thread hält) Einträge aufnimmt, ist ungeprüft. Nachrichten
   zwischen Prozessen wie bei Claude Code gibt es nicht.
+- **Nebenfrage** (wie `/btw`; nur mit `capabilities.experimentalApi`, abgelesen an 0.169, Nexa nutzt sie
+  noch nicht, `/btw` geht bisher nur mit Claude Code): `thread/sample { threadId, expectedTurnId, prompt,
+  allowInProgressTurn?, effort?, disableMcp?, interruptOnCancel?, … }` fragt das Modell mit dem Verlauf
+  des Threads, ohne ihn zu verlängern, und antwortet mit `{ responseId, sourceTurnId, text | null,
+  inputTokens, cachedInputTokens, outputTokens }`; `thread/sample/cancel { requestId }` bricht ab. Nexa
+  meldet bei `initialize` `capabilities: null` (`codex-client.ts`), müsste also erst experimentelle
+  Methoden anmelden.
 - **Benachrichtigungen**: `turn/started`, `turn/completed`, `item/started`, `item/completed`,
   `item/agentMessage/delta`, `item/reasoning/textDelta`, `item/reasoning/summaryTextDelta`,
   `item/commandExecution/outputDelta`, `item/plan/delta`, `item/mcpToolCall/progress`,
@@ -1680,6 +1695,28 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
 | `chats.send` | `{ from, chain, to, text }` | `{ chat }`, wie er vor der Nachricht war | `prompt` |
 | `chats.new` | `{ from, chain, provider, text, title?, project?, near? }` | `{ id, title, project }` | `prompt` |
 | `manage.run` | `{ from, tool, args, confirmed? }` | `{ text, isError? }` oder `{ confirm }` (siehe „Nexa ordnen“) | `full` |
+| `device.info` | – | `DeviceInfo`: was das Gerät ist und wie es ihm geht (siehe unten) | jede, auch bei ausgeschalteter Fernsteuerung |
+| `device.speedtest` | – | `SpeedTest` `{ down, up, latency, at }` (etwa 20 s) | `prompt` |
+
+- **`device.*`**: Was ein Gerät über sich sagt, für Einstellungen › Geräte und die Karte über seinem Namen in der
+  Seitenleiste (Typen und Prüfung in `src/shared/device-info.ts`, `parseDeviceInfo` nimmt nur bekannte Felder
+  und lässt Unbekanntes `null`). `DeviceInfo`: `kind` (`desktop`, `laptop`, `phone`, `tablet`, `browser`;
+  Windows liest es aus `Win32_SystemEnclosure.ChassisTypes`, macOS am Modell (`sysctl hw.model`), Linux aus
+  `/sys/class/dmi/id/chassis_type`), `os`, `version` (von Nexa bzw. der Web-App), `cpu { model, cores, load }`
+  (`load` 0..1 über die letzten Sekunden), `memory { total, used }` in Bytes, `battery { level, charging }`
+  (nur mit Akku, gelesen über `navigator.getBattery` in einem Fenster), `uptime` (ms seit dem Start des
+  Geräts), `online` (ms ohne Unterbrechung mit dem Server verbunden), `net { ping, rx, tx, type, speed }`
+  (`ping` die Laufzeit einer Anfrage zum Server in ms, `rx`/`tx` Bytes je Sekunde des ganzen Geräts, unter
+  Windows aus `netstat -e`, unter macOS aus `netstat -ibn`, unter Linux aus `/proc/net/dev`; `type` `wifi`,
+  `ethernet`, `cellular` oder die
+  Schätzung eines Browsers wie `4g`; `speed` der letzte Speedtest) und `speedTest` (ob es auf
+  `device.speedtest` misst). Das fragende Gerät fragt alle 5 s, solange etwas es zeigt. Der Speedtest lädt
+  gegen `speed.cloudflare.com` (`__down`/`__up`) einige MB herunter und hoch, misst vorher die Laufzeit
+  (Median) und gibt Bit je Sekunde; eine Anfrage, während einer läuft, bekommt dessen Ergebnis. Das letzte
+  behält das Gerät und nennt es in `net.speed`. Die Web-App (im nexa-server) soll mit dem antworten, was
+  der Browser weiß (`kind` `phone`, `tablet` oder `browser`, `hardwareConcurrency`, `getBattery`,
+  `navigator.connection`, `uptime: null`, `speedTest: false`); bis dahin zeigt die Geräteseite bei ihr
+  nur, was der Server über sie weiß.
 
 - **`chats.*`**: die Werkzeuge der Agents (`chat_*`, „Nachrichten zwischen Chats“), mit Absicht getrennt von
   `invoke`. Nach der Stufe prüft der Host (`RemoteChatsHost`), ob das Gerät bestätigt ist, ob seine Einstellung
@@ -1721,11 +1758,20 @@ fragenden Gerät gibt; was die andere Seite glaubt, zählt nicht. Typen, Liste d
   Prompt auf dem Host an die CLI).
 - **Von Chats geändert**: `sessions:edited-by { path }` (`read`) → `FileEditHit[]` (`sessionId`, `at`),
   die Chats des Hosts, deren Agent die Datei geschrieben hat, zuletzt geänderte zuerst.
+- **Nebenfragen** (`/btw`): `sessions:side-question [id, question]` (`prompt`, Frage höchstens 4000 Zeichen)
+  → `{ text, synthetic? }`, die Antwort von Claude Code (siehe „Nebenfragen“ dort); sie kommt in keinen
+  Verlauf, auch nicht beim Host.
+- **Branches** für den Branch-Chip: `git:branches [cwd]` → `GitBranchList { local, remote, more }`, je Branch
+  `name`, `current`, `date`, `subject`, `upstream`, `ahead`, `behind`, `gone` (aus `git for-each-ref`, die
+  neuesten zuerst, je Gruppe höchstens 100; unter `remote` nur, was kein lokaler Branch verfolgt).
+  `git:branch-url [cwd]` → die Seite des ausgecheckten Branches beim Hoster (über sein Upstream), ohne
+  Upstream die des Repositorys, sonst `null`.
 - **Checkpoints**: `sessions:changes`, `sessions:change-diff` und `sessions:rewind-preview` mit `read`,
   `sessions:rewind` und `sessions:rewind-undo` (schreiben Dateien des Hosts) mit `full`.
 - **Dateien** (Dateibaum, Änderungen, Branch eines Chats des Hosts): `files:list`, `files:status`,
   `files:search-list`, `files:watch`, `files:diff`, `files:review-base`, `files:grep`, `files:history`,
-  `git:branch`, `git:watch`, `git:web-url` und `git:main-worktree` mit `read`; `files:create`,
+  `git:branch`, `git:branches`, `git:branch-url`, `git:watch`, `git:web-url` und `git:main-worktree` mit
+  `read`; `files:create`,
   `files:rename`, `files:trash`, `files:stage`, `files:unstage`, `files:discard` und `files:hunk` mit
   `full`. Jeder Pfad muss absolut sein und in einem Ordner der Chats des Hosts liegen (Projektordner,
   Arbeitsordner, Worktree, zusätzliche Ordner), sonst `failed` „Der Ordner gehört zu keinem Chat auf

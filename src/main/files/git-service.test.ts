@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GitBranch } from '@shared/files'
-import { claudeWorktrees, GitService, parseWorktrees, pullRequestUrl, repoWebUrl } from './git-service'
+import { branchWebUrl, claudeWorktrees, GitService, parseBranchRefs, parseWorktrees, pullRequestUrl, repoWebUrl } from './git-service'
 
 // The tests run real git processes: 1–2 s, but on a busy Windows runner well over 5.
 vi.setConfig({ testTimeout: 20_000 })
@@ -620,6 +620,68 @@ describe('GitService.webUrl', () => {
     expect(await service.webUrl(dir)).toBeNull()
     git(path, 'remote', 'add', 'origin', join(dir, 'elsewhere'))
     expect(await service.webUrl(path)).toBeNull()
+  })
+})
+
+describe('GitService.branchUrl', () => {
+  it('opens the branch the checkout tracks, under its name on the remote', async () => {
+    const path = await committed()
+    git(path, 'remote', 'add', 'origin', 'git@github.com:owner/app.git')
+    git(path, 'update-ref', 'refs/remotes/origin/feature/x', 'HEAD')
+    git(path, 'config', 'branch.main.remote', 'origin')
+    git(path, 'config', 'branch.main.merge', 'refs/heads/feature/x')
+    expect(await service.branchUrl(path)).toBe('https://github.com/owner/app/tree/feature/x')
+  })
+
+  it('opens the repository while the branch tracks nothing', async () => {
+    const path = await committed()
+    git(path, 'remote', 'add', 'origin', 'https://gitlab.com/group/app.git')
+    expect(await service.branchUrl(path)).toBe('https://gitlab.com/group/app')
+  })
+})
+
+describe('GitService.branches', () => {
+  it('lists the branches, the checked-out one marked', async () => {
+    const path = await committed()
+    git(path, 'branch', 'feature')
+    const list = await service.branches(path)
+    expect(list?.local.map((b) => [b.name, b.current, b.subject])).toEqual(
+      expect.arrayContaining([
+        ['main', true, 'init'],
+        ['feature', false, 'init'],
+      ]),
+    )
+    expect(list?.remote).toEqual([])
+    expect(await service.branches(dir)).toBeNull()
+  })
+
+  it('leaves out remote branches a local one tracks, and the remote HEAD', () => {
+    const line = (...fields: string[]) => fields.join('\0')
+    const list = parseBranchRefs(
+      [
+        line('refs/heads/main', 'main', '*', '1700000000', 'origin/main', 'ahead 2, behind 1', 'Fix'),
+        line('refs/heads/old', 'old', ' ', '1600000000', 'origin/old', 'gone', 'Alt'),
+        line('refs/remotes/origin/HEAD', 'origin', ' ', '1700000000', '', '', 'Fix'),
+        line('refs/remotes/origin/main', 'origin/main', ' ', '1700000000', '', '', 'Fix'),
+        line('refs/remotes/origin/pr-7', 'origin/pr-7', ' ', '1650000000', '', '', 'PR'),
+      ].join('\n'),
+    )
+    expect(list.local).toEqual([
+      { name: 'main', current: true, date: 1700000000000, subject: 'Fix', upstream: 'origin/main', ahead: 2, behind: 1, gone: false },
+      { name: 'old', current: false, date: 1600000000000, subject: 'Alt', upstream: 'origin/old', ahead: 0, behind: 0, gone: true },
+    ])
+    expect(list.remote.map((b) => b.name)).toEqual(['origin/pr-7'])
+    expect(list.more).toBe(false)
+  })
+})
+
+describe('branchWebUrl', () => {
+  it('knows the branch pages of the usual hosts', () => {
+    expect(branchWebUrl('https://github.com/o/r', 'feat/a b')).toBe('https://github.com/o/r/tree/feat/a%20b')
+    expect(branchWebUrl('https://gitlab.example.com/g/r', 'dev')).toBe('https://gitlab.example.com/g/r/-/tree/dev')
+    expect(branchWebUrl('https://bitbucket.org/o/r', 'dev')).toBe('https://bitbucket.org/o/r/src/dev')
+    expect(branchWebUrl('https://dev.azure.com/o/p/_git/r', 'feat/x')).toBe('https://dev.azure.com/o/p/_git/r?version=GBfeat%2Fx')
+    expect(branchWebUrl('https://git.example.com/o/r', 'dev')).toBe('https://git.example.com/o/r')
   })
 })
 

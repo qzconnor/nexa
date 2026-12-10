@@ -118,5 +118,10 @@ export const useGitStore = scopedStore('git', (device) => {
     )
   }
 
-  return { repos, hold, release }
+  /** The branches of the repository `dir` lies in, for the chip's list; read when it opens, not kept. */
+  const branches = (dir: string) => api.git.branches(dir)
+  /** The page of the branch checked out in `dir`, asked when it is clicked (a checkout may just have happened). */
+  const branchUrl = (dir: string) => api.git.branchUrl(dir)
+
+  return { repos, hold, release, branches, branchUrl }
 })

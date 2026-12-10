@@ -756,6 +756,13 @@ export interface SendInput {
   images?: string[]
 }
 
+/** The answer to a question beside the conversation (`/btw`); it goes into no chat's history. */
+export interface SideAnswer {
+  text: string
+  /** Not the model's own words: the CLI's stand-in when nothing came (`synthetic` of Claude Code). */
+  synthetic?: boolean
+}
+
 /** The end of what a shell task wrote, as its CLI keeps it. */
 export interface ShellOutput {
   /** Plain text, escape sequences included. */

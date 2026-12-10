@@ -34,6 +34,8 @@ export interface RegisterRemoteDeps {
   chats?: RemoteDeps['chats']
   /** The chat whose browser has a tab. */
   browserChat?: RemoteDeps['browserChat']
+  /** What this device tells about itself (`device.info`). */
+  device?: RemoteDeps['device']
 }
 
 /**

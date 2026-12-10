@@ -73,7 +73,6 @@ const menu = computed(() =>
     working: chat.working(props.meta.id),
     connected: sessions.runtime(props.meta.id).connected,
     window: ownWindow.value ? 'elsewhere' : 'main',
-    hasProject: true,
     syncNames: '',
   }),
 )

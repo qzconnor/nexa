@@ -1,39 +1,25 @@
 <script setup lang="ts">
-import {
-  CheckIcon,
-  ClockAlertIcon,
-  CopyIcon,
-  EllipsisIcon,
-  LogOutIcon,
-  MonitorIcon,
-  PencilIcon,
-  PlusIcon,
-  RadioTowerIcon,
-  ShieldQuestionIcon,
-  SmartphoneIcon,
-  Trash2Icon,
-  UnplugIcon,
-} from '@lucide/vue'
+import { ActivityIcon, CheckIcon, ClockAlertIcon, CopyIcon, LogOutIcon, PlusIcon } from '@lucide/vue'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { decodePairingCode, isPairingCode } from '@shared/nexa-server/pairing-code'
-import { isRemoteLevel, REMOTE_LEVEL_LABELS, REMOTE_LEVELS } from '@shared/remote'
+import { isRemoteLevel } from '@shared/remote'
 import type { RemoteController } from '@shared/remote-ipc'
 import { SYNC_GROUPS, type SyncGroup, type SyncKey } from '@shared/remote-sync'
-import { CLOCK_SKEW_WARN_MS, hasChats, type DeviceInvite, type LinkedDevice, type ServerLinkState } from '@shared/server-link'
+import { CLOCK_SKEW_WARN_MS, type DeviceInvite, type LinkedDevice, type ServerLinkState } from '@shared/server-link'
 import QrCode from '@/components/common/QrCode.vue'
-import { Badge } from '@/components/ui/badge'
+import DeviceRow from '@/components/devices/DeviceRow.vue'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { attempt, errorMessage } from '@/lib/errors'
-import { formatClock, formatRelative, formatSpan } from '@/lib/format'
+import { formatClock, formatSpan } from '@/lib/format'
 import { useSettingsFilter } from '@/composables/useSettingsSearch'
 import { cn } from '@/lib/utils'
+import { useDeviceInfo, useDeviceInfoStore } from '@/stores/device-info'
 import { useServerLinkStore } from '@/stores/server-link'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
@@ -42,7 +28,9 @@ import SettingsSection from './SettingsSection.vue'
 
 /**
  * Einstellungen › Geräte: pairing with a nexa-server, the connection, and the devices of the namespace.
- * Unpaired the page is a form; paired it shows the connection and the list.
+ * Unpaired the page is a form; paired it shows the connection in a line, then the devices, each with
+ * how it is doing and what it may do here by Remote Control, and what is shared with the ones this
+ * device controls.
  */
 const link = useServerLinkStore()
 const ui = useUiStore()
@@ -97,6 +85,14 @@ const status = computed(() => {
   }
 })
 const connected = computed(() => state.value?.status === 'online' || state.value?.status === 'connecting')
+/** The server by its host name: the scheme and a path say nothing here. */
+const serverHost = computed(() => {
+  try {
+    return new URL(state.value.url ?? '').host
+  } catch {
+    return state.value.url ?? ''
+  }
+})
 
 function clockOff(skew: number | null): skew is number {
   return skew !== null && Math.abs(skew) >= CLOCK_SKEW_WARN_MS
@@ -156,14 +152,6 @@ function copyInvite(): void {
   setTimeout(() => (copied.value = false), 1500)
 }
 
-function describe(device: LinkedDevice): string {
-  const role = device.role === 'host' ? 'Rechner' : 'Steuerung'
-  if (device.self) return `${role} · ${connected.value ? 'dieses Gerät' : 'dieses Gerät, nicht verbunden'}`
-  if (device.online) return `${role} · online`
-  if (state.value?.status !== 'online') return role
-  return device.lastSeen ? `${role} · zuletzt online ${formatRelative(device.lastSeen, now.value)}` : `${role} · noch nie verbunden`
-}
-
 const UNTRUSTED_HINT =
   'Hat sich noch nicht mit dem Schlüssel des Namespace ausgewiesen. Ein neu gekoppeltes Gerät tut das, sobald es verbunden ist, und Nexa fragt immer wieder nach. Bleibt es dabei, kennst du es vermutlich nicht: Entferne es.'
 
@@ -189,9 +177,6 @@ function issueOf(device: LinkedDevice): { short: string; long: string } | null {
   }
 }
 
-/** Hidden here only (`ui.hiddenDevices`): no server needed, so also while not connected. */
-const hidden = (device: LinkedDevice) => ui.hiddenDevices.has(device.id)
-
 async function rename(device: LinkedDevice): Promise<void> {
   const next = await ui.ask({ title: 'Gerät umbenennen', input: { value: device.name }, confirmText: 'Umbenennen' })
   if (next && next !== device.name) await attempt(() => link.rename(device.self ? null : device.id, next), 'Umbenennen fehlgeschlagen')
@@ -199,8 +184,16 @@ async function rename(device: LinkedDevice): Promise<void> {
 
 // --- Remote Control --------------------------------------------------------------------------------
 
-/** The other devices, each with what it may do here; untrusted ones get nothing whatever their level. */
-const others = computed(() => state.value.devices.filter((d) => !d.self))
+/** This device first, then the others as the server lists them. */
+const devices = computed(() => [...state.value.devices].sort((a, b) => Number(b.self) - Number(a.self)))
+
+/** While the page shows: what each device tells about itself, asked every few seconds (only those that can answer). */
+const infos = useDeviceInfoStore()
+useDeviceInfo(() => (link.state ? link.state.devices.map((d) => d.id) : []))
+const selfPing = computed(() => {
+  const self = state.value?.devices.find((d) => d.self)
+  return self ? (infos.entries.get(self.id)?.info?.net.ping ?? null) : null
+})
 
 /** The devices that have this one's chats open right now: no bar over the page says so, this list does. */
 const controllers = ref<RemoteController[]>([])
@@ -299,35 +292,44 @@ async function remove(device: LinkedDevice): Promise<void> {
     </SettingsSection>
 
     <template v-else>
-      <SettingsSection anchor="devices.server" title="Verbindung" :description="`${state.url} · Namespace „${state.namespace}“`">
-        <template #actions>
-          <template v-if="!state.locked">
-            <Button v-if="connected" variant="ghost" size="sm" @click="link.disconnect()">Trennen</Button>
-            <Button v-else variant="outline" size="sm" @click="link.connect()">{{ state.status === 'offline' ? 'Jetzt verbinden' : 'Verbinden' }}</Button>
-          </template>
-          <Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" @click="unpair">
-            <LogOutIcon data-icon="inline-start" />
-            Abmelden
-          </Button>
-        </template>
-        <div class="flex items-center gap-2 text-sm">
-          <span :class="cn('size-2 shrink-0 rounded-full', status.tone)" />
-          {{ status.text }}
-        </div>
-        <p v-if="state.error" class="text-xs text-destructive">{{ state.error }}</p>
-        <p v-if="clockWarning" class="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
-          <ClockAlertIcon class="mt-px size-3.5 shrink-0" />
-          <span>
-            Die Uhr dieses Geräts geht {{ clockWarning }}. Andere Geräte nehmen seine Nachrichten dann nicht an. Schalte in den
-            Windows-Einstellungen unter „Zeit und Sprache“ die Option „Uhrzeit automatisch festlegen“ ein; Nexa merkt es von selbst.
-          </span>
-        </p>
-      </SettingsSection>
+      <!-- The connection in a line: it needs no more until something is wrong. -->
+      <Card v-if="filter.shows('devices.server')" size="sm" data-setting="devices.server">
+        <CardContent class="flex flex-col gap-2">
+          <div class="flex min-w-0 items-center gap-x-3 gap-y-1">
+            <span :class="cn('size-2 shrink-0 rounded-full', status.tone)" aria-hidden="true" />
+            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
+              <span class="font-medium">{{ status.text }}</span>
+              <span class="selectable min-w-0 truncate text-xs text-muted-foreground" :title="state.url ?? undefined">
+                {{ serverHost }} · Namespace „{{ state.namespace }}“
+              </span>
+              <span v-if="state.status === 'online' && selfPing !== null" class="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums" v-tooltip="'Ping zum Server'">
+                <ActivityIcon class="size-3" aria-hidden="true" />{{ selfPing }} ms
+              </span>
+            </div>
+            <template v-if="!state.locked">
+              <Button v-if="connected" variant="ghost" size="xs" @click="link.disconnect()">Trennen</Button>
+              <Button v-else variant="outline" size="xs" @click="link.connect()">{{ state.status === 'offline' ? 'Jetzt verbinden' : 'Verbinden' }}</Button>
+            </template>
+            <Button variant="ghost" size="xs" class="text-destructive hover:text-destructive" @click="unpair">
+              <LogOutIcon data-icon="inline-start" />
+              Abmelden
+            </Button>
+          </div>
+          <p v-if="state.error" class="text-xs text-destructive">{{ state.error }}</p>
+          <p v-if="clockWarning" class="flex gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+            <ClockAlertIcon class="mt-px size-3.5 shrink-0" />
+            <span>
+              Die Uhr dieses Geräts geht {{ clockWarning }}. Andere Geräte nehmen seine Nachrichten dann nicht an. Schalte in den
+              Windows-Einstellungen unter „Zeit und Sprache“ die Option „Uhrzeit automatisch festlegen“ ein; Nexa merkt es von selbst.
+            </span>
+          </p>
+        </CardContent>
+      </Card>
 
       <SettingsSection
         anchor="devices.list"
         title="Geräte"
-        description="Alle Geräte deines Namespace. Nexa schickt nur denen etwas, die sich mit dem Schlüssel des Namespace ausgewiesen haben."
+        description="Alle Geräte deines Namespace, mit Auslastung, Akku und Netz. Klick ein Gerät an für mehr. Nexa schickt nur denen etwas, die sich mit dem Schlüssel des Namespace ausgewiesen haben."
       >
         <template #actions>
           <Button variant="outline" size="sm" :disabled="state.status !== 'online' || inviting" @click="addDevice">
@@ -369,99 +371,30 @@ async function remove(device: LinkedDevice): Promise<void> {
           </div>
         </div>
 
-        <ul class="flex flex-col divide-y">
-          <li v-for="device in state.devices" :key="device.id" class="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
-            <div class="relative shrink-0 text-muted-foreground">
-              <component :is="device.role === 'host' ? MonitorIcon : SmartphoneIcon" class="size-4" />
-              <span
-                v-if="device.online"
-                class="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-2 ring-card"
-                aria-hidden="true"
-              />
-            </div>
-            <div class="flex min-w-0 flex-1 flex-col">
-              <div class="flex min-w-0 items-center gap-2 text-sm">
-                <span class="truncate font-medium">{{ device.name }}</span>
-                <Badge
-                  v-if="!device.trusted && !device.self"
-                  variant="outline"
-                  class="text-warning"
-                  v-tooltip="issueOf(device)?.long ?? UNTRUSTED_HINT"
-                >
-                  <ShieldQuestionIcon data-icon="inline-start" />
-                  Nicht bestätigt
-                </Badge>
-              </div>
-              <span class="truncate text-xs text-muted-foreground">
-                {{ describe(device) }}
-                <span v-if="issueOf(device)" class="text-warning"> · {{ issueOf(device)!.short }}</span>
-              </span>
-            </div>
-            <!-- Shown in this device's sidebar or not: here only, so also while not connected. A phone never is. -->
-            <Switch
-              v-if="!device.self && hasChats(device)"
-              :model-value="!hidden(device)"
-              :aria-label="`„${device.name}“ in der Seitenleiste zeigen`"
-              v-tooltip="hidden(device) ? 'Ausgeblendet: steht auf diesem Gerät nicht in der Seitenleiste' : 'In der Seitenleiste dieses Geräts'"
-              @update:model-value="(shown: boolean) => ui.setDeviceHidden(device.id, !shown)"
-            />
-            <DropdownMenu v-if="state.status === 'online'">
-              <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-xs">
-                  <EllipsisIcon />
-                  <span class="sr-only">Aktionen für „{{ device.name }}“</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-48">
-                <DropdownMenuItem @select="rename(device)"><PencilIcon /> Umbenennen</DropdownMenuItem>
-                <template v-if="!device.self">
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" @select="remove(device)"><Trash2Icon /> Entfernen</DropdownMenuItem>
-                </template>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </li>
-        </ul>
-      </SettingsSection>
-
-      <SettingsSection
-        anchor="devices.remote"
-        title="Fernsteuerung"
-        description="Deine anderen Geräte zeigen die Chats dieses Geräts in ihrer Seitenleiste und dürfen sie, so weit du es hier erlaubst, bedienen wie du hier: mitlesen, Prompts senden, Chats ordnen oder alles im Dock einstellen."
-      >
         <SettingField
           anchor="devices.remoteEnabled"
-          label="Andere Geräte dürfen dieses steuern"
-          description="Aus, antwortet dieses Gerät keinem anderen. Ein Gerät, dem du nichts eingestellt hast, darf nur mitlesen."
+          label="Fernsteuerung"
+          description="Andere Geräte zeigen die Chats dieses Geräts in ihrer Seitenleiste und dürfen sie bedienen, jedes so weit, wie du es bei ihm einstellst: mitlesen, Prompts senden und Chats ordnen, oder alles wie hier. Aus, steuert keins dieses Gerät; was es ist und wie es ihm geht, sehen sie weiter."
         >
           <Switch :model-value="state.remoteEnabled" @update:model-value="setRemote" />
         </SettingField>
-        <ul v-if="state.remoteEnabled && others.length" class="flex flex-col divide-y rounded-lg border bg-background/40 px-3">
-          <li v-for="device in others" :key="device.id" class="flex items-center gap-3 py-2">
-            <RadioTowerIcon class="size-4 shrink-0 text-muted-foreground" />
-            <div class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate text-sm">{{ device.name }}</span>
-              <span v-if="!device.trusted" class="truncate text-xs text-warning">Nicht bestätigt: bekommt nichts, bis es sich ausweist</span>
-              <span v-else-if="controllerOf(device)" class="truncate text-xs text-success">
-                Verbunden seit {{ formatClock(controllerOf(device)!.since) }} Uhr
-              </span>
-            </div>
-            <Button
-              v-if="controllerOf(device)"
-              variant="ghost"
-              size="xs"
-              v-tooltip="`„${device.name}“ darf hier nichts mehr, bis du es wieder erlaubst`"
-              @click="disconnect(device)"
-            >
-              <UnplugIcon data-icon="inline-start" /> Trennen
-            </Button>
-            <Select :model-value="device.level" @update:model-value="(v) => setLevel(device, v)">
-              <SelectTrigger class="min-w-56 bg-background/60" :aria-label="`Was „${device.name}“ darf`"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="level in REMOTE_LEVELS" :key="level" :value="level">{{ REMOTE_LEVEL_LABELS[level] }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </li>
+
+        <ul class="flex flex-col gap-2">
+          <DeviceRow
+            v-for="device in devices"
+            :key="device.id"
+            :device="device"
+            :link-online="state.status === 'online'"
+            :remote-enabled="state.remoteEnabled"
+            :controller="controllerOf(device)"
+            :issue="device.trusted || device.self ? null : issueOf(device)"
+            :untrusted-hint="UNTRUSTED_HINT"
+            :now="now"
+            @rename="rename(device)"
+            @remove="remove(device)"
+            @disconnect="disconnect(device)"
+            @level="(level) => setLevel(device, level)"
+          />
         </ul>
       </SettingsSection>
 
