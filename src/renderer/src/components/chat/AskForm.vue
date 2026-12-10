@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FileIcon, FolderIcon } from '@lucide/vue'
-import { computed, reactive } from 'vue'
+import { computed } from 'vue'
 import type { FormField, FormRequest, FormValue } from '@shared/chat'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -8,15 +8,20 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useAnswerDraftsStore } from '@/stores/answer-drafts'
 import { useDevice } from '@/stores/device'
 import ChecklistField from './ChecklistField.vue'
 import Markdown from './Markdown.vue'
 
-/** A form of the agent (`ask_user`): its fields, prefilled with their defaults, sent as values or declined. */
+/**
+ * A form of the agent (`ask_user`): its fields, prefilled with their defaults, sent as values or declined.
+ * What is filled in stays with the question (`draftKey`, stores/answer-drafts.ts) when its chat leaves
+ * the screen.
+ */
 /** From this many choices on, a multiselect is a list to filter and tick off. */
 const LONG_LIST = 12
 const asChecklist = (field: FormField) => field.type === 'multiselect' && (!!field.checklist || (field.options?.length ?? 0) > LONG_LIST)
-const props = defineProps<{ request: FormRequest; busy?: boolean }>()
+const props = defineProps<{ request: FormRequest; draftKey: string; busy?: boolean }>()
 /** Asked by an agent on another device: its paths are there, so they are typed, not picked here. */
 const device = useDevice()
 const emit = defineEmits<{ submit: [values: Record<string, FormValue>]; decline: [] }>()
@@ -28,7 +33,11 @@ function initial(field: FormField): FormValue {
   return ''
 }
 
-const values = reactive<Record<string, FormValue>>(Object.fromEntries(props.request.fields.map((f) => [f.key, initial(f)])))
+const values = useAnswerDraftsStore().draft(
+  props.draftKey,
+  'values',
+  (): Record<string, FormValue> => Object.fromEntries(props.request.fields.map((f) => [f.key, initial(f)])),
+)
 
 function filled(field: FormField): boolean {
   const value = values[field.key]

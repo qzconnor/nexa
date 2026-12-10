@@ -40,6 +40,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'appearance.codeFont': { anchor: 'appearance.codeFont' },
   'appearance.ligatures': { anchor: 'appearance.ligatures' },
   'appearance.chatWidth': { anchor: 'appearance.chatWidth', label: 'Breite des Chats' },
+  'appearance.nestProjects': { anchor: 'appearance.nestProjects', label: 'Projekte nach Ordnern verschachteln' },
   'chat.keepLoginsFresh': { anchor: 'accounts.keepLoginsFresh' },
   'chat.autoSwitch': { anchor: 'accounts.autoSwitch' },
   'chat.continuePrompt': { anchor: 'accounts.continuePrompt' },

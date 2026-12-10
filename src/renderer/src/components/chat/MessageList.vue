@@ -356,7 +356,13 @@ const providerChanges = computed(() => {
           <ToolRow v-else :tool="block.item" />
         </template>
         <AgentCard v-else-if="block.item.kind === 'agent'" :item="block.item" />
-        <InteractionCard v-else-if="block.item.kind === 'interaction'" :item="block.item" :session-id="sessionId" />
+        <!-- By chat as well: the list stays when another chat opens, and a card holds its question's draft. -->
+        <InteractionCard
+          v-else-if="block.item.kind === 'interaction'"
+          :key="`${sessionId}\n${block.item.id}`"
+          :item="block.item"
+          :session-id="sessionId"
+        />
         <TodoCard v-else-if="block.item.kind === 'todo'" :item="block.item" />
         <NoticeRow v-else-if="block.item.kind === 'notice'" :item="block.item" />
         <TurnFooter v-else-if="block.item.kind === 'turn'" :item="block.item" :show-model="modelChanges.has(block.item.id)" />

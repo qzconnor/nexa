@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { inFolder, movedPath } from '@shared/folders'
+import { inFolder, innermostFolder, movedPath, pathSegments } from '@shared/folders'
 import type { ProjectCreateInput, SectionCreateInput, SectionUpdateInput } from '@shared/ipc'
 import {
   applyLayout,
@@ -96,7 +96,7 @@ export class ProjectService extends TypedEmitter<{ changed: [Project[]]; section
       throw new Error(`„${path}“ ist kein Ordner.`)
     }
     const now = Date.now()
-    const sectionId = input.sectionId && this.section(input.sectionId) ? input.sectionId : sectionForPath(path, this.sectionList)
+    const sectionId = input.sectionId && this.section(input.sectionId) ? input.sectionId : this.sectionForNew(path)
     const project: Project = {
       id: randomUUID(),
       name: input.name?.trim() || baseName(path),
@@ -111,6 +111,19 @@ export class ProjectService extends TypedEmitter<{ changed: [Project[]]; section
     else this.projects.unshift(project)
     await this.save()
     return project
+  }
+
+  /**
+   * The separator a new project in `path` comes under: that of the project whose folder it lies in, so
+   * it shows as its subproject, unless a separator stands for a folder closer to it; else the innermost
+   * separator of a folder it lies in (shared/sections.ts).
+   */
+  private sectionForNew(path: string): string {
+    const parent = this.containing(path)
+    const folder = innermostFolder(path, this.sectionList.filter((s) => s.path), (s) => s.path!)
+    const depth = (p: string) => pathSegments(folderKey(p)).length
+    if (parent && (!folder || depth(parent.path) > depth(folder.path!))) return sectionIdOf(parent, this.sectionList)
+    return sectionForPath(path, this.sectionList)
   }
 
   async update(id: string, patch: Partial<Pick<Project, 'name' | 'collapsed'>>): Promise<Project> {
@@ -301,23 +314,54 @@ export class ProjectService extends TypedEmitter<{ changed: [Project[]]; section
 
   /** Puts a project under a separator, first there. */
   async moveTo(id: string, sectionId: string): Promise<void> {
-    const layout = layoutOf(this.projects, this.sectionList)
-    const first = layout.find((entry) => entry.id === sectionId)?.projects[0] ?? null
-    await this.arrange(moveProject(layout, id, sectionId, first))
+    await this.place(id, { sectionId })
   }
 
   /**
-   * Gathers under a separator with a folder the projects in that folder that are still under the default
-   * one, and orders its projects by their last activity: for a separator that has just come about.
+   * Puts a project under a separator (default: that of `after`, else its own): first, last, or right
+   * after the project `after`, which has to be under it.
+   */
+  async place(id: string, where: { sectionId?: string; after?: string; position?: 'first' | 'last' }): Promise<void> {
+    const project = this.get(id)
+    if (!project) throw new Error('Das Projekt gibt es nicht mehr.')
+    const after = where.after ? this.get(where.after) : undefined
+    if (where.after && !after) throw new Error('Das Projekt, nach dem es kommen soll, gibt es nicht mehr.')
+    const sectionId = where.sectionId ?? (after ? sectionIdOf(after, this.sectionList) : sectionIdOf(project, this.sectionList))
+    if (!this.section(sectionId)) throw new Error('Den Trenner gibt es nicht mehr.')
+    const layout = layoutOf(this.projects, this.sectionList)
+    const list = (layout.find((entry) => entry.id === sectionId)?.projects ?? []).filter((p) => p !== id)
+    let before: string | null
+    if (after) {
+      const at = list.indexOf(after.id)
+      if (at < 0) throw new Error(`„${after.name}“ steht unter einem anderen Trenner.`)
+      before = list[at + 1] ?? null
+    } else before = where.position === 'last' ? null : (list[0] ?? null)
+    await this.arrange(moveProject(layout, id, sectionId, before))
+  }
+
+  /**
+   * Gathers under a separator with a folder the projects in that folder for which it is the innermost
+   * separator, from the default one and from separators of folders around it (`FlowTech\Produkte\app`
+   * leaves „FlowTech“ for „Produkte“), and orders its projects by their last activity: for a separator
+   * that has just come about. Those the user put under a separator without a folder stay there.
    */
   async gather(sectionId: string): Promise<void> {
     const section = this.section(sectionId)
     if (!section) return
     const layout = layoutOf(this.projects, this.sectionList)
     const own = layout.find((entry) => entry.id === sectionId)!
-    const fallback = layout.find((entry) => entry.id === DEFAULT_SECTION_ID)!
-    const joining = section.path ? fallback.projects.filter((id) => inFolder(this.get(id)!.path, section.path!)) : []
-    fallback.projects = fallback.projects.filter((id) => !joining.includes(id))
+    const joining: string[] = []
+    if (section.path) {
+      for (const entry of layout) {
+        if (entry.id === sectionId) continue
+        const from = this.section(entry.id)
+        // Only a more general one gives its projects away.
+        if (entry.id !== DEFAULT_SECTION_ID && !(from?.path && inFolder(section.path, from.path))) continue
+        const leaving = entry.projects.filter((id) => sectionForPath(this.get(id)!.path, this.sectionList) === sectionId)
+        entry.projects = entry.projects.filter((id) => !leaving.includes(id))
+        joining.push(...leaving)
+      }
+    }
     const at = (id: string) => this.get(id)?.updatedAt ?? 0
     own.projects = [...own.projects, ...joining].sort((a, b) => at(b) - at(a))
     await this.arrange(layout)

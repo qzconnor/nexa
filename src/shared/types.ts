@@ -36,6 +36,11 @@ export interface AppearanceSettings {
   ligatures: boolean
   /** Width of the chat column. */
   chatWidth: 'normal' | 'wide' | 'full'
+  /**
+   * The sidebar nests projects by their folders (shared/project-tree.ts): subprojects under the project
+   * whose folder holds them, folders without a project as groups. Off: a flat list under each separator.
+   */
+  nestProjects: boolean
 }
 
 export interface ProviderSettings {
@@ -715,6 +720,11 @@ export interface SessionRemoveResult {
   error?: string
   /** Worktrees of the chats (`SessionMeta.worktree`) that stay although no chat works in them any more, and why. */
   worktreesKept?: { path: string; reason: string }[]
+  /**
+   * Folders whose project folder of Claude Code holds nothing but its memory once the chats' transcripts
+   * went: it stays for chats to come there (a folder gone takes its memory to the recycle bin instead).
+   */
+  memoryKept?: string[]
 }
 
 /** What a chat takes on disk: its history in Nexa, and the conversations of its CLIs that deleting it takes along. */

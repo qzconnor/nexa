@@ -47,7 +47,7 @@ import { NotifyTool } from './mcp/notify-tool'
 import { ReloadTool } from './mcp/reload-tool'
 import type { CliFolders } from './accounts/project-relocate'
 import { findFolderLockers } from './lib/folder-lockers'
-import { closeProgram, listPrograms } from './lib/programs'
+import { closeProgram, isRunning, listPrograms } from './lib/programs'
 import { ManageOps } from './services/manage-ops'
 import { keepCliCacheIn } from './providers/cli-cache'
 import { registerScheduledIpc } from './scheduled/scheduled-ipc'
@@ -395,6 +395,13 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
       // Git's global config where Git looks for it.
       gitConfigs: [process.env.GIT_CONFIG_GLOBAL || join(home, '.gitconfig'), join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'git', 'config')],
       home,
+      // Where links into a project's folder are found from outside: plugins of programs (Stream Deck's
+      // in `%APPDATA%\Elgato\StreamDeck\Plugins\…`), and folders in the home folder.
+      linkRoots: [
+        ...(process.env.APPDATA ? [{ path: process.env.APPDATA, depth: 4 }] : []),
+        ...(process.env.LOCALAPPDATA ? [{ path: process.env.LOCALAPPDATA, depth: 3 }] : []),
+        { path: home, depth: 3 },
+      ],
     }
   }
   const manageOps = new ManageOps({
@@ -404,7 +411,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     cliFolders,
     trash: (path) => shell.trashItem(path),
     releaseTrees: (folder) => files.release(folder),
-    programs: { list: listPrograms, close: closeProgram },
+    programs: { list: listPrograms, close: closeProgram, running: isRunning },
     terminals,
     lockers: (folder) => findFolderLockers(folder),
   })

@@ -17,9 +17,11 @@ import {
   Trash2Icon,
 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
+import { inFolder } from '@shared/folders'
+import { moveBlock } from '@shared/project-tree'
 import { isSectionRoot, layoutOf, moveProject, sectionIdOf } from '@shared/sections'
 import { startCommandLabel } from '@shared/start-commands'
-import type { StartCommand } from '@shared/types'
+import type { SessionMeta, StartCommand } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -50,10 +52,12 @@ import SidebarGroupState from './SidebarGroupState.vue'
 import SidebarSession from './SidebarSession.vue'
 
 /**
- * A project in the sidebar with its chats, in the folders they work in. `bare`: the chats only, for the
- * project of a separator's own folder, which the separator's heading stands for.
+ * A project in the sidebar with its chats, in the folders they work in, and its subprojects below them
+ * (the slot, SidebarProjectNode). `bare`: the chats only, for the project of a separator's own folder,
+ * which the separator's heading stands for. `subtree`: the chats of it and its subprojects, which it
+ * shows while folded.
  */
-const props = defineProps<{ entry: ProjectEntry; now: number; bare?: boolean; draggable?: boolean }>()
+const props = defineProps<{ entry: ProjectEntry; now: number; bare?: boolean; draggable?: boolean; subtree?: { count: number; chats: readonly SessionMeta[] } }>()
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
@@ -72,6 +76,9 @@ const open = computed(() => props.bare || fold.isOpen('project', project.value.i
 const toggle = () =>
   fold.toggle('project', project.value.id, () => void attempt(() => projects.update(project.value.id, { collapsed: !project.value.collapsed })))
 const shown = computed(() => (showAll.value ? props.entry.tree.sessions : props.entry.tree.sessions.slice(0, LIMIT)))
+/** Folded, the chats of its subprojects count too: their state shows on its row. */
+const count = computed(() => (open.value ? props.entry.count : (props.subtree?.count ?? props.entry.count)))
+const foldedChats = computed(() => props.subtree?.chats ?? chatsIn(props.entry.tree))
 // A chat the sidebar is to show (ui.sidebarReveal) behind „N weitere“: all of them then. Also when the
 // project only just came into sight for it, its separator opened.
 watch(
@@ -134,7 +141,22 @@ async function remove(): Promise<void> {
 }
 
 function moveTo(sectionId: string): void {
-  void attempt(() => projects.arrange(moveProject(layoutOf(projects.projects, projects.sections), project.value.id, sectionId, null)), 'Verschieben ging nicht')
+  const layout = layoutOf(projects.projects, projects.sections)
+  if (!settings.settings.appearance.nestProjects) {
+    void attempt(() => projects.arrange(moveProject(layout, project.value.id, sectionId, null)), 'Verschieben ging nicht')
+    return
+  }
+  // Nested, its subprojects (those of its separator in its folder) come along, at the end there.
+  const own = sectionIdOf(project.value, projects.sections)
+  const block = [
+    project.value.id,
+    ...projects.projects.filter((p) => p.id !== project.value.id && sectionIdOf(p, projects.sections) === own && inFolder(p.path, project.value.path)).map((p) => p.id),
+  ]
+  const next = layout.map((entry) => {
+    if (entry.id === sectionId) return { id: entry.id, projects: moveBlock(entry.projects, block, { after: entry.projects }) }
+    return { id: entry.id, projects: entry.projects.filter((id) => !block.includes(id)) }
+  })
+  void attempt(() => projects.arrange(next), 'Verschieben ging nicht')
 }
 
 async function toSection(): Promise<void> {
@@ -174,12 +196,12 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
             <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0 text-muted-foreground" />
             <span class="truncate font-medium">{{ project.name }}</span>
             <SquareTerminalIcon v-if="runningText" v-tooltip="`Startbefehle: ${runningText}`" class="size-3 shrink-0 text-(--tool-run)" />
-            <SidebarGroupState v-if="!open" :chats="chatsIn(entry.tree)" class="ml-auto" />
+            <SidebarGroupState v-if="!open" :chats="foldedChats" class="ml-auto" />
           </button>
           <!-- The number of chats, and on hover in its place the button for a new one. -->
           <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
-            <span v-if="entry.count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
-              {{ entry.count }}
+            <span v-if="count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
+              {{ count }}
             </span>
             <Button
               variant="ghost"
@@ -245,7 +267,8 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
       >
         {{ showAll ? 'Weniger anzeigen' : `${entry.tree.sessions.length - LIMIT} weitere` }}
       </button>
-      <p v-if="!bare && !entry.count" class="px-2 py-1 text-xs text-muted-foreground">Noch keine Chats</p>
+      <p v-if="!bare && !entry.count && !subtree" class="px-2 py-1 text-xs text-muted-foreground">Noch keine Chats</p>
+      <slot />
     </div>
   </div>
 </template>

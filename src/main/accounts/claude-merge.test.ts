@@ -49,6 +49,37 @@ describe('mergeFolder', () => {
     expect(existsSync(source)).toBe(true)
   })
 
+  it('takes a memory file the target has differently along under a name of its own, with its index line', async () => {
+    put(join(source, 'memory', 'beide.md'), 'aus der Quelle')
+    put(join(target, 'memory', 'beide.md'), 'aus dem Ziel')
+    const log = emptyMergeLog()
+    await mergeFolder(source, target, log, { label: 'FlowTech-WebSites' })
+    expect(read(join(target, 'memory', 'beide.md'))).toBe('aus dem Ziel')
+    expect(read(join(target, 'memory', 'beide-aus-FlowTech-WebSites.md'))).toBe('aus der Quelle')
+    expect(log.renamed).toEqual([[join('memory', 'beide.md'), 'beide-aus-FlowTech-WebSites.md']])
+    expect(log.conflicts).toEqual(['other.jsonl'])
+    // Every memory has one line pointing at it.
+    expect(read(join(target, 'memory', 'MEMORY.md'))).toBe(
+      '# Memory\n- [Beide](beide.md) — in beiden\n- [Alt](alt.md) — aus der Quelle\n- [Beide](beide-aus-FlowTech-WebSites.md) — in beiden\n',
+    )
+    expect(existsSync(join(source, 'memory'))).toBe(false)
+
+    await undoMerge(log)
+    expect(read(join(source, 'memory', 'beide.md'))).toBe('aus der Quelle')
+    expect(existsSync(join(target, 'memory', 'beide-aus-FlowTech-WebSites.md'))).toBe(false)
+    expect(read(join(target, 'memory', 'MEMORY.md'))).toBe('# Memory\n- [Beide](beide.md) — in beiden')
+  })
+
+  it('writes the index relinked where the target has none', async () => {
+    put(join(source, 'memory', 'beide.md'), 'aus der Quelle')
+    const fresh = join(root, 'C--Projekte-frisch', 'memory')
+    put(join(fresh, 'beide.md'), 'anders')
+    const log = emptyMergeLog()
+    await mergeFolder(join(source, 'memory'), fresh, log, { copy: true, label: 'alt' })
+    expect(read(join(fresh, 'MEMORY.md'))).toBe('# Memory\n- [Alt](alt.md) — aus der Quelle\n- [Beide](beide-aus-alt.md) — in beiden\n')
+    expect(read(join(source, 'memory', 'MEMORY.md'))).toContain('(beide.md)')
+  })
+
   it('copies and leaves the source as it is', async () => {
     const log = emptyMergeLog()
     await mergeFolder(join(source, 'memory'), join(target, 'memory'), log, { copy: true })

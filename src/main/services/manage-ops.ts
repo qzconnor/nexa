@@ -3,17 +3,18 @@ import { basename, dirname, join, parse, resolve } from 'node:path'
 import { folderKey, inFolder } from '@shared/folders'
 import type { FormField } from '@shared/chat'
 import type { ManageAnswer, ManageCaller, ManageConfirmed } from '@shared/manage'
-import { DEFAULT_SECTION_ID, sectionIdOf } from '@shared/sections'
+import { nestProjects, type ProjectTreeNode } from '@shared/project-tree'
+import { DEFAULT_SECTION_ID, isSectionRoot, sectionIdOf } from '@shared/sections'
 import type { AppSettings, Project, ProjectSection, SessionMeta, SessionMoveInput, SessionRemoveResult } from '@shared/types'
 import { moveFolder, planCliRelocation, type CliFolders } from '../accounts/project-relocate'
 import type { FolderLocker } from '../lib/folder-lockers'
-import { findRepos, repairWorktreesAfterMove, repoState } from '../lib/git-repos'
+import { findRepos, repairWorktreesAfterMove, repoOf, repoStateText, repoStatus } from '../lib/git-repos'
 import { trueCase } from '../lib/path-spelling'
 import type { ProgramInfo } from '../lib/programs'
-import { ownProcesses, pickPrograms } from '../lib/programs'
+import { ownProcesses, parentsFirst, pickPrograms } from '../lib/programs'
 import { checklistField } from '../mcp/ask-tool'
 import { nameKey, resolveChat } from '../mcp/chat-tools'
-import type { ChatCheck, PeerChat } from './session-service'
+import type { ChatCheck, MemoryTaken, PeerChat } from './session-service'
 
 /**
  * What Nexa's manage tools do on this device (main/mcp/manage-tools.ts decides where a call goes and
@@ -60,6 +61,8 @@ export interface ManageDeps {
     updateSection(id: string, patch: { name?: string; path?: string | null }): Promise<ProjectSection>
     removeSection(id: string): Promise<void>
     moveTo(id: string, sectionId: string): Promise<void>
+    /** Puts a project after another, or first or last, under its separator or `sectionId`. */
+    place(id: string, where: { sectionId?: string; after?: string; position?: 'first' | 'last' }): Promise<void>
     gather(sectionId: string): Promise<void>
     remapFolders(from: string, to: string): Promise<{ projects: string[]; undo: () => Promise<void> }>
   }
@@ -82,7 +85,7 @@ export interface ManageDeps {
     /** The process of each chat's CLI that runs. */
     runPids(): { sessionId: string; pid: number }[]
     checkChats(folder?: string, repair?: boolean): Promise<ChatCheck[]>
-    takeMemory(id: string, from: string, mode: 'copy' | 'move'): Promise<{ files: number; conflicts: string[] } | null>
+    takeMemory(id: string, from: string, mode: 'copy' | 'move' | 'auto'): Promise<MemoryTaken | null>
   }
   settings: { get(): AppSettings; update(patch: { defaults: { projectId: string } }): Promise<unknown> }
   /** The config folders of the CLIs' accounts, whose files a folder that moves takes along. */
@@ -90,7 +93,7 @@ export interface ManageDeps {
   trash(path: string): Promise<void>
   /** The file trees let go of a folder about to move (FileTreeService.release). */
   releaseTrees(folder: string): void
-  programs: { list(): Promise<ProgramInfo[]>; close(pid: number, force: boolean): Promise<void> }
+  programs: { list(): Promise<ProgramInfo[]>; close(pid: number, force: boolean): Promise<void>; running(pid: number): boolean }
   /** Nexa's terminals beside the chats. */
   terminals: { processes(): TerminalProcess[]; kill(id: string): void }
   /** Who holds a folder open (lib/folder-lockers.ts). */
@@ -168,6 +171,11 @@ function checklist<T>(label: string, list: readonly Row<T>[], key = 'items'): Fo
 
 /** Windows' codes for a folder something holds open. */
 const LOCKED = /\b(EBUSY|EPERM|EACCES|ENOTEMPTY)\b/
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** How closing a program went: what counts is whether it is gone, not what taskkill said. */
+type Closed = { gone: true; along?: boolean; note?: string } | { gone: false; error: string }
 
 export class ManageOps {
   constructor(private readonly deps: ManageDeps) {}
@@ -318,15 +326,41 @@ export class ManageOps {
         ? `Default project for new chats: "${fallback.name}" (id ${fallback.id}).`
         : `No default project is set: new chats go into the first project of the sidebar${all[0] ? `, "${all[0].name}"` : ''}. project_update with default: true sets one.`,
     ]
+    const describe = (p: Project) => {
+      const n = counts.get(p.id) ?? { all: 0, archived: 0 }
+      return `"${p.name}": ${p.path} (id ${p.id}), ${n.all} chats${n.archived ? ` (${n.archived} archived)` : ''}${fallback?.id === p.id ? ', default' : ''}`
+    }
+    // The sidebar's tree (shared/project-tree.ts): subprojects below the project whose folder they lie in,
+    // folders without a project of their own as groups.
+    const nested = this.deps.settings.get().appearance.nestProjects
+    const write = (nodes: readonly ProjectTreeNode<Project>[], depth: number) => {
+      for (const node of nodes) {
+        const indent = '  '.repeat(depth)
+        lines.push(node.kind === 'project' ? `${indent}- ${describe(node.project)}` : `${indent}- folder ${node.name}\\ (${node.path}), no project of its own:`)
+        write(node.children, depth + 1)
+      }
+    }
     for (const section of sections) {
       const own = all.filter((p) => sectionIdOf(p, sections) === section.id)
       if (!own.length && section.id === DEFAULT_SECTION_ID && sections.length > 1) continue
       lines.push('', `Separator "${section.name}" (id ${section.id}${section.path ? `, folder ${section.path}` : ''}):`)
       if (!own.length) lines.push('- no projects')
-      for (const p of own) {
-        const n = counts.get(p.id) ?? { all: 0, archived: 0 }
-        lines.push(`- "${p.name}": ${p.path} (id ${p.id}), ${n.all} chats${n.archived ? ` (${n.archived} archived)` : ''}${fallback?.id === p.id ? ', default' : ''}`)
+      if (!nested) {
+        for (const p of own) lines.push(`- ${describe(p)}`)
+        continue
       }
+      const root = own.find((p) => isSectionRoot(p, section))
+      if (root) lines.push(`- ${describe(root)} (the separator's own folder)`)
+      write(
+        nestProjects(
+          own.filter((p) => p !== root),
+          section.path ?? null,
+        ),
+        0,
+      )
+    }
+    if (nested && all.some((p) => all.some((q) => q !== p && sectionIdOf(p, sections) === sectionIdOf(q, sections) && inFolder(p.path, q.path) && folderKey(p.path) !== folderKey(q.path)))) {
+      lines.push('', 'Indented: subprojects, whose folder lies in the project above them; the sidebar shows them so.')
     }
     return ok(lines.join('\n'))
   }
@@ -344,8 +378,17 @@ export class ManageOps {
     })
     if (before && section) await this.deps.projects.moveTo(project.id, section.id)
     if (args.default === true) await this.setDefault(project.id)
+    // In the folder of another project of its separator, the sidebar shows it below that one.
+    const sections = this.deps.projects.sections()
+    const own = sectionIdOf(this.deps.projects.get(project.id) ?? project, sections)
+    const parent = this.deps.settings.get().appearance.nestProjects
+      ? this.deps.projects
+          .list()
+          .filter((p) => p.id !== project.id && sectionIdOf(p, sections) === own && folderKey(p.path) !== folderKey(project.path) && inFolder(project.path, p.path))
+          .sort((a, b) => b.path.length - a.path.length)[0]
+      : undefined
     return ok(
-      `${before ? 'The project existed already' : 'Created the project'} "${project.name}" for ${project.path} (id ${project.id})${section ? ` under "${section.name}"` : ''}${args.default === true ? '; new chats go into it from now on' : ''}.`,
+      `${before ? 'The project existed already' : 'Created the project'} "${project.name}" for ${project.path} (id ${project.id})${section ? ` under "${section.name}"` : ''}${parent ? `, a subproject of "${parent.name}"` : ''}${args.default === true ? '; new chats go into it from now on' : ''}.`,
     )
   }
 
@@ -354,6 +397,16 @@ export class ManageOps {
     if (str(args, 'path')) {
       return fail('project_update does not change the folder: project_relocate does, with moveFolder: false when the folder is at its new place already.')
     }
+    // All of it checked before anything changes.
+    const sections = this.deps.projects.sections()
+    const after = str(args, 'after') ? this.project(str(args, 'after')) : undefined
+    const position = args.position === 'first' || args.position === 'last' ? args.position : undefined
+    if (after && position) return fail('Give after or position, not both.')
+    if (after?.id === project.id) return fail('A project cannot come after itself.')
+    const section = str(args, 'section') ? this.section(str(args, 'section')) : undefined
+    if (section && after && sectionIdOf(after, sections) !== section.id) {
+      return fail(`"${after.name}" is not under "${section.name}"; after needs a project of the separator it goes under.`)
+    }
     // The name the agent knows it by, also once it's renamed.
     const name = project.name
     const done: string[] = []
@@ -361,8 +414,13 @@ export class ManageOps {
       await this.deps.projects.update(project.id, { name: str(args, 'name') })
       done.push(`renamed to "${str(args, 'name')}"`)
     }
-    if (str(args, 'section')) {
-      const section = this.section(str(args, 'section'))
+    if (after || position) {
+      await this.deps.projects.place(project.id, { ...(section ? { sectionId: section.id } : {}), ...(after ? { after: after.id } : { position }) })
+      const where = after ? `after "${after.name}"` : position === 'first' ? 'first' : 'last'
+      // After a project of another separator, it goes under that one.
+      const to = section ?? (after ? sections.find((s) => s.id === sectionIdOf(after, sections)) : undefined)
+      done.push(to && to.id !== sectionIdOf(project, sections) ? `put under "${to.name}", ${where}` : `moved ${where} under its separator`)
+    } else if (section) {
       await this.deps.projects.moveTo(project.id, section.id)
       done.push(`put under "${section.name}"`)
     }
@@ -373,7 +431,7 @@ export class ManageOps {
       await this.setDefault('')
       done.push('no longer the default project (new chats go into the first project of the sidebar)')
     }
-    if (!done.length) return fail('Nothing to change: give name, section or default.')
+    if (!done.length) return fail('Nothing to change: give name, section, after, position or default.')
     return ok(`Project "${name}": ${done.join(', ')}.`)
   }
 
@@ -463,18 +521,26 @@ export class ManageOps {
         lines.push(`- The project "${holder.name}" is spelled as on disk now: ${real}`)
       }
     }
-    const target: SessionMoveInput = project ? { projectId: project.id, ...(folder ? { cwd: folder } : {}) } : { folder }
-    const after = folder || (await trueCase(project!.path))
+    const projectPath = project ? await trueCase(project.path) : ''
     const { chats, errors } = this.chats(strings(args, 'chats'), own)
     lines.push(...errors.map((e) => `- ${e}`))
     const takeMemory = async (id: string, before: string): Promise<string> => {
-      if (!memory) return ''
-      const took = await this.deps.sessions.takeMemory(id, before, memory).catch((error: unknown) => ({ files: 0, conflicts: [], error: message(error) }))
+      const took = await this.deps.sessions.takeMemory(id, before, memory ?? 'auto').catch((error: unknown) => ({ error: message(error) }))
       if (!took) return ''
       if ('error' in took) return `; its memory stayed: ${took.error}`
-      return `; memory ${memory === 'copy' ? 'copied' : 'moved'} (${count(took.files, 'file', 'files')}${took.conflicts.length ? `; left where it was, as the new folder has them differently: ${took.conflicts.join(', ')}` : ''})`
+      if (took.mode === 'stayed') {
+        const users = [...(took.chats ? [count(took.chats, 'other chat', 'other chats')] : []), ...(took.transcripts ? [count(took.transcripts, 'session of Claude Code', 'sessions of Claude Code')] : [])]
+        return `; its memory stayed with the old folder, where ${users.join(' and ')} still work (memory: copy takes it along too)`
+      }
+      const renamed = took.renamed.map(([file, name]) => `${file} as ${name}`)
+      return `; memory ${took.mode === 'copy' ? 'copied' : 'moved'}${memory ? '' : ' along, as no other chat works in the old folder'} (${count(took.files, 'file', 'files')}${renamed.length ? `; the new folder has some differently, these came under another name: ${renamed.join(', ')}` : ''}${took.conflicts.length ? `; left where it was, as the new folder has them differently: ${took.conflicts.join(', ')}` : ''})`
     }
     for (const chat of chats) {
+      // Only the project named: a chat whose folder lies in it already keeps that folder.
+      const keeps = !folder && inFolder(chat.folder, project!.path) && folderKey(chat.folder) !== folderKey(project!.path)
+      const cwd = folder || (keeps ? await trueCase(chat.folder) : '')
+      const target: SessionMoveInput = project ? { projectId: project.id, ...(cwd ? { cwd } : {}) } : { folder }
+      const after = cwd || projectPath
       // Written otherwise only: still the same folder, the CLI notices nothing.
       const sameFolder = folderKey(chat.folder) === folderKey(after)
       try {
@@ -571,6 +637,9 @@ export class ManageOps {
         `Deleted ${count(result.removed.length, 'chat', 'chats')}${result.trashed ? `; ${result.trashed} files of the CLIs went to the recycle bin` : ''}.`,
         ...(result.openElsewhere.length ? [`The CLI conversations of ${this.titles(result.openElsewhere)} stayed: they are open outside Nexa.`] : []),
         ...(result.failed ? [`${result.failed} files could not go to the recycle bin${result.error ? `: ${result.error}` : ''}.`] : []),
+        ...(result.memoryKept?.length
+          ? [`Claude Code's memory of ${result.memoryKept.map((folder) => `\`${folder}\``).join(', ')} stays for chats to come there: no session is left in it, but the folder is still there. files_trash removes it if it is not wanted.`]
+          : []),
         ...(picked.length < list.length ? [`The user left ${list.length - picked.length} unticked; they stay.`] : []),
         ...notes,
       ].join('\n'),
@@ -743,10 +812,8 @@ export class ManageOps {
       done.push(`Terminal von „${this.title(terminal.sessionId)}“ (PID ${terminal.pid}) beendet`)
     }
     for (const proc of ends.processes) {
-      await this.deps.programs.close(proc.pid, true).then(
-        () => done.push(`${proc.name} (PID ${proc.pid}) beendet`),
-        (error: unknown) => done.push(`${proc.name} (PID ${proc.pid}) ließ sich nicht beenden: ${message(error)}`),
-      )
+      const result = await this.close(proc.pid, true)
+      done.push(result.gone ? `${proc.name} (PID ${proc.pid}) beendet` : `${proc.name} (PID ${proc.pid}) ließ sich nicht beenden: ${result.error}`)
     }
     // Planned anew: what the CLIs have may have changed since the user confirmed.
     const plan = await planCliRelocation(this.deps.cliFolders(), from, to)
@@ -754,8 +821,17 @@ export class ManageOps {
     try {
       let copied = false
       if (moveIt) {
-        if (!caseOnly && (await isEmptyDir(to))) await rmdir(to)
+        const emptyThere = !caseOnly && (await isEmptyDir(to))
+        if (emptyThere) await rmdir(to)
+        // The outermost folder made for it (mkdir's answer comes as `\\?\C:\…` on Windows).
+        let made: string | null = null
+        for (let dir = dirname(to); !(await exists(dir)) && dirname(dir) !== dir; dir = dirname(dir)) made = dir
         await mkdir(dirname(to), { recursive: true })
+        // Undone, the folders made for it go again, the empty one that was there comes back.
+        undo.push(async () => {
+          if (made) for (let dir = dirname(to); inFolder(dir, made) && (await isEmptyDir(dir)); dir = dirname(dir)) await rmdir(dir)
+          if (emptyThere) await mkdir(to, { recursive: true })
+        })
         const folder = await moveFolder(from, to)
         undo.push(() => folder.undo())
         copied = folder.copied
@@ -829,38 +905,79 @@ export class ManageOps {
     const chats = await this.deps.sessions.checkChats(folder ?? undefined, repair)
     const lines: string[] = []
     let fine = 0
+    let repaired = 0
     let misplaced = 0
     for (const chat of chats) {
       const issues: string[] = []
       if (!chat.folderExists) issues.push(`sein Ordner \`${chat.folder}\` fehlt`)
       const t = chat.transcript
+      let fixed: string | null = null
       if (t && t.found !== undefined) {
         if (!t.found) issues.push(`sein Verlauf von Claude Code fehlt (gesucht: \`${t.expected}\`)`)
-        else if (t.repaired) issues.push(`sein Verlauf lag in \`${dirname(t.found)}\` und ist jetzt in \`${dirname(t.expected)}\``)
+        else if (t.repaired) fixed = `sein Verlauf lag in \`${dirname(t.found)}\` und ist jetzt in \`${dirname(t.expected)}\``
         else {
           misplaced++
           issues.push(`sein Verlauf liegt in \`${dirname(t.found)}\` statt in \`${dirname(t.expected)}\`${t.error ? ` (verschieben schlug fehl: ${t.error})` : ''}`)
         }
       }
-      if (issues.length) lines.push(`- „${chat.title}“${chat.archived ? ' (archiviert)' : ''}: ${issues.join('; ')}`)
+      if (issues.length) lines.push(`- „${chat.title}“${chat.archived ? ' (archiviert)' : ''}: ${[...issues, ...(fixed ? [fixed] : [])].join('; ')}`)
       else {
+        // Counted as it is now: a repaired one fits.
         fine++
-        if (!onlyProblems) lines.push(`- „${chat.title}“: passt`)
+        if (fixed) {
+          repaired++
+          lines.push(`- „${chat.title}“${chat.archived ? ' (archiviert)' : ''}: repariert, ${fixed}`)
+        } else if (!onlyProblems) lines.push(`- „${chat.title}“: passt`)
       }
     }
-    if (onlyProblems) lines.unshift(`- ${count(fine, 'Chat passt', 'Chats passen')}: Ordner da, Verlauf von Claude Code dort, wo er hingehört`)
+    if (onlyProblems) {
+      lines.unshift(`- ${count(fine, 'Chat passt', 'Chats passen')}${repaired ? ` (${repaired} davon eben repariert)` : ''}: Ordner da, Verlauf von Claude Code dort, wo er hingehört`)
+    }
     if (misplaced && !repair) lines.push('- project_check mit repair: true holt die Verläufe dorthin, wo Claude Code sie sucht.')
-    const roots = folder ? [folder] : [...new Set(this.deps.projects.list().map((p) => p.path))]
+    lines.push(...(await this.repoLines(folder, chats.map((chat) => chat.folder), onlyProblems)))
+    return lines
+  }
+
+  /**
+   * The git repositories of the check: those in `folder` (all projects' without), repositories in a
+   * repository's folder too, the repository each chat works in (`chatFolders`), and the worktrees of
+   * them all, also those elsewhere. `onlyProblems`: each that git can't read or whose worktrees it
+   * can't find, and the changes of all of them in a line.
+   */
+  private async repoLines(folder: string | null, chatFolders: readonly string[], onlyProblems: boolean): Promise<string[]> {
+    const MAX = 100
     const repos = new Map<string, string>()
+    /** In the order they were found; the worktrees each names join at the end while it runs. */
+    const queue: string[] = []
+    const add = (path: string) => {
+      if (repos.size >= MAX || repos.has(folderKey(path))) return
+      repos.set(folderKey(path), path)
+      queue.push(path)
+    }
+    const roots = folder ? [folder] : [...new Set(this.deps.projects.list().map((p) => p.path))]
     for (const root of roots) {
+      if (repos.size >= MAX) break
       if (!(await isDirectory(root))) continue
-      for (const repo of await findRepos(root, folder ? 4 : 1)) if (!repos.has(folderKey(repo.path))) repos.set(folderKey(repo.path), repo.path)
-      if (repos.size >= 60) break
+      for (const repo of await findRepos(root, folder ? 4 : 1, true)) add(repo.path)
     }
-    for (const repo of repos.values()) {
-      const state = await repoState(repo)
-      if (!onlyProblems || /nicht findet|schlug fehl/.test(state)) lines.push(`- Repo \`${repo}\`: ${state}`)
+    for (const cwd of new Set(chatFolders.map(folderKey))) {
+      const repo = await repoOf(cwd)
+      if (repo) add(repo.path)
     }
+    const lines: string[] = []
+    const changed: string[] = []
+    for (const repo of queue) {
+      const status = await repoStatus(repo)
+      for (const worktree of status.worktrees) if (await isDirectory(worktree)) add(worktree)
+      if (status.changes) changed.push(`\`${repo}\` (${status.changes})`)
+      if (!onlyProblems || status.error !== undefined || status.broken.length) lines.push(`- Repo \`${repo}\`: ${repoStateText(status)}`)
+    }
+    if (onlyProblems && queue.length) {
+      lines.push(
+        `- ${count(queue.length, 'Repo', 'Repos')} geprüft (mit Worktrees und Repos in Repos)${changed.length ? `; mit Änderungen, die noch nicht committet sind: ${changed.join(', ')}` : ', alle ohne offene Änderungen'}`,
+      )
+    }
+    if (repos.size >= MAX) lines.push(`- Nur die ersten ${MAX} Repos geprüft; mit project oder folder gezielter prüfen.`)
     return lines
   }
 
@@ -979,22 +1096,44 @@ export class ManageOps {
         },
       }
     }
-    const picked = ticked(table, confirmed)
+    const picked = parentsFirst(ticked(table, confirmed), programs)
     const closed: string[] = []
+    const asked: string[] = []
     const notes: string[] = []
     for (const program of picked) {
-      await this.deps.programs.close(program.pid, force).then(
-        () => closed.push(`${program.name} (${program.pid})`),
-        (error: unknown) => notes.push(`${program.name} (${program.pid}): ${message(error)}`),
-      )
+      const label = `${program.name} (${program.pid})`
+      const result = await this.close(program.pid, force)
+      if (!result.gone) notes.push(`${label}: ${result.error}${/forcefully|erzwungen/i.test(result.error) ? ' (force: true ends it)' : ''}`)
+      else if (result.along) closed.push(`${label}, with the program it ran under`)
+      else (force || !this.deps.programs.running(program.pid) ? closed : asked).push(label)
+      if (result.gone && result.note) notes.push(`${label}: ${result.note}`)
     }
     return ok(
       [
-        `${force ? 'Ended' : 'Asked to close'}: ${closed.join(', ') || 'none'}.`,
-        ...(force ? [] : ['A program may ask to save first or keep running; check, and call again with force: true if one has to go.']),
+        `Ended: ${closed.join(', ') || 'none'}.`,
+        ...(asked.length ? [`Asked to close, still running for now: ${asked.join(', ')}. A program may ask to save first or keep running; check, and call again with force: true if one has to go.`] : []),
         ...(picked.length < found.length ? [`The user left ${found.length - picked.length} unticked.`] : []),
         ...notes,
       ].join('\n'),
     )
+  }
+
+  /**
+   * Closes a program and says whether it is gone. taskkill fails for a child it can't end even when
+   * that ends with its parent anyway, and for a program without a window unless forced, though it may
+   * have ended meanwhile: so a failure counts only while the program still runs a moment later.
+   */
+  private async close(pid: number, force: boolean): Promise<Closed> {
+    const { programs } = this.deps
+    if (!programs.running(pid)) return { gone: true, along: true }
+    try {
+      await programs.close(pid, force)
+    } catch (error) {
+      for (let i = 0; i < 10 && programs.running(pid); i++) await pause(200)
+      if (programs.running(pid)) return { gone: false, error: message(error) }
+      return { gone: true, ...(force ? { note: `ended; taskkill also said: ${message(error).split('\n')[0]}` } : {}) }
+    }
+    if (force) for (let i = 0; i < 10 && programs.running(pid); i++) await pause(200)
+    return { gone: true }
   }
 }

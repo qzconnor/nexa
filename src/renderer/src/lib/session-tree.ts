@@ -1,4 +1,5 @@
 import { folderKey, subfolderSegments } from '@shared/folders'
+import { nestProjects, projectsOf, type ProjectTreeNode } from '@shared/project-tree'
 import type { Project, SessionMeta } from '@shared/types'
 
 /** A folder in a project that chats work in, as the sidebar shows it under the project. */
@@ -31,6 +32,29 @@ export interface ProjectEntry {
   /** Its chats (those the search finds while searching). */
   count: number
   tree: ProjectTree
+}
+
+/** A project of a separator nested by its folder (shared/project-tree.ts), with its entry. */
+export interface NestedEntry {
+  id: string
+  path: string
+  entry: ProjectEntry
+}
+
+export type ProjectNode = ProjectTreeNode<NestedEntry>
+
+/** The projects of a separator as the tree of their folders, below the separator's folder (`base`). */
+export function nestEntries(entries: readonly ProjectEntry[], base: string | null): ProjectNode[] {
+  return nestProjects(
+    entries.map((entry) => ({ id: entry.project.id, path: entry.project.path, entry })),
+    base,
+  )
+}
+
+/** The chats of a node of projects and of all below it, and how many: what it shows while folded. */
+export function nodeChats(node: ProjectNode): { count: number; chats: SessionMeta[] } {
+  const items = projectsOf(node)
+  return { count: items.reduce((sum, item) => sum + item.entry.count, 0), chats: items.flatMap((item) => chatsIn(item.entry.tree)) }
 }
 
 const bySession = (a: SessionMeta, b: SessionMeta) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt

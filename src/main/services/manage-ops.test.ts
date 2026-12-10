@@ -28,6 +28,8 @@ let programs: ProgramInfo[]
 let runs: { sessionId: string; pid: number }[]
 let terminals: { id: string; sessionId: string; pid: number; cwd: string }[]
 let lockers: FolderLocker[]
+/** What programs_close ended: those are no longer running. */
+let ended: Set<number>
 let deps: ManageDeps
 
 const textOf = (answer: ManageAnswer) => ('text' in answer ? answer.text : '')
@@ -61,6 +63,7 @@ beforeEach(() => {
   runs = []
   terminals = []
   lockers = []
+  ended = new Set()
   deps = {
     projects: {
       list: () => projects,
@@ -78,6 +81,7 @@ beforeEach(() => {
       updateSection: vi.fn(),
       removeSection: vi.fn(),
       moveTo: vi.fn(async () => undefined),
+      place: vi.fn(async () => undefined),
       gather: vi.fn(async () => undefined),
       remapFolders: vi.fn(async () => ({ projects: ['p1'], undo: async () => undefined })),
     },
@@ -108,7 +112,11 @@ beforeEach(() => {
     cliFolders: () => ({ claude: [], codex: [] }),
     trash: vi.fn(async () => undefined),
     releaseTrees: vi.fn(),
-    programs: { list: async () => programs, close: vi.fn(async () => undefined) },
+    programs: {
+      list: async () => programs,
+      close: vi.fn(async (pid: number) => void ended.add(pid)),
+      running: (pid: number) => programs.some((p) => p.pid === pid) && !ended.has(pid),
+    },
     terminals: { processes: () => terminals, kill: vi.fn() },
     lockers: vi.fn(async () => lockers),
   }
@@ -123,6 +131,43 @@ describe('ManageOps projects', () => {
     expect(text).toContain('Default project for new chats: "Website" (id p2).')
     expect(text).toContain('Separator "Kunden" (id s1)')
     expect(text).toContain(`- "Website": ${join(root, 'site')} (id p2), 2 chats (1 archived), default`)
+  })
+
+  it('lists subprojects below their project and folders without one as groups', async () => {
+    projects.push(project('p3', 'Core', join(root, 'app', 'packages', 'core')), project('p4', 'Docs', join(root, 'app', 'docs')))
+    const text = textOf(await new ManageOps(deps).run(me, 'project_list', {}, null))
+    const lines = text.split('\n')
+    const at = (start: string) => lines.findIndex((l) => l.startsWith(start))
+    expect(at('- "App"')).toBeGreaterThan(0)
+    expect(at(`  - folder packages\\ (${join(root, 'app', 'packages')})`)).toBeGreaterThan(at('- "App"'))
+    expect(at('    - "Core"')).toBeGreaterThan(at('  - folder packages'))
+    expect(at('  - "Docs"')).toBeGreaterThan(at('- "App"'))
+    expect(text).toContain('Indented: subprojects')
+
+    settings.appearance.nestProjects = false
+    const flat = textOf(await new ManageOps(deps).run(me, 'project_list', {}, null))
+    expect(flat).toContain('\n- "Core"')
+    expect(flat).not.toContain('folder packages')
+  })
+
+  it('places a project after another or first, checking everything before changing anything', async () => {
+    projects.push(project('p3', 'Shop', join(root, 'shop'), 's1'))
+    const ops = new ManageOps(deps)
+    expect(textOf(await ops.run(me, 'project_update', { project: 'Shop', position: 'first' }, null))).toBe('Project "Shop": moved first under its separator.')
+    expect(deps.projects.place).toHaveBeenLastCalledWith('p3', { position: 'first' })
+    expect(textOf(await ops.run(me, 'project_update', { project: 'App', after: 'Shop' }, null))).toBe('Project "App": put under "Kunden", after "Shop".')
+    expect(deps.projects.place).toHaveBeenLastCalledWith('p1', { after: 'p3' })
+
+    const wrong = await ops.run(me, 'project_update', { project: 'App', name: 'Neu', section: 'Projekte', after: 'Shop' }, null)
+    expect(wrong).toMatchObject({ isError: true })
+    expect(deps.projects.update).not.toHaveBeenCalled()
+    expect(await ops.run(me, 'project_update', { project: 'App', after: 'Shop', position: 'last' }, null)).toMatchObject({ isError: true })
+  })
+
+  it('says when a new project is a subproject of another', async () => {
+    mkdirSync(join(root, 'app', 'web'))
+    const text = textOf(await new ManageOps(deps).run(me, 'project_create', { path: join(root, 'app', 'web') }, null))
+    expect(text).toContain(', a subproject of "App"')
   })
 
   it('renames, makes the default and refuses a new folder', async () => {
@@ -184,10 +229,37 @@ describe('ManageOps chats', () => {
   })
 
   it('takes the memory of a chat along to its new folder', async () => {
-    vi.mocked(deps.sessions.takeMemory).mockResolvedValueOnce({ files: 2, conflicts: ['memory/notes.md'] })
+    vi.mocked(deps.sessions.takeMemory).mockResolvedValueOnce({ mode: 'copy', files: 2, conflicts: ['memory/notes.md'], renamed: [] })
     const answer = await new ManageOps(deps).run(me, 'chat_move', { chats: ['Startseite'], project: 'App', memory: 'copy' }, null)
     expect(deps.sessions.takeMemory).toHaveBeenCalledExactlyOnceWith('c3', join(root, 'site'), 'copy')
     expect(textOf(answer)).toContain('memory copied (2 files; left where it was, as the new folder has them differently: memory/notes.md)')
+  })
+
+  it('keeps the folder of a chat that lies in the project already, and takes its memory when nobody else works there', async () => {
+    const sub = join(root, 'app', 'hv-import')
+    mkdirSync(sub)
+    peers.push(chat('c5', 'HV-Import', projects[1]!, { folder: sub }))
+    metas.push({ id: 'c5', projectId: 'p2', title: 'HV-Import' } as SessionMeta)
+    vi.mocked(deps.sessions.takeMemory).mockResolvedValueOnce({ mode: 'move', files: 6, conflicts: [], renamed: [['memory/a.md', 'a-aus-app-hv-import.md']] })
+    const text = textOf(await new ManageOps(deps).run(me, 'chat_move', { chats: ['HV-Import'], project: 'App' }, null))
+    expect(deps.sessions.move).toHaveBeenCalledWith('c5', { projectId: 'p1', cwd: sub }, { whileWorking: true })
+    // Within its folder: nothing to take along.
+    expect(deps.sessions.takeMemory).not.toHaveBeenCalled()
+    await new ManageOps(deps).run(me, 'chat_move', { chats: ['HV-Import'], project: 'Website' }, null)
+    expect(deps.sessions.takeMemory).toHaveBeenCalledWith('c5', sub, 'auto')
+    expect(text).not.toContain('memory')
+  })
+
+  it('says why the memory stayed with the old folder', async () => {
+    vi.mocked(deps.sessions.takeMemory).mockResolvedValueOnce({ mode: 'stayed', chats: 1, transcripts: 2 })
+    const text = textOf(await new ManageOps(deps).run(me, 'chat_move', { chats: ['Startseite'], project: 'App' }, null))
+    expect(text).toContain('its memory stayed with the old folder, where 1 other chat and 2 sessions of Claude Code still work')
+  })
+
+  it('names the memory a deleted chat left for chats to come', async () => {
+    vi.mocked(deps.sessions.remove).mockResolvedValueOnce({ removed: ['c2'], trashed: 1, bytes: 10, openElsewhere: [], failed: 0, memoryKept: [join(root, 'app')] })
+    const done = await new ManageOps(deps).run(me, 'chat_delete', { chats: ['c2'] }, { items: ['Fehler suchen'] })
+    expect(textOf(done)).toContain(`Claude Code's memory of \`${join(root, 'app')}\` stays`)
   })
 
   it.runIf(process.platform === 'win32')('spells the project of the target as the disk does', async () => {
@@ -291,6 +363,15 @@ describe('ManageOps project_relocate', () => {
     expect(deps.projects.remapFolders).not.toHaveBeenCalled()
     expect(existsSync(site)).toBe(true)
   })
+
+  it('takes the folders it made for the new place away again when the move fails', async () => {
+    const to = join(root, 'ziel', 'tief', 'site')
+    vi.mocked(moveFolder).mockRejectedValueOnce(Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' }))
+    const failed = await new ManageOps(deps).run(me, 'project_relocate', { project: 'Website', to }, {})
+    expect(failed).toMatchObject({ isError: true })
+    expect(existsSync(join(root, 'ziel'))).toBe(false)
+    expect(existsSync(join(root, 'site'))).toBe(true)
+  })
 })
 
 describe('ManageOps project_check and separators', () => {
@@ -308,6 +389,16 @@ describe('ManageOps project_check and separators', () => {
     const all = textOf(await ops.run(me, 'project_check', { all: true, repair: true }, null))
     expect(deps.sessions.checkChats).toHaveBeenLastCalledWith(undefined, true)
     expect(all).toContain('- „Startseite“: passt')
+  })
+
+  it('counts a chat repaired just now as one that fits', async () => {
+    const site = join(root, 'site')
+    vi.mocked(deps.sessions.checkChats).mockResolvedValue([
+      { id: 'c3', title: 'Startseite', archived: false, folder: site, folderExists: true, transcript: { expected: join(root, 'neu', 'c3.jsonl'), found: join(root, 'alt', 'c3.jsonl'), repaired: true } },
+    ])
+    const text = textOf(await new ManageOps(deps).run(me, 'project_check', { project: 'Website', repair: true }, null))
+    expect(text).toContain('- 1 Chat passt (1 davon eben repariert)')
+    expect(text).toContain(`- „Startseite“: repariert, sein Verlauf lag in \`${join(root, 'alt')}\``)
   })
 
   it('makes the folder of a new separator only when asked', async () => {
@@ -345,6 +436,25 @@ describe('ManageOps files, programs and pauses', () => {
     expect(confirmOf(first)?.fields?.[0]?.options).toEqual(['node.exe (PID 4200)'])
     await ops.run(me, 'programs_close', { folder: join(root, 'app'), force: true }, { items: ['node.exe (PID 4200)'] })
     expect(deps.programs.close).toHaveBeenCalledExactlyOnceWith(4200, true)
+  })
+
+  it('counts what is gone as ended, also when taskkill complained about a child, and closes parents first', async () => {
+    programs = [
+      { pid: 4300, name: 'node.exe', parentPid: 4200, path: null, commandLine: `node ${join(root, 'app', 'worker.js')}` },
+      { pid: 4200, name: 'StreamDeck.exe', parentPid: 1, path: join(root, 'app', 'StreamDeck.exe'), commandLine: null },
+    ]
+    vi.mocked(deps.programs.close).mockImplementationOnce(async (pid) => {
+      // The tree ends, yet a child refused access.
+      ended.add(pid)
+      ended.add(4300)
+      throw new Error('FEHLER: Der Prozess mit PID 4301 konnte nicht beendet werden. Zugriff verweigert')
+    })
+    const done = textOf(
+      await new ManageOps(deps).run(me, 'programs_close', { folder: join(root, 'app'), force: true }, { items: ['node.exe (PID 4300)', 'StreamDeck.exe (PID 4200)'] }),
+    )
+    expect(vi.mocked(deps.programs.close).mock.calls).toEqual([[4200, true]])
+    expect(done).toContain('Ended: StreamDeck.exe (4200), node.exe (4300), with the program it ran under.')
+    expect(done).toContain('Zugriff verweigert')
   })
 
   it('offers what Nexa started besides the CLIs, with the chat it runs for', async () => {

@@ -2,7 +2,7 @@ import { computed } from 'vue'
 import { useDevice } from '@/stores/device'
 import { useUiStore } from '@/stores/ui'
 
-export type FoldKind = 'section' | 'project' | 'folder'
+export type FoldKind = 'section' | 'project' | 'folder' | 'group'
 
 /** What a separator, project or folder of a device (null: this one) is folded under in `ui.liveFolded`. */
 export const foldKey = (device: string | null, kind: FoldKind, id: string) => `${device ?? ''}\n${kind}\n${id}`

@@ -171,6 +171,18 @@ const TREE = [
         keywords: 'Verlauf Darstellung',
         fields: [{ id: 'appearance.chatWidth', label: 'Breite', keywords: 'schmal breit voll Spalte Nachrichten Layout Bildschirm Auflösung 4K Ultrawide' }],
       },
+      {
+        id: 'appearance.sidebar',
+        title: 'Seitenleiste',
+        keywords: 'Sidebar Projekte Liste',
+        fields: [
+          {
+            id: 'appearance.nestProjects',
+            label: 'Projekte nach Ordnern verschachteln',
+            keywords: 'Unterprojekte Baum Ordner Gruppen einrücken flach Hierarchie Unterordner Trenner',
+          },
+        ],
+      },
     ],
   },
   {

@@ -295,6 +295,19 @@ Unterordnern kommen in Projekte je Unterordner der ersten Ebene, jeder arbeitet 
 (`SessionService.relocate`). Bis Version 1 sortierte die Sidebar selbst (Angeheftete zuerst, dann die
 neuesten); diese Reihenfolge wird beim ersten Laden übernommen.
 
+**Unterprojekte** („Projekte nach Ordnern verschachteln“, `appearance.nestProjects`, an): Die Seitenleiste
+zeigt die Projekte eines Trenners als Baum ihrer Ordner (`shared/project-tree.ts`, nichts davon wird
+gespeichert). Ein Projekt im Ordner eines anderen steht unter dessen Chats als Unterprojekt; Ordner
+dazwischen ohne eigenes Projekt (`Produkte\`) werden Gruppen (`SidebarProjectGroup`, ohne eigene Chats,
+„+“ fragt nach dem Projekt oder legt eins für einen Unterordner an), Ketten davon ein Knoten
+(`Kunden/2026`); Projekte außerhalb des Trennerordners stehen am Ende. Innerhalb einer Ebene gilt die
+gezogene Reihenfolge, eine Gruppe steht dort, wo ihr erstes Projekt steht; gezogen wird ein Knoten mit
+allem darunter (`moveBlock`), nur zwischen seine Nachbarn oder auf die oberste Ebene eines anderen
+Trenners (`useProjectNodeDrag`). Zugeklappt zeigt ein Knoten die Summe seiner Chats und deren Zustand;
+Gruppen merken sich das je Gerät und Ordner (`ui.closedGroups`). Ein neues Projekt im Ordner eines anderen
+kommt unter dessen Trenner (`ProjectService.sectionForNew`), außer ein Trenner steht für einen näheren
+Ordner.
+
 Projekte und Trenner mit Ordner haben einen Prompt („Prompt …“ im Kontextmenü, `FolderPromptDialog`),
 gespeichert als `prompts.md` im Ordner. Beim Start einer CLI setzt `SessionService` die Prompts der
 Ordner, in denen der Chat liegt, an den Systemprompt (`promptFolders`: die Trenner um das Projekt, der

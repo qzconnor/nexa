@@ -347,6 +347,22 @@
   - [x] Ruhe herstellen (`chats_pause`): die CLIs der anderen Chats beenden und danach weiterlaufen lassen
   - [x] In den Papierkorb und Programme schließen, jeweils nach einer Checkliste
   - [x] Auf gekoppelten Geräten: Projekte und Chats dort ordnen (`manage.run`), gefragt wird hier
+  - [x] Zweiter Fehlerbericht zum Umzug: abweichende Memory-Dateien unter eigenem Namen samt Zeile in
+        `MEMORY.md`; nur andere Groß- und Kleinschreibung auch für Codex und die `.git`-Dateien der
+        Worktrees; kein leerer Zielordner nach einem Rückbau; Junctions und Links von außen neu gesetzt;
+        `project_check` mit Repos in Repos und Worktrees außerhalb, reparierte Chats als passend gezählt;
+        Halter über ihren Arbeitsordner (PEB); `programs_close` ohne falschen Fehler, Eltern zuerst;
+        `section_create` holt Projekte aus allgemeineren Trennern; `chat_move` behält mit nur `project` den
+        Ordner, speichert eine neue Schreibweise und nimmt das Memory mit, wenn es sonst niemand nutzt;
+        `chat_delete` lässt keinen leeren Projektordner von Claude Code zurück
+- [x] Unterprojekte in der Seitenleiste („Projekte nach Ordnern verschachteln“, Einstellungen ›
+      Darstellung › Seitenleiste): ein Projekt im Ordner eines anderen steht darunter, Ordner dazwischen
+      ohne Projekt werden aufklappbare Gruppen mit „+“ für einen neuen Chat oder ein Projekt im Unterordner;
+      zugeklappt die Summe der Chats und ihr Zustand; Knoten mit allem darunter ziehen; `project_list` als
+      Baum, `project_update` mit `after` und `position`
+- [x] Behoben: Was in einer offenen Rückfrage gewählt oder eingetragen war (Optionen, Antworten, Formular,
+      Änderungswünsche am Plan, Grund einer Ablehnung), ging beim Wechsel in einen anderen Chat verloren
+      (`stores/answer-drafts.ts`)
 - [x] Projekt für neue Chats einstellbar (Einstellungen › CLIs › Neue Chats) statt immer des ersten
 - [x] Freigaben ab Werk „Auto“ (Codex: „Dateien bearbeiten“), wie in den CLIs
 - [x] `ask_user` ohne Abbruch nach 5 Minuten (Fortschritt über den MCP-Server, Zeitlimit von einem Tag),

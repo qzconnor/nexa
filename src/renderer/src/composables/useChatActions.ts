@@ -1,7 +1,8 @@
-import { sectionIdOf } from '@shared/sections'
+import { ancestorKeys, nestProjects, projectKey } from '@shared/project-tree'
+import { isSectionRoot, sectionIdOf } from '@shared/sections'
 import { hasTag } from '@shared/session-tags'
 import { SHORTCUTS } from '@shared/shortcuts'
-import type { SessionMeta, SessionMoveInput } from '@shared/types'
+import type { Project, ProjectSection, SessionMeta, SessionMoveInput } from '@shared/types'
 import { toast } from 'vue-sonner'
 import type { ChatAction } from '@/lib/chat-menu'
 import { isChatWindow } from '@/lib/chat-window'
@@ -12,6 +13,7 @@ import { useChatWindowsStore } from '@/stores/chat-windows'
 import { apiOf, useDevice, useShownDeviceStore } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
+import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import { UNDO_MS, useChatRemoval } from './useChatRemoval'
 import { foldKey } from './useSidebarFold'
@@ -28,6 +30,7 @@ export function useChatActions(of?: string | null) {
   const sessions = useSessionsStore(device)
   const projects = useProjectsStore(device)
   const ui = useUiStore()
+  const settings = useSettingsStore()
   const removal = useChatRemoval(device)
   const api = apiOf(device)
   const shown = useShownDeviceStore()
@@ -98,11 +101,25 @@ export function useChatActions(of?: string | null) {
     if (project.collapsed) void attempt(() => projects.update(project.id, { collapsed: false }))
     const folders = foldersOf(projectTree(project.id, project.path, sessions.byProject(project.id)), meta.id)
     for (const id of folders) ui.toggleFolder(id, true)
+    // Nested, the projects and groups it stands in open too.
+    const around = section && settings.settings.appearance.nestProjects ? nodesAround(project, section) : []
+    for (const key of around) {
+      const outer = key.startsWith('p:') ? projects.get(key.slice(2)) : undefined
+      if (outer?.collapsed) void attempt(() => projects.update(outer.id, { collapsed: false }))
+      else if (!outer) ui.toggleGroup(`${device ?? ''}\n${key}`, true)
+    }
     ui.openLive([
       ...(section ? [foldKey(device, 'section', section.id)] : []),
+      ...around.map((key) => (key.startsWith('p:') ? foldKey(device, 'project', key.slice(2)) : foldKey(device, 'group', key))),
       foldKey(device, 'project', project.id),
       ...folders.map((id) => foldKey(device, 'folder', id)),
     ])
+  }
+
+  /** The keys of the nodes of the sidebar's tree around a project (shared/project-tree.ts), the outermost first. */
+  function nodesAround(project: Project, section: ProjectSection): string[] {
+    const own = projects.projects.filter((p) => sectionIdOf(p, projects.sections) === section.id && !isSectionRoot(p, section))
+    return ancestorKeys(nestProjects(own, section.path ?? null), projectKey(project.id))
   }
 
   /**
