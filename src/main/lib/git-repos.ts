@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { open, readdir, readFile, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { folderKey, inFolder, movedPath, parentFolder } from '@shared/folders'
 import { replaceFolder } from './path-spelling'
@@ -89,17 +89,21 @@ const message = (error: unknown) => (error instanceof Error ? (error as Error & 
 export async function repairWorktreesAfterMove(to: string, from: string): Promise<string[]> {
   const repos = await findRepos(to)
   const lines: string[] = []
+  // Git writes the paths with long names: `C:\Users\runneradmin`, where `from` may say `RUNNER~1`.
+  const [longFrom, longTo] = await Promise.all([longPath(from), longPath(to)])
   // Only the case changed: git finds everything on Windows, yet the files keep the old spelling.
   if (folderKey(from) === folderKey(to)) {
-    const files = await respellWorktreeFiles(repos, from, to)
+    const files = await respellWorktreeFiles(repos, from, to, longTo)
     if (files) lines.push(`Git: Pfade der Worktrees in neuer Schreibweise (${files === 1 ? '1 Datei' : `${files} Dateien`})`)
     return lines
   }
+  const moved = (path: string) => movedPath(path, from, to) ?? movedPath(path, longFrom, longTo)
+  const within = (path: string) => [from, to, longFrom, longTo].some((folder) => inFolder(path, folder))
   for (const repo of repos) {
     if (repo.mainGitDir === null) {
       const worktrees = await worktreesOf(repo.path)
       if (!worktrees.length) continue
-      const paths = worktrees.map((path) => movedPath(path, from, to) ?? path)
+      const paths = worktrees.map((path) => moved(path) ?? path)
       try {
         await run('git', ['-C', repo.path, 'worktree', 'repair', ...paths], { timeout: 30_000, windowsHide: true })
         lines.push(`git worktree repair in \`${repo.path}\`: ${paths.length === 1 ? '1 Worktree' : `${paths.length} Worktrees`} (${paths.map((p) => `\`${p}\``).join(', ')})`)
@@ -109,7 +113,7 @@ export async function repairWorktreesAfterMove(to: string, from: string): Promis
       continue
     }
     // Its main repository moved along: that one's repair above mends it.
-    if (inFolder(repo.mainGitDir, to) || inFolder(repo.mainGitDir, from)) continue
+    if (within(repo.mainGitDir)) continue
     try {
       await run('git', ['-C', repo.path, 'worktree', 'repair'], { timeout: 30_000, windowsHide: true })
       lines.push(`git worktree repair im Worktree \`${repo.path}\` (Hauptrepo in \`${dirname(repo.mainGitDir)}\`)`)
@@ -121,11 +125,24 @@ export async function repairWorktreesAfterMove(to: string, from: string): Promis
 }
 
 /**
+ * `path` with long names (`C:\Users\runneradmin`, not `C:\Users\RUNNER~1`) as Windows spells them on
+ * disk, as git writes paths into its files; for a folder that is gone (moved away), that of the nearest
+ * folder above it that is there, with the rest as given.
+ */
+export async function longPath(path: string): Promise<string> {
+  const real = await realpath(path).catch(() => null)
+  if (real) return real
+  const parent = parentFolder(path)
+  return parent ? join(await longPath(parent), basename(path)) : path
+}
+
+/**
  * The files that tie worktrees to their main repository, with `from` written as `to` (a change of case
  * only): a worktree's `.git` in `to`, and the main's `.git/worktrees/<name>/gitdir` for each worktree
- * in `to`. How many were written.
+ * in `to`. `longTo`: `to` with long names, as git writes it (any case of it matches). How many were
+ * written.
  */
-async function respellWorktreeFiles(repos: readonly Repo[], from: string, to: string): Promise<number> {
+async function respellWorktreeFiles(repos: readonly Repo[], from: string, to: string, longTo: string): Promise<number> {
   const files = new Set<string>()
   for (const repo of repos) {
     if (repo.mainGitDir === null) {
@@ -141,7 +158,8 @@ async function respellWorktreeFiles(repos: readonly Repo[], from: string, to: st
   for (const file of files) {
     const text = await readFile(file, 'utf8').catch(() => null)
     if (text === null) continue
-    const next = replaceFolder(text, from, to)
+    // Without regard to case on Windows: the long form in the old spelling becomes the new one.
+    const next = replaceFolder(replaceFolder(text, from, to), longTo, longTo)
     if (next === text) continue
     // Opened as it is: Git for Windows hides `.git`, and Windows refuses to write a hidden file anew.
     const handle = await open(file, 'r+')

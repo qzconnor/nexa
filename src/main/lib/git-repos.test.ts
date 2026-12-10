@@ -45,8 +45,14 @@ describe('repairWorktreesAfterMove', () => {
   })
 
   it.runIf(process.platform === 'win32')('writes the new spelling into the worktrees’ files when only the case changed', { timeout: 30_000 }, async () => {
-    const from = join(root, 'Quelle')
-    const to = join(root, 'quelle')
+    // Named by its short 8.3 name, as the temp folder of a CI runner is (`C:\Users\RUNNER~1\…`): git
+    // writes the long one into its files.
+    const short = execFileSync('powershell', ['-NoProfile', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${root}').ShortPath`], {
+      encoding: 'utf8',
+      windowsHide: true,
+    }).trim()
+    const from = join(short || root, 'Quelle')
+    const to = join(short || root, 'quelle')
     repo(join(from, 'haupt'))
     git(join(from, 'haupt'), 'worktree', 'add', '-q', join(from, 'wt'))
     renameSync(from, to)
