@@ -107,6 +107,18 @@ export const useUiStore = defineStore('ui', () => {
     openFolders.value = next
     remember('nexa.openFolders', JSON.stringify([...next]))
   }
+  /**
+   * Groups of projects the sidebar shows folded (shared/project-tree.ts), by device and folder: open by
+   * default, they are there to be seen.
+   */
+  const closedGroups = ref(new Set<string>(parseList(stored('nexa.closedGroups', '[]'))))
+  function toggleGroup(key: string, open?: boolean): void {
+    const next = new Set(closedGroups.value)
+    if (open ?? next.has(key)) next.delete(key)
+    else next.add(key)
+    closedGroups.value = next
+    remember('nexa.closedGroups', JSON.stringify([...next]))
+  }
   /** The pinned chats on top of the sidebar; they are there to be seen, so open until folded. */
   const pinnedOpen = ref(stored<'open' | 'folded'>('nexa.pinned', 'open') === 'open')
   watch(pinnedOpen, (open) => remember('nexa.pinned', open ? 'open' : 'folded'))
@@ -298,6 +310,8 @@ export const useUiStore = defineStore('ui', () => {
     homeProjectId,
     openFolders,
     toggleFolder,
+    closedGroups,
+    toggleGroup,
     pinnedOpen,
     sidebarFilter,
     sidebarTag,

@@ -58,6 +58,7 @@ export function defaultSettings(): AppSettings {
       // As in the Claude Manager's terminal; Chromium draws them anyway, unless switched off.
       ligatures: true,
       chatWidth: 'normal',
+      nestProjects: true,
     },
     defaults: {
       provider: 'claude',

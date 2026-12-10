@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claudeProjectKey, type ClaudePaths, type CodexPaths } from './cli-files'
+import { memoryLabel } from './claude-merge'
 import { moveFolder, planCliRelocation, remapCodexProjects, remapGitConfig, runSteps } from './project-relocate'
 
 let root: string
@@ -86,8 +87,12 @@ describe('planCliRelocation', () => {
 
     expect(readFileSync(join(target, 'memory', 'A.md'), 'utf8')).toBe('neu A')
     expect(readFileSync(join(target, 'memory', 'B.md'), 'utf8')).toBe('alt B')
-    expect(readFileSync(join(own, 'memory', 'A.md'), 'utf8')).toBe('alt A')
-    expect(plan.skipped).toHaveLength(1)
+    // The memory both have differently comes along under a name telling where from (its last two folders).
+    const label = memoryLabel(from)
+    expect(readFileSync(join(target, 'memory', `A-aus-${label}.md`), 'utf8')).toBe('alt A')
+    expect(existsSync(join(own, 'memory'))).toBe(false)
+    expect(plan.skipped).toHaveLength(0)
+    expect(plan.notes.join('\n')).toContain(`A-aus-${label}.md`)
     expect(lastLine(join(target, 'alt.jsonl'))).toMatchObject({ type: 'relocated', relocatedCwd: to })
     // The session that was there already goes on where it was.
     expect(readFileSync(join(target, 'neu.jsonl'), 'utf8')).toBe(transcript(to))
@@ -243,6 +248,26 @@ describe('planCliRelocation', () => {
     expect(readFileSync(gitconfig, 'utf8')).toBe(git)
   })
 
+  it('sets links from outside into the folder anew and puts them back on undo', async () => {
+    mkdirSync(join(from, 'plugin'), { recursive: true })
+    writeFileSync(join(from, 'plugin', 'manifest.json'), '{}')
+    const plugins = join(root, 'appdata', 'Elgato', 'StreamDeck', 'Plugins')
+    mkdirSync(plugins, { recursive: true })
+    const link = join(plugins, 'com.example.sdPlugin')
+    symlinkSync(join(from, 'plugin'), link, 'junction')
+
+    const plan = await planCliRelocation({ claude: [claude], codex: [], linkRoots: [{ path: join(root, 'appdata'), depth: 4 }] }, from, to)
+    expect(plan.lines).toEqual([`Verknüpfungen von außen in den Ordner neu setzen: \`${link}\``])
+    mkdirSync(join(to, '..'), { recursive: true })
+    await moveFolder(from, to)
+    const done = await plan.apply()
+    expect(readlinkSync(link).replace(/^\\\\\?\\/, '').replace(/[\\/]$/, '')).toBe(join(to, 'plugin'))
+    expect(readFileSync(join(link, 'manifest.json'), 'utf8')).toBe('{}')
+
+    await done.undo()
+    expect(readlinkSync(link).replace(/^\\\\\?\\/, '').replace(/[\\/]$/, '')).toBe(join(from, 'plugin'))
+  })
+
   it('plans nothing where the CLIs know nothing of the folder', async () => {
     const plan = await planCliRelocation({ claude: [claude], codex: [codex] }, from, to)
     expect(plan.lines).toEqual([])
@@ -261,6 +286,12 @@ describe('remapCodexProjects', () => {
   it('leaves a header whose new path has an entry already', () => {
     const text = `[projects.'C:\\alt']\n[projects.'C:\\neu']\n`
     expect(remapCodexProjects(text, move)).toBe(text)
+  })
+
+  it('takes a new spelling of the same folder', () => {
+    const text = `[projects.'C:\\Arbeit\\Neu-Quelle']\ntrust_level = "trusted"\n`
+    const respell = (path: string) => (path.toLowerCase() === 'c:\\arbeit\\neu-quelle' ? 'C:\\Arbeit\\neu-quelle' : null)
+    expect(remapCodexProjects(text, respell)).toBe(`[projects.'C:\\Arbeit\\neu-quelle']\ntrust_level = "trusted"\n`)
   })
 })
 

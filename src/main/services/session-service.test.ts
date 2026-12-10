@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import type { AppSettings, SessionMeta } from '@shared/types'
 import { isUnread, type ChatItem, type InteractionItem, type SessionEvent, type SessionRuntime, type ToolItem } from '@shared/chat'
 import type { WorktreeOptions } from '@shared/files'
 import { antigravityPaths, claudeProjectKey, codexPaths } from '../accounts/cli-files'
+import { memoryLabel } from '../accounts/claude-merge'
 import { inFolder } from '@shared/folders'
 import type { AgentProvider, AgentRun, RunInput, RunOptions, RunSink } from '../providers/provider'
 import { conversationFile, readSteps, USER_STEP } from '../providers/antigravity/antigravity-conversations'
@@ -163,7 +164,9 @@ describe('SessionService.remove', () => {
 
     expect(result).toMatchObject({ removed: ['chat'], trashed: 7, bytes: 2 * 9 + 10, openElsewhere: [], failed: 0 })
     expect(await exists(rollout)).toBe(false)
-    expect(await readdir(join(claudeB, 'projects', claudeProjectKey(CWD)))).toEqual([])
+    // The project folders left empty go too.
+    expect(await exists(join(claudeB, 'projects', claudeProjectKey(CWD)))).toBe(false)
+    expect(await exists(join(claudeA, 'projects', claudeProjectKey(CWD)))).toBe(false)
     expect(sessions.list()).toEqual([])
   })
 
@@ -1914,19 +1917,39 @@ describe('SessionService after a folder moved', () => {
   })
 
   it('takes the memory of the old folder along, never over a file there', async () => {
-    await put(join(projectsOf(old()), 'memory', 'MEMORY.md'), '- [A](a.md) — von früher\n')
+    await put(join(projectsOf(old()), 'memory', 'MEMORY.md'), '- [A](a.md) — von früher\n- [B](b.md) — auch\n')
     await put(join(projectsOf(old()), 'memory', 'a.md'), 'a')
     await put(join(projectsOf(old()), 'memory', 'b.md'), 'alt')
     await put(join(projectsOf(projectPath), 'memory', 'MEMORY.md'), '- [B](b.md) — von hier\n')
     await put(join(projectsOf(projectPath), 'memory', 'b.md'), 'neu')
     const sessions = await start([chat()])
 
-    expect(await sessions.takeMemory('chat', old(), 'copy')).toEqual({ files: 2, conflicts: ['b.md'] })
-    expect(await readFile(join(projectsOf(projectPath), 'memory', 'MEMORY.md'), 'utf8')).toBe('- [B](b.md) — von hier\n- [A](a.md) — von früher\n')
+    // b.md differs there: it comes along under a name of its own, with its line.
+    const renamed = `b-aus-${memoryLabel(old())}.md`
+    expect(await sessions.takeMemory('chat', old(), 'copy')).toEqual({ mode: 'copy', files: 3, conflicts: [], renamed: [['b.md', renamed]] })
+    expect(await readFile(join(projectsOf(projectPath), 'memory', 'MEMORY.md'), 'utf8')).toBe(
+      `- [B](b.md) — von hier\n- [A](a.md) — von früher\n- [B](${renamed}) — auch\n`,
+    )
     expect(await readFile(join(projectsOf(projectPath), 'memory', 'b.md'), 'utf8')).toBe('neu')
+    expect(await readFile(join(projectsOf(projectPath), 'memory', renamed), 'utf8')).toBe('alt')
     expect(await exists(join(projectsOf(old()), 'memory', 'a.md'))).toBe(true)
     // Nothing to take: none there, or the same folder.
     expect(await sessions.takeMemory('chat', join(root, 'leer'), 'move')).toBeNull()
     expect(await sessions.takeMemory('chat', projectPath, 'move')).toBeNull()
+  })
+
+  it('moves the memory by itself only when no other session works in the old folder', async () => {
+    await put(join(projectsOf(old()), 'memory', 'a.md'), 'a')
+    await put(join(projectsOf(old()), 'andere.jsonl'), '{}\n')
+    const sessions = await start([chat()])
+
+    expect(await sessions.takeMemory('chat', old(), 'auto')).toEqual({ mode: 'stayed', chats: 0, transcripts: 1 })
+    expect(await exists(join(projectsOf(projectPath), 'memory', 'a.md'))).toBe(false)
+
+    await rm(join(projectsOf(old()), 'andere.jsonl'))
+    expect(await sessions.takeMemory('chat', old(), 'auto')).toMatchObject({ mode: 'move', files: 1 })
+    expect(await readFile(join(projectsOf(projectPath), 'memory', 'a.md'), 'utf8')).toBe('a')
+    // Claude Code's folder of the old one, empty now, goes.
+    expect(await exists(projectsOf(old()))).toBe(false)
   })
 })

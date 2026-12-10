@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { attempt } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProjectPath } from '@/composables/useProjectPath'
+import { answerKey, useAnswerDraftsStore } from '@/stores/answer-drafts'
+import { useDevice } from '@/stores/device'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
@@ -26,21 +28,30 @@ import QuestionForm from './QuestionForm.vue'
  * shrinks to what was decided. Each can also stop the agent instead (InteractionStop). The newest
  * open one of the chat shown takes the keyboard when it comes: Enter gives the main answer, Esc
  * declines. A subagent's question names the agent where it shows above its thread (chatBlocks).
+ * What is filled in but not sent stays with the question when the card leaves the screen, as when
+ * another chat opens (stores/answer-drafts.ts), until it is answered.
  */
 const props = defineProps<{ item: InteractionItem; sessionId: string }>()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const drafts = useAnswerDraftsStore()
 const { shorten } = useProjectPath()
 const busy = ref(false)
-const denyText = ref('')
-const showDeny = ref(false)
-const feedback = ref('')
+const draftKey = answerKey(useDevice(), props.sessionId, props.item.id)
 /** How the agent goes on after the plan: as the CLIs do by default (`supportedMode`), Auto where there is one. */
 const planModes = computed(() => (['auto', 'edits', 'ask', 'full'] as PermissionMode[]).filter((mode) => PROVIDERS[props.item.provider].permissionModes.includes(mode)))
-const planMode = ref<PermissionMode>(supportedMode(props.item.provider, 'auto'))
+/** Why a permission is denied („Ablehnen …“), and the changes to a plan with how to go on after it. */
+const typed = drafts.draft(draftKey, 'card', () => ({
+  denyText: '',
+  showDeny: false,
+  feedback: '',
+  planMode: supportedMode(props.item.provider, 'auto') as PermissionMode,
+}))
 
 const pending = computed(() => props.item.state === 'pending')
+// Answered or withdrawn (here, on another device, by the agent): what was filled in has done its job.
+watch(pending, (now) => !now && drafts.drop(draftKey), { immediate: true })
 const request = computed(() => props.item.request)
 const card = useTemplateRef<HTMLElement>('card')
 const denyField = useTemplateRef<{ $el: HTMLTextAreaElement }>('denyField')
@@ -69,13 +80,13 @@ function allow(): void {
 }
 
 function deny(): void {
-  const message = showDeny.value ? denyText.value.trim() : ''
+  const message = typed.showDeny ? typed.denyText.trim() : ''
   void answer({ type: 'permission', decision: 'deny', ...(message ? { message } : {}) })
 }
 
 /** „Ablehnen …“ first asks what to do instead; the field takes the keyboard, so that the answer can be typed right away. */
 async function startDeny(): Promise<void> {
-  showDeny.value = true
+  typed.showDeny = true
   await nextTick()
   denyField.value?.$el.focus()
 }
@@ -85,7 +96,7 @@ async function startDeny(): Promise<void> {
  * lost without a word. Accepting asks first; „Überarbeiten lassen“ is what sends them.
  */
 async function acceptPlan(): Promise<void> {
-  if (feedback.value.trim()) {
+  if (typed.feedback.trim()) {
     const ok = await ui.confirm({
       title: 'Plan ohne deine Änderungswünsche annehmen?',
       description: 'Der Agent bekommt den Plan, wie er ist; was du ins Feld geschrieben hast, geht verloren. „Überarbeiten lassen“ schickt es ihm stattdessen.',
@@ -95,16 +106,16 @@ async function acceptPlan(): Promise<void> {
     })
     if (!ok) return
   }
-  void answer({ type: 'plan', approve: true, mode: planMode.value })
+  void answer({ type: 'plan', approve: true, mode: typed.planMode })
 }
 
 function rejectPlan(): void {
-  void answer({ type: 'plan', approve: false, feedback: feedback.value.trim() || undefined })
+  void answer({ type: 'plan', approve: false, feedback: typed.feedback.trim() || undefined })
 }
 
 /** Enter in the field of changes: an empty one would reject the plan unasked. */
 function revise(): void {
-  if (feedback.value.trim()) rejectPlan()
+  if (typed.feedback.trim()) rejectPlan()
 }
 
 /** What Enter on the card does: the main answer, where there is one to give without choosing. */
@@ -113,7 +124,7 @@ const mainAction = computed(() => {
     case 'permission':
       return allow
     case 'plan':
-      return feedback.value.trim() ? rejectPlan : acceptPlan
+      return typed.feedback.trim() ? rejectPlan : acceptPlan
   }
   return null
 })
@@ -176,7 +187,7 @@ const keyHint = computed(() => {
     case 'permission':
       return { enter: 'erlaubt', esc: 'lehnt ab' }
     case 'plan':
-      return { enter: feedback.value.trim() ? 'lässt überarbeiten' : 'nimmt an', esc: 'lehnt ab' }
+      return { enter: typed.feedback.trim() ? 'lässt überarbeiten' : 'nimmt an', esc: 'lehnt ab' }
     case 'elicitation':
     case 'form':
       return { enter: null, esc: 'lehnt ab' }
@@ -358,10 +369,10 @@ const heading = computed(() => {
         >
         <DiffView v-for="change in request.changes ?? []" :key="change.path" :change="change" max-height="18rem" />
         <p v-if="request.reason" class="text-[0.8rem] text-muted-foreground">{{ request.reason }}</p>
-        <div v-if="showDeny" class="flex flex-col gap-2">
+        <div v-if="typed.showDeny" class="flex flex-col gap-2">
           <Textarea
             ref="denyField"
-            v-model="denyText"
+            v-model="typed.denyText"
             placeholder="Was soll der Agent stattdessen tun? (optional)"
             class="min-h-16 text-sm"
             @keydown="onFieldKey($event, deny)"
@@ -384,9 +395,9 @@ const heading = computed(() => {
             size="sm"
             class="text-destructive"
             :disabled="busy"
-            @click="showDeny ? deny() : startDeny()"
+            @click="typed.showDeny ? deny() : startDeny()"
           >
-            {{ showDeny ? 'Ablehnen' : 'Ablehnen …' }}
+            {{ typed.showDeny ? 'Ablehnen' : 'Ablehnen …' }}
           </Button>
           <InteractionStop :session-id="sessionId" :disabled="busy" />
         </div>
@@ -396,6 +407,7 @@ const heading = computed(() => {
       <QuestionForm
         v-else-if="request.type === 'question'"
         :questions="request.questions"
+        :draft-key="draftKey"
         :busy="busy"
         @submit="(answers) => answer({ type: 'question', answers })"
       >
@@ -407,11 +419,11 @@ const heading = computed(() => {
         <div class="max-h-[50vh] overflow-auto rounded-lg border bg-background/40 px-4 py-3 text-[0.9rem]">
           <Markdown :text="request.plan" />
         </div>
-        <Textarea v-model="feedback" placeholder="Änderungswünsche am Plan (zum Überarbeiten)" class="min-h-14 text-sm" @keydown="onFieldKey($event, revise)" />
+        <Textarea v-model="typed.feedback" placeholder="Änderungswünsche am Plan (zum Überarbeiten)" class="min-h-14 text-sm" @keydown="onFieldKey($event, revise)" />
         <!-- With changes typed, sending them is what the card leads to; accepting asks first (acceptPlan). -->
         <div class="flex flex-wrap items-center gap-2">
-          <Button :variant="feedback.trim() ? 'outline' : 'default'" size="sm" :disabled="busy" @click="acceptPlan">Plan annehmen</Button>
-          <Select v-model="planMode">
+          <Button :variant="typed.feedback.trim() ? 'outline' : 'default'" size="sm" :disabled="busy" @click="acceptPlan">Plan annehmen</Button>
+          <Select v-model="typed.planMode">
             <SelectTrigger size="sm" class="bg-background/60 text-[0.8rem]" aria-label="Danach arbeiten mit"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="mode in planModes" :key="mode" :value="mode">
@@ -419,8 +431,8 @@ const heading = computed(() => {
               </SelectItem>
             </SelectContent>
           </Select>
-          <Button :variant="feedback.trim() ? 'default' : 'outline'" size="sm" :disabled="busy" @click="rejectPlan">
-            {{ feedback.trim() ? 'Überarbeiten lassen' : 'Ablehnen' }}
+          <Button :variant="typed.feedback.trim() ? 'default' : 'outline'" size="sm" :disabled="busy" @click="rejectPlan">
+            {{ typed.feedback.trim() ? 'Überarbeiten lassen' : 'Ablehnen' }}
           </Button>
           <InteractionStop :session-id="sessionId" :disabled="busy" />
         </div>
@@ -430,6 +442,7 @@ const heading = computed(() => {
       <ElicitationForm
         v-else-if="request.type === 'elicitation'"
         :request="request"
+        :draft-key="draftKey"
         :busy="busy"
         @answer="(action, content) => answer({ type: 'elicitation', action, content })"
       >
@@ -440,6 +453,7 @@ const heading = computed(() => {
       <AskForm
         v-else-if="request.type === 'form'"
         :request="request"
+        :draft-key="draftKey"
         :busy="busy"
         @submit="(values) => answer({ type: 'form', action: 'submit', values })"
         @decline="answer({ type: 'form', action: 'decline' })"

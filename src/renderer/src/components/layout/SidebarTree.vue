@@ -2,17 +2,19 @@
 import { ChevronRightIcon, FolderOpenIcon, FolderPlusIcon, PencilIcon, PlusIcon, ScrollTextIcon, SquareTerminalIcon, Trash2Icon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { folderKey } from '@shared/folders'
+import { findNode, moveBlock, nestProjects, projectsOf, type ProjectTreeNode } from '@shared/project-tree'
 import { DEFAULT_SECTION_ID, isSectionRoot, layoutOf, moveProject, moveSection, sectionIdOf } from '@shared/sections'
 import { hasTag } from '@shared/session-tags'
-import type { ProjectSection, SessionMeta } from '@shared/types'
+import type { Project, ProjectSection, SessionMeta } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { useChatActions } from '@/composables/useChatActions'
+import { provideProjectNodeDrag } from '@/composables/useProjectNodeDrag'
 import { provideSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { isLive } from '@/lib/chat-state'
 import { attempt } from '@/lib/errors'
-import { chatsIn, foldersOf, projectTree, type ProjectEntry } from '@/lib/session-tree'
+import { chatsIn, foldersOf, nestEntries, projectTree, type ProjectEntry, type ProjectNode } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
 import { useDevice } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
@@ -21,6 +23,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import SidebarGroupState from './SidebarGroupState.vue'
 import SidebarProject from './SidebarProject.vue'
+import SidebarProjectNode from './SidebarProjectNode.vue'
 
 /**
  * The projects of a device with their chats, as in Claude, under separators like the workspaces of the
@@ -43,6 +46,8 @@ interface SectionGroup {
   /** The project of the separator's own folder: its chats show right below the heading. */
   root: ProjectEntry | null
   projects: ProjectEntry[]
+  /** With „Projekte nach Ordnern verschachteln“: `projects` as the tree of their folders, else null. */
+  tree: ProjectNode[] | null
   /** The chats under the separator. */
   count: number
   /** Them, for what they do while it is folded. */
@@ -56,6 +61,9 @@ interface SectionGroup {
 const liveOnly = computed(() => ui.sidebarFilter === 'live')
 const filtered = computed(() => liveOnly.value || ui.sidebarTag !== null)
 const shows = (meta: SessionMeta) => (!liveOnly.value || isLive(sessions.runtime(meta.id))) && (ui.sidebarTag === null || hasTag(meta.tags, ui.sidebarTag))
+
+/** „Projekte nach Ordnern verschachteln“: a project in another's folder stands below it. */
+const nested = computed(() => settings.settings.appearance.nestProjects)
 
 const fold = useSidebarFold()
 const sectionOpen = (section: ProjectSection) => fold.isOpen('section', section.id, !section.collapsed)
@@ -75,10 +83,12 @@ const groups = computed<SectionGroup[]>(() => {
   const all = projects.sections.map((section): SectionGroup => {
     const own = entries.filter((e) => sectionIdOf(e.project, projects.sections) === section.id)
     const root = own.find((e) => isSectionRoot(e.project, section)) ?? null
+    const rest = own.filter((e) => e !== root)
     return {
       section,
       root,
-      projects: own.filter((e) => e !== root),
+      projects: rest,
+      tree: nested.value ? nestEntries(rest, section.path ?? null) : null,
       count: own.reduce((sum, e) => sum + e.count, 0),
       chats: own.flatMap((e) => chatsIn(e.tree)),
     }
@@ -153,14 +163,19 @@ const openFolder = (path: string) => void window.api.app.openPath(path)
 
 const sessionDrag = provideSessionDrag()
 
-type Drag = { kind: 'project' | 'section'; id: string }
-type Drop = { kind: 'project'; section: string; before: string | null } | { kind: 'section'; before: string | null }
+// Nested, a node of the tree (a project with its subprojects, a group) moves instead of a project: `id`
+// its key, `parent` the node it stands in (null: the separator).
+type Drag = { kind: 'project' | 'section'; id: string } | { kind: 'node'; id: string; section: string; parent: string | null }
+type Drop =
+  | { kind: 'project'; section: string; before: string | null }
+  | { kind: 'section'; before: string | null }
+  | { kind: 'node'; section: string; parent: string | null; before: string | null }
 
 const drag = ref<Drag | null>(null)
 const drop = ref<Drop | null>(null)
 const root = ref<HTMLElement | null>(null)
 
-function startDrag(event: DragEvent, kind: Drag['kind'], id: string): void {
+function startDrag(event: DragEvent, kind: 'project' | 'section', id: string): void {
   if (!event.dataTransfer) return
   // A project moves by its row only, not by a chat or folder below it.
   if (kind === 'project' && !(event.target as HTMLElement).closest?.('[data-drag-row]')) return
@@ -174,12 +189,71 @@ function endDrag(): void {
   drop.value = null
 }
 
-/** Accepts the drop here; a target that would change nothing shows no line. */
-function target(event: DragEvent, next: Drop): void {
+/** Accepts the drop here; a target that would change nothing (`same`, or before itself) shows no line. */
+function target(event: DragEvent, next: Drop, same = false): void {
   event.preventDefault()
   event.stopPropagation()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  drop.value = next.before === drag.value?.id ? null : next
+  drop.value = same || next.before === drag.value?.id ? null : next
+}
+
+/**
+ * Where a node may go: among the nodes beside it, or to the top level of another separator. Its
+ * folder says where it stands in its own separator; one put elsewhere would not show there.
+ */
+function nodeFits(moving: Drag & { kind: 'node' }, section: string, parent: string | null): boolean {
+  return section === moving.section ? parent === moving.parent : parent === null
+}
+
+/** The whole tree of a separator, also what a filter hides: what a node takes along and where it goes. */
+function fullTree(sectionId: string): ProjectTreeNode<Project>[] {
+  const section = projects.sections.find((s) => s.id === sectionId)
+  if (!section) return []
+  const own = projects.projects.filter((p) => sectionIdOf(p, projects.sections) === sectionId && !isSectionRoot(p, section))
+  return nestProjects(own, section.path ?? null)
+}
+
+provideProjectNodeDrag({
+  start(event, section, key, parent) {
+    // By its own row only: not by a chat, a folder or a subnode below it, whose own node moves then.
+    const row = (event.target as HTMLElement).closest?.('[data-drag-row]')
+    if (!event.dataTransfer || !row || row.closest('[data-project-node]') !== event.currentTarget) return
+    event.stopPropagation()
+    drag.value = { kind: 'node', id: key, section, parent }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', key)
+  },
+  end: endDrag,
+  over(event, section, parent, siblings, index) {
+    const moving = drag.value
+    // Not a level it fits in: the node around this one may be.
+    if (moving?.kind !== 'node' || !nodeFits(moving, section, parent)) return
+    const row = (event.currentTarget as HTMLElement).querySelector('[data-drag-row]') ?? (event.currentTarget as HTMLElement)
+    const rect = row.getBoundingClientRect()
+    const upper = event.clientY < rect.top + rect.height / 2
+    const before = upper ? siblings[index]!.key : (siblings[index + 1]?.key ?? null)
+    const own = siblings.findIndex((s) => s.key === moving.id)
+    target(event, { kind: 'node', section, parent, before }, own >= 0 && before === (siblings[own + 1]?.key ?? null))
+  },
+  isDragging: (key) => drag.value?.kind === 'node' && drag.value.id === key,
+  lineBefore: (section, parent, key) =>
+    drop.value?.kind === 'node' && drop.value.section === section && drop.value.parent === parent && drop.value.before === key,
+})
+
+/** The order of the separators' projects after the node `moving` was dropped at `where`. */
+function dropNode(moving: Drag & { kind: 'node' }, where: Drop & { kind: 'node' }) {
+  const from = findNode(fullTree(moving.section), moving.id)
+  if (!from) return null
+  const block = projectsOf(from.node).map((p) => p.id)
+  const tree = fullTree(where.section)
+  const level = where.parent === null ? tree : (findNode(tree, where.parent)?.node.children ?? [])
+  const anchor = where.before ? findNode(tree, where.before)?.node : undefined
+  const ids = (nodes: readonly ProjectTreeNode<Project>[]) => nodes.flatMap((n) => projectsOf(n)).map((p) => p.id)
+  const place = anchor ? { before: ids([anchor]) } : { after: ids(level) }
+  return layoutOf(projects.projects, projects.sections).map((entry) => ({
+    id: entry.id,
+    projects: entry.id === where.section ? moveBlock(entry.projects, block, place) : entry.projects.filter((id) => !block.includes(id)),
+  }))
 }
 
 /** Over a project: before it in its upper half, else after it. */
@@ -194,21 +268,31 @@ function overProject(event: DragEvent, group: SectionGroup, index: number): void
 
 /** Over a separator's heading or its own chats: first under it. */
 function overTop(event: DragEvent, group: SectionGroup): void {
-  if (drag.value?.kind !== 'project') return
-  target(event, { kind: 'project', section: group.section.id, before: group.projects[0]?.project.id ?? null })
+  const moving = drag.value
+  if (moving?.kind === 'project') target(event, { kind: 'project', section: group.section.id, before: group.projects[0]?.project.id ?? null })
+  else if (moving?.kind === 'node' && nodeFits(moving, group.section.id, null)) {
+    const first = group.tree?.[0]?.key ?? null
+    target(event, { kind: 'node', section: group.section.id, parent: null, before: first }, first === moving.id)
+  }
 }
 
 /** Over a separator with a separator: before it in the upper half of its heading, else after it. */
 function overSection(event: DragEvent, index: number): void {
+  const group = groups.value[index]!
   if (drag.value?.kind === 'project') {
     // Somewhere under the separator but not on a project (an empty one, the gap at its end): last under it.
-    target(event, { kind: 'project', section: groups.value[index]!.section.id, before: null })
+    target(event, { kind: 'project', section: group.section.id, before: null })
+    return
+  }
+  if (drag.value?.kind === 'node') {
+    const moving = drag.value
+    if (nodeFits(moving, group.section.id, null)) target(event, { kind: 'node', section: group.section.id, parent: null, before: null }, group.tree?.at(-1)?.key === moving.id)
     return
   }
   if (drag.value?.kind !== 'section') return
   const head = (event.currentTarget as HTMLElement).querySelector('[data-section-head]')!.getBoundingClientRect()
   const upper = event.clientY < head.top + head.height / 2
-  target(event, { kind: 'section', before: upper ? groups.value[index]!.section.id : (groups.value[index + 1]?.section.id ?? null) })
+  target(event, { kind: 'section', before: upper ? group.section.id : (groups.value[index + 1]?.section.id ?? null) })
 }
 
 function leave(event: DragEvent): void {
@@ -256,7 +340,9 @@ function dropHere(event: DragEvent): void {
       ? moveProject(layout, moving.id, where.section, where.before)
       : moving.kind === 'section' && where.kind === 'section'
         ? moveSection(layout, moving.id, where.before)
-        : null
+        : moving.kind === 'node' && where.kind === 'node'
+          ? dropNode(moving, where)
+          : null
   if (next) void attempt(() => projects.arrange(next), 'Verschieben ging nicht')
 }
 
@@ -291,7 +377,7 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
             draggable="true"
             @dragstart="startDrag($event, 'section', group.section.id)"
             @dragend="endDrag"
-            @dragover="drag?.kind === 'project' && overTop($event, group)"
+            @dragover="drag && drag.kind !== 'section' && overTop($event, group)"
           >
             <button
               type="button"
@@ -357,18 +443,36 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
         <div v-if="group.root" @dragover="overTop($event, group)">
           <SidebarProject :entry="group.root" :now="now" bare />
         </div>
-        <div
-          v-for="(entry, i) in group.projects"
-          :key="entry.project.id"
-          :class="cn('relative', drag?.id === entry.project.id && 'opacity-50')"
-          @dragstart="startDrag($event, 'project', entry.project.id)"
-          @dragend="endDrag"
-          @dragover="overProject($event, group, i)"
-        >
-          <div v-if="lineBeforeProject(group.section.id, entry.project.id)" class="pointer-events-none absolute inset-x-1 -top-px h-0.5 rounded-full bg-primary" />
-          <SidebarProject :entry="entry" :now="now" draggable />
-        </div>
-        <div v-if="lineBeforeProject(group.section.id, null)" class="pointer-events-none mx-1 h-0.5 rounded-full bg-primary" />
+        <template v-if="group.tree">
+          <SidebarProjectNode
+            v-for="(node, i) in group.tree"
+            :key="node.key"
+            :node="node"
+            :now="now"
+            :section-id="group.section.id"
+            :parent="null"
+            :siblings="group.tree"
+            :index="i"
+          />
+          <div
+            v-if="drop?.kind === 'node' && drop.section === group.section.id && drop.parent === null && drop.before === null"
+            class="pointer-events-none mx-1 h-0.5 rounded-full bg-primary"
+          />
+        </template>
+        <template v-else>
+          <div
+            v-for="(entry, i) in group.projects"
+            :key="entry.project.id"
+            :class="cn('relative', drag?.id === entry.project.id && 'opacity-50')"
+            @dragstart="startDrag($event, 'project', entry.project.id)"
+            @dragend="endDrag"
+            @dragover="overProject($event, group, i)"
+          >
+            <div v-if="lineBeforeProject(group.section.id, entry.project.id)" class="pointer-events-none absolute inset-x-1 -top-px h-0.5 rounded-full bg-primary" />
+            <SidebarProject :entry="entry" :now="now" draggable />
+          </div>
+          <div v-if="lineBeforeProject(group.section.id, null)" class="pointer-events-none mx-1 h-0.5 rounded-full bg-primary" />
+        </template>
         <p v-if="!group.root && !group.projects.length" class="px-2 py-1 text-xs text-muted-foreground">
           {{
             group.section.id === DEFAULT_SECTION_ID && !projects.projects.length

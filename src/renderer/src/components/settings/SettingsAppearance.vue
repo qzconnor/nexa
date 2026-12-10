@@ -67,6 +67,7 @@ const codeFont = bind('codeFont')
 const ligatures = bind('ligatures')
 const radius = bindSlider('radius')
 const chatWidth = bind('chatWidth')
+const nestProjects = bind('nestProjects')
 // The select works with strings; the setting is a number.
 const zoom = computed({
   get: () => String(normalizeZoom(a.value.zoom)),
@@ -164,6 +165,17 @@ items.<span class="text-(--syn-blue)">filter</span>((x) => x.size &lt;= <span cl
     <SettingsSection anchor="appearance.chat" title="Chat" description="Wie der Verlauf dargestellt wird.">
       <SettingField anchor="appearance.chatWidth" label="Breite" description="Wie breit Nachrichten und Eingabe höchstens werden. Normal und Breit wachsen auf großen Bildschirmen (4K, Ultrawide) mit, im selben Verhältnis wie auf Full HD.">
         <SegmentedControl v-model="chatWidth" :options="CHAT_WIDTHS" aria-label="Breite des Chats" />
+      </SettingField>
+    </SettingsSection>
+
+    <SettingsSection anchor="appearance.sidebar" title="Seitenleiste" description="Wie Projekte und Chats links stehen.">
+      <SettingField
+        anchor="appearance.nestProjects"
+        for="nest-projects"
+        label="Projekte nach Ordnern verschachteln"
+        description="Ein Projekt im Ordner eines anderen steht als Unterprojekt darunter, Ordner ohne eigenes Projekt (z. B. „Produkte“) als aufklappbare Gruppe. Aus: alle Projekte eines Trenners untereinander."
+      >
+        <Switch id="nest-projects" v-model="nestProjects" />
       </SettingField>
     </SettingsSection>
   </div>

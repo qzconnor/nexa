@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
+import { readdir, readFile, rm, rmdir, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { systemAccountId } from '@shared/accounts'
 import { artifactChatMap, artifactLinks, type ArtifactMentions } from '@shared/artifacts'
@@ -64,7 +64,7 @@ import type {
 } from '@shared/types'
 import { firstLine, searchTerms } from '@shared/utils'
 import type { AccountService } from '../accounts/account-service'
-import { emptyMergeLog, mergeFolder } from '../accounts/claude-merge'
+import { emptyMergeLog, memoryLabel, mergeFolder } from '../accounts/claude-merge'
 import { claudePaths, claudeProjectKey, codexPaths } from '../accounts/cli-files'
 import { claudeSessionFiles, codexRollouts, codexThreadFiles, diskSize, antigravityResumable, antigravitySessionFiles } from '../accounts/conversation-files'
 import { relocateClaudeSession } from '../accounts/session-move'
@@ -140,7 +140,6 @@ interface SessionState {
   recalledImages?: Set<string>
 }
 
-/** A chat as the agents of other chats see it (Nexa's chat tools, mcp/chat-tools.ts). */
 /** A chat as `checkChats` found it. */
 export interface ChatCheck {
   id: string
@@ -155,6 +154,16 @@ export interface ChatCheck {
   transcript?: { expected: string; found?: string | null; repaired?: boolean; error?: string }
 }
 
+/**
+ * What became of a chat's memory of Claude Code as it moved (`takeMemory`): copied or moved, with the
+ * files the new folder has differently (`conflicts`, left where they were; memory files come along under
+ * another name, `renamed`); or it stayed, as other chats or sessions work in the old folder.
+ */
+export type MemoryTaken =
+  | { mode: 'copy' | 'move'; files: number; conflicts: string[]; renamed: [file: string, name: string][] }
+  | { mode: 'stayed'; chats: number; transcripts: number }
+
+/** A chat as the agents of other chats see it (Nexa's chat tools, mcp/chat-tools.ts). */
 export interface PeerChat {
   id: string
   title: string
@@ -757,7 +766,9 @@ export class SessionService extends TypedEmitter<Events> {
     const before = from ? this.cwdOf(meta, from) : null
     const after = cwd ?? project.path
     const sameFolder = before !== null && folderKey(before) === folderKey(after)
-    if (meta.projectId === project.id && sameFolder) return meta
+    // The same folder spelled otherwise (Windows): the chat takes the spelling it is given, which the
+    // CLIs see; its transcript stays, the folder of Claude Code is the same one.
+    if (meta.projectId === project.id && sameFolder && (meta.cwd ?? undefined) === cwd) return meta
     if (!sameFolder) {
       if (options.whileWorking) this.requireAtRest(s)
       if (s.run) await this.stop(id)
@@ -953,9 +964,11 @@ export class SessionService extends TypedEmitter<Events> {
 
   /**
    * Claude Code's memory of the folder `from` into that of the folder the chat works in now (after it
-   * moved): copied, or moved; never over a memory file there (claude-merge.ts). Null when there was none.
+   * moved): copied, or moved; never over a memory file there (claude-merge.ts). `auto`: moved when no
+   * other session works in `from` (no chat of Nexa, no transcript of Claude Code left there), else it
+   * stays. Null when there was none.
    */
-  async takeMemory(id: string, from: string, mode: 'copy' | 'move'): Promise<{ files: number; conflicts: string[] } | null> {
+  async takeMemory(id: string, from: string, mode: 'copy' | 'move' | 'auto'): Promise<MemoryTaken | null> {
     const meta = (await this.loaded(id)).meta
     const project = this.projects.get(meta.projectId)
     if (!project || (meta.provider !== 'claude' && !meta.cli.claude)) return null
@@ -967,9 +980,20 @@ export class SessionService extends TypedEmitter<Events> {
       () => false,
     )
     if (folderKey(source) === folderKey(target) || !isDirectory) return null
+    if (mode === 'auto') {
+      const chats = [...this.sessions.values()].filter((other) => {
+        const at = this.projects.get(other.meta.projectId)
+        return other.meta.id !== id && !!at && folderKey(this.cwdOf(other.meta, at)) === folderKey(from)
+      }).length
+      const transcripts = (await readdir(dirname(source)).catch(() => [] as string[])).filter((name) => name.endsWith('.jsonl')).length
+      if (chats || transcripts) return { mode: 'stayed', chats, transcripts }
+    }
+    const moving = mode !== 'copy'
     const log = emptyMergeLog()
-    await mergeFolder(source, target, log, { copy: mode === 'copy' })
-    return { files: log.moved.length + log.copied.length + log.appended.length, conflicts: log.conflicts }
+    await mergeFolder(source, target, log, { copy: !moving, label: memoryLabel(from) })
+    // A folder of Claude Code with nothing left in it goes.
+    if (moving) await rmdir(dirname(source)).catch(() => undefined)
+    return { mode: moving ? 'move' : 'copy', files: log.moved.length + log.copied.length + log.appended.length, conflicts: log.conflicts, renamed: log.renamed }
   }
 
   /**
@@ -2775,6 +2799,8 @@ export class SessionService extends TypedEmitter<Events> {
     const withCli = this.settings().chat.deleteCliConversations
     const lookup = conversationLookup(true)
     const handled = new Set<string>()
+    /** Claude Code's project folders that lost a transcript, with the folder the chat worked in. */
+    const emptied = new Map<string, string>()
     for (const s of targets) {
       const id = s.meta.id
       // The CLI ends first (stop waits for its process): it would write its conversation again.
@@ -2800,15 +2826,52 @@ export class SessionService extends TypedEmitter<Events> {
           await this.trash(file)
           result.trashed++
           result.bytes += size
+          const project = this.projects.get(s.meta.projectId)
+          if (file.endsWith('.jsonl') && basename(dirname(dirname(file))) === 'projects' && project) emptied.set(dirname(file), this.cwdOf(s.meta, project))
         } catch (error) {
           result.failed++
           result.error ??= error instanceof Error ? error.message : String(error)
         }
       }
     }
+    await this.tidyClaudeFolders(emptied, result)
     await this.removeWorktrees(targets.map((s) => s.meta), result)
     if (result.removed.length > 0) this.saveSoon()
     return result
+  }
+
+  /**
+   * Claude Code's project folders the deleted chats' transcripts leave behind: one with nothing left
+   * goes; one with only its memory goes to the recycle bin as well once its folder is gone, else it
+   * stays for the chats to come there (`memoryKept`). One with other sessions stays as it is.
+   */
+  private async tidyClaudeFolders(emptied: ReadonlyMap<string, string>, result: SessionRemoveResult): Promise<void> {
+    for (const [dir, cwd] of emptied) {
+      const entries = await readdir(dir).catch(() => null)
+      if (!entries || entries.some((name) => name !== 'memory')) continue
+      const memory = entries.length ? await readdir(join(dir, 'memory')).catch(() => [] as string[]) : []
+      try {
+        if (!memory.length) {
+          await rm(dir, { recursive: true, force: true })
+          continue
+        }
+        const folderThere = await stat(cwd).then(
+          (st) => st.isDirectory(),
+          () => false,
+        )
+        if (folderThere) {
+          ;(result.memoryKept ??= []).push(cwd)
+          continue
+        }
+        const size = await diskSize(dir)
+        await this.trash(dir)
+        result.trashed++
+        result.bytes += size
+      } catch (error) {
+        result.failed++
+        result.error ??= error instanceof Error ? error.message : String(error)
+      }
+    }
   }
 
   /**

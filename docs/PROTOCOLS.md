@@ -1466,7 +1466,7 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
 |---|---|---|
 | `project_list` | – | |
 | `project_create` | `path`, `name?`, `section?`, `createFolder?`, `default?` | |
-| `project_update` | `project`, `name?`, `section?`, `default?` (`path` lehnt es ab: `project_relocate`) | |
+| `project_update` | `project`, `name?`, `section?`, `after?` oder `position?` (`first`, `last`), `default?` (`path` lehnt es ab: `project_relocate`) | |
 | `project_remove` | `project` | ja |
 | `section_create` / `section_update` / `section_remove` | `name?`, `path?` (leer: keiner), `createFolder?` (nur `section_create`), `after?` / `section` | |
 | `chat_move` | `chats`, `project?`, `folder?`, `memory?` (`copy`, `move`) | |
@@ -1492,8 +1492,10 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
     wenn `repo` ein eigener Ordner ist. Der Projektordner wird umbenannt (der neue Name in der
     Schreibweise des neuen Pfads, Laufwerk groß); gibt es den neuen schon, wandert Datei für Datei
     hinüber (`claude-merge.ts`): Fehlendes wandert, Gleiches geht aus der Quelle, nichts wird
-    überschrieben, `MEMORY.md` bekommt die Zeilen, die ihm fehlen, und was beide verschieden haben, bleibt
-    in der Quelle und steht als Konflikt im Ergebnis. Jede gewanderte Session bekommt eine
+    überschrieben, `MEMORY.md` bekommt die Zeilen, die ihm fehlen. Eine Memory-Datei, die beide
+    verschieden haben, wandert unter eigenem Namen (`name-aus-<die letzten zwei Ordner>.md`, `memoryLabel`)
+    und mit ihrer Zeile in `MEMORY.md`, deren Link umgeschrieben ist; was sonst beide verschieden haben,
+    bleibt in der Quelle und steht als Konflikt im Ergebnis. Jede gewanderte Session bekommt eine
     `relocated`-Zeile mit ihrem neuen Ordner. Ein zweiter Lauf nach einem Abbruch, oder mit
     `moveFolder: false`, findet die liegengebliebenen ebenso.
   - `.claude.json`: die Schlüssel unter `projects` (mit `/`, wie Claude Code sie schreibt; einer, den es
@@ -1507,12 +1509,19 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
     `GIT_CONFIG_GLOBAL`), geschrieben wie vorher (`C:/…`, `~/…`); danach `git worktree repair` in beide
     Richtungen: vom Hauptrepo im Ordner für seine Worktrees, und von jedem Worktree im Ordner, dessen
     Hauptrepo woanders liegt.
+  - Verknüpfungen von außen: Junctions und symbolische Links in `%APPDATA%`, `%LOCALAPPDATA%` und im
+    Profil (ein paar Ebenen tief, höchstens 5 s), die in den Ordner zeigen (`linksInto`), werden auf den
+    neuen Ort neu gesetzt; geht das nicht, bleibt der alte Link und das Ergebnis nennt ihn. Der Probelauf
+    zeigt sie. Nur andere Groß- und Kleinschreibung: Codex' Vertrauenseinträge und die `.git`-Dateien der
+    Worktrees bekommen die neue Schreibweise.
   - Pfade ersetzt `replaceFolder` (`lib/path-spelling.ts`) nur als ganze Ordner (`…\app` nicht in
     `…\app2`), in jeder Schreibweise (`\\` in JSON, `\`, `/`), unter Windows ohne Rücksicht auf Groß- und
     Kleinschreibung.
   - Wer den Ordner hält: `lib/folder-lockers.ts` fragt Windows nach den Prozessen mit offenen Handles
-    darin (`NtQueryInformationFile` mit `FileProcessIdsUsingFileInformation`, über PowerShell), dazu die
-    Prozesse, deren Programm oder Befehlszeile im Ordner liegt. Terminals von Nexa (auch was darin läuft)
+    darin (`NtQueryInformationFile` mit `FileProcessIdsUsingFileInformation`, über PowerShell), die
+    Prozesse, deren Arbeitsordner darin liegt (aus ihrem PEB gelesen, `NtQueryInformationProcess`: so ein
+    Ordner hat kein Handle, das die erste Abfrage findet), und die, deren Programm oder Befehlszeile im
+    Ordner liegt. Terminals von Nexa (auch was darin läuft)
     und was Nexa sonst gestartet hat (MCP-Server unter einer CLI, `!`-Befehle) stehen im Formular als
     Checklisten `terminals` und `processes` und werden vor dem Umzug beendet; Programme außerhalb von
     Nexa stehen im Text (`programs_close`). Scheitert der Umzug mit `EBUSY`/`EPERM`, nennt das Ergebnis
@@ -1524,12 +1533,21 @@ Chats heißen wie bei `chat_*` (Titel, Id, „Gerät › Titel“, `self` für d
 - **`project_check`**: je Chat im Ordner (ohne: alle), ob sein Arbeitsordner da ist und ob das Transkript
   von Claude Code dort liegt, wo Claude Code es sucht (`projects/<key des cwd>/<sessionId>.jsonl`), sonst
   wo es liegt; `repair: true` holt es dorthin (`relocateClaudeSession`, wie beim Verschieben). Dazu die
-  Git-Repositorys darin mit Zweig, Zahl der Änderungen und Worktrees, die git nicht findet. Ohne `all`
-  nur, was nicht passt.
+  Git-Repositorys darin mit Zweig, Zahl der Änderungen und Worktrees, die git nicht findet: auch Repos in
+  Repos (`findRepos` mit `nested`), das Repo jedes Chatordners (`repoOf`) und die Worktrees jedes Repos,
+  wo sie auch liegen. Ohne `all` nur, was nicht passt; ein eben reparierter Chat zählt als passend.
 - **`chat_move`** nimmt den Ordner in der Schreibweise der Festplatte (Windows nimmt `…\vogelperspektive`
-  für `…\Vogelperspektive`, Claude Code nicht) und schreibt ein Projekt, das anders geschrieben ist, um.
-  `memory: copy|move` nimmt das Memory von Claude Code aus dem Projektordner des alten Ordners mit (wie
-  beim Zusammenführen: nichts wird überschrieben).
+  für `…\Vogelperspektive`, Claude Code nicht), schreibt ein Projekt, das anders geschrieben ist, um, und
+  speichert auch eine neue Schreibweise allein. Nur mit `project` behält ein Chat, dessen Ordner im Projekt
+  liegt, seinen Ordner. Das Memory von Claude Code geht ohne `memory` mit, wenn im alten Ordner kein
+  anderer Chat und keine Session mehr arbeitet, sonst bleibt es; `copy|move` erzwingt eins davon (wie beim
+  Zusammenführen: nichts wird überschrieben, Abweichendes kommt unter eigenem Namen).
+- **`chat_delete`**: Ein Projektordner von Claude Code, der leer wird, verschwindet; einer mit nur noch dem
+  Memory eines Ordners, den es gibt, bleibt und steht im Ergebnis.
+- **`section_create`** mit Ordner holt die Projekte darin aus „Projekte“ und aus Trennern allgemeinerer
+  Ordner, nicht aus Trennern ohne Ordner.
+- **`project_list`** zeigt mit „Projekte nach Ordnern verschachteln“ den Baum der Seitenleiste
+  (eingerückt, Gruppen als `folder <Name>\`); `project_create` nennt, wessen Unterprojekt ein neues ist.
 - **`programs_close`** lässt Nexa selbst und die CLIs der Chats aus (`chats_pause`), bietet aber Terminals
   von Nexa und was die CLIs gestartet haben an, mit dem Chat, zu dem es gehört; mit `folder` auch, was den
   Ordner als Arbeitsordner oder offene Datei hält.

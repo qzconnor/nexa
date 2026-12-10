@@ -1,10 +1,10 @@
-import { cp, open, readdir, readFile, rm, stat, truncate, appendFile, writeFile } from 'node:fs/promises'
-import { basename, join, relative } from 'node:path'
+import { cp, open, readdir, readFile, readlink, rm, stat, symlink, truncate, unlink, appendFile, writeFile } from 'node:fs/promises'
+import { basename, join, relative, resolve } from 'node:path'
 import { childFolder, folderKey, inFolder, movedPath, pathSegments } from '@shared/folders'
 import { isPlainObject } from '@shared/utils'
 import { writeJsonAtomic } from '../lib/json-file'
 import { replaceFolder } from '../lib/path-spelling'
-import { emptyMergeLog, mergeFolder, renameRetrying, undoMerge } from './claude-merge'
+import { emptyMergeLog, memoryLabel, mergeFolder, renameRetrying, undoMerge } from './claude-merge'
 import { claudeKeyUnshortened, claudeProjectKey, MAX_PROJECT_KEY, type ClaudePaths, type CodexPaths } from './cli-files'
 
 export { renameRetrying }
@@ -34,6 +34,8 @@ export interface CliFolders {
   gitConfigs?: readonly string[]
   /** The home folder, for Git's `~/…`. */
   home?: string
+  /** Where to look for junctions and symbolic links from outside into the folder, and how deep. */
+  linkRoots?: readonly { path: string; depth: number }[]
 }
 
 export interface CliRelocationPlan {
@@ -129,7 +131,10 @@ interface DirMove {
   target: string
   /** The working directory its sessions go on in. */
   cwd: string
+  /** The one they worked in before. */
+  oldCwd: string
 }
+
 
 /**
  * Claude Code's project folders of `from` and of the folders in it, and where they go. Every folder
@@ -164,7 +169,7 @@ async function claudeDirMoves(projectsDir: string, from: string, to: string, ski
     const next = movedPath(cwd, from, to) ?? to
     const target = join(projectsDir, claudeProjectKey(next))
     if (target === source) continue
-    moves.push({ source, target, cwd: next })
+    moves.push({ source, target, cwd: next, oldCwd: cwd })
   }
   return moves
 }
@@ -191,7 +196,7 @@ async function appendLine(file: string, line: string): Promise<number> {
  * Moves a Claude Code project folder: renamed, or brought into the one there already file by file
  * (claude-merge.ts), with what both have differently reported. Only the case changed (Windows): renamed.
  */
-function claudeDirStep(move: DirMove, merging: boolean, skipped: string[]): Step {
+function claudeDirStep(move: DirMove, merging: boolean, skipped: string[], notes: string[]): Step {
   const sameDir = folderKey(move.source) === folderKey(move.target)
   let log = emptyMergeLog()
   let renamed = false
@@ -203,9 +208,12 @@ function claudeDirStep(move: DirMove, merging: boolean, skipped: string[]): Step
         await renameRetrying(move.source, move.target)
         renamed = true
       } else {
-        await mergeFolder(move.source, move.target, log)
+        await mergeFolder(move.source, move.target, log, { label: memoryLabel(move.oldCwd) })
         for (const conflict of log.conflicts) {
           skipped.push(`Konflikt: „${conflict}“ liegt mit anderem Inhalt auch in „${basename(move.target)}“ und bleibt in „${basename(move.source)}“`)
+        }
+        for (const [file, name] of log.renamed) {
+          notes.push(`Memory: „${file}“ gibt es in „${basename(move.target)}“ mit anderem Inhalt; mitgenommen als „${name}“, im Index MEMORY.md eingetragen`)
         }
       }
       // Claude Code goes on with each session in the new folder (as after `/cd`).
@@ -366,8 +374,10 @@ export function remapCodexProjects(text: string, map: (path: string) => string |
   const taken = new Set<string>()
   for (const match of text.matchAll(TOML_PROJECT)) taken.add(folderKey(tomlPath(match[2], match[3])))
   return text.replace(TOML_PROJECT, (line, indent: string, basic: string | undefined, literal: string | undefined, rest: string) => {
-    const next = map(tomlPath(basic, literal))
-    if (!next || taken.has(folderKey(next))) return line
+    const path = tomlPath(basic, literal)
+    const next = map(path)
+    // Another entry for the new folder wins; the entry's own (only its case changes) doesn't count.
+    if (!next || next === path || (taken.has(folderKey(next)) && folderKey(next) !== folderKey(path))) return line
     const quoted = literal !== undefined && !next.includes("'") ? `'${next}'` : JSON.stringify(next)
     return `${indent}[projects.${quoted}]${rest}`
   })
@@ -466,6 +476,80 @@ function gitConfigStep(file: string, text: string, from: string, to: string, hom
   }
 }
 
+/** A junction or symbolic link and the path it points at. */
+export interface FolderLink {
+  link: string
+  target: string
+}
+
+/**
+ * The junctions and symbolic links below `roots` (outside of `from`, up to each root's depth) that point
+ * into `from`: they break once it moves. A link isn't followed; what takes long is cut short (`limit`
+ * folders, a few seconds), since the folders looked through are big ones like `%APPDATA%`.
+ */
+export async function linksInto(roots: readonly { path: string; depth: number }[], from: string, limit = 30_000): Promise<FolderLink[]> {
+  const found: FolderLink[] = []
+  const seen = new Set<string>()
+  const until = Date.now() + 5_000
+  let visited = 0
+  for (const root of roots) {
+    let level = [root.path]
+    for (let depth = 0; depth <= root.depth && level.length; depth++) {
+      const next: string[] = []
+      for (const dir of level) {
+        if (seen.has(folderKey(dir)) || inFolder(dir, from)) continue
+        seen.add(folderKey(dir))
+        if (++visited > limit || Date.now() > until) return found
+        for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          const path = join(dir, entry.name)
+          if (entry.isSymbolicLink()) {
+            const raw = await readlink(path).catch(() => null)
+            // Windows may name it as `\\?\C:\…`.
+            const target = raw ? resolve(dir, raw.replace(/^\\\\\?\\/, '')) : null
+            if (target && inFolder(target, from) && !inFolder(path, from)) found.push({ link: path, target })
+          } else if (entry.isDirectory() && !SKIP.has(entry.name)) next.push(path)
+        }
+      }
+      level = next
+    }
+  }
+  return found
+}
+
+/**
+ * The links from outside pointing into the folder, set anew to where it is now: a junction for a
+ * folder (as Windows makes them without rights), a symbolic link for a file. One that can't be set
+ * again keeps its old target and is named; the move goes on.
+ */
+function linksStep(links: readonly FolderLink[], from: string, to: string, notes: string[]): Step {
+  let done: { link: string; old: string; type: 'junction' | 'file' }[] = []
+  const set = async (link: string, target: string, type: 'junction' | 'file') => {
+    await unlink(link)
+    await symlink(target, link, type)
+  }
+  return {
+    text: `Verknüpfungen von außen in den Ordner neu setzen: ${links.map((l) => `\`${l.link}\``).join(', ')}`,
+    async run() {
+      for (const { link, target } of links) {
+        const next = movedPath(target, from, to)
+        if (!next) continue
+        const type = (await isDirectory(next)) ? 'junction' : 'file'
+        try {
+          await set(link, next, type)
+          done.push({ link, old: target, type })
+        } catch (error) {
+          await symlink(target, link, type).catch(() => undefined)
+          notes.push(`Die Verknüpfung \`${link}\` zeigt weiter auf \`${target}\`: ${error instanceof Error ? error.message : String(error)}. Setz sie selbst neu auf \`${next}\`.`)
+        }
+      }
+    },
+    async undo() {
+      for (const { link, old, type } of done.reverse()) await set(link, old, type).catch(() => undefined)
+      done = []
+    },
+  }
+}
+
 /** Runs the steps in order; one failing undoes those before it, last first, and its error comes. */
 export async function runSteps(steps: readonly Step[]): Promise<{ undo(): Promise<void> }> {
   const done: Step[] = []
@@ -509,7 +593,7 @@ export async function planCliRelocation(cli: CliFolders, from: string, to: strin
         dirMoves.push(move)
         // Another folder that goes there too, or one that is there already: merged.
         const merging = moves.some((other) => other !== move && folderKey(other.target) === folderKey(move.target)) || (await exists(move.target))
-        steps.push(claudeDirStep(move, merging, skipped))
+        steps.push(claudeDirStep(move, merging, skipped, notes))
       }
     }
     if (configs.has(folderKey(paths.globalConfigFile))) continue
@@ -530,6 +614,9 @@ export async function planCliRelocation(cli: CliFolders, from: string, to: strin
   const tree = (await isDirectory(from)) ? from : (await isDirectory(to)) ? to : null
   const files = tree ? await projectFiles(tree, from, to) : []
   if (files.length) steps.push(projectFilesStep(files, from, to, notes))
+  // Only the case changes: a link finds the folder anyway.
+  const links = folderKey(from) === folderKey(to) ? [] : await linksInto(cli.linkRoots ?? [], from)
+  if (links.length) steps.push(linksStep(links, from, to, notes))
   for (const file of cli.gitConfigs ?? []) {
     if (configs.has(folderKey(file))) continue
     configs.add(folderKey(file))

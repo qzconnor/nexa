@@ -108,6 +108,27 @@ export function pickPrograms(programs: readonly ProgramInfo[], filter: ProgramFi
   })
 }
 
+/** Whether a process still runs (one of another user counts: it can't be asked, yet it is there). */
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/** The programs in an order where one comes after those it runs under: closing a parent often ends its children. */
+export function parentsFirst<T extends { pid: number }>(picked: readonly T[], programs: readonly ProgramInfo[]): T[] {
+  const parent = new Map(programs.map((p) => [p.pid, p.parentPid]))
+  const depth = (pid: number) => {
+    let n = 0
+    for (let at = parent.get(pid); at != null && n < 64; at = parent.get(at)) n++
+    return n
+  }
+  return [...picked].sort((a, b) => depth(a.pid) - depth(b.pid))
+}
+
 /** Asks a program to end (as closing its window does); `force`: ends it hard, with what it started. */
 export async function closeProgram(pid: number, force: boolean): Promise<void> {
   if (process.platform === 'win32') {

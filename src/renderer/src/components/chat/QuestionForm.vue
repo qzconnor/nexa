@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { CheckIcon } from '@lucide/vue'
-import { computed, reactive } from 'vue'
+import { computed } from 'vue'
 import type { Question } from '@shared/chat'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { useAnswerDraftsStore } from '@/stores/answer-drafts'
 
-/** Questions of the agent, each with its options (one or several) and a free answer. */
-const props = defineProps<{ questions: Question[]; busy?: boolean }>()
+/**
+ * Questions of the agent, each with its options (one or several) and a free answer. What is picked and
+ * typed stays with the question (`draftKey`, stores/answer-drafts.ts) when its chat leaves the screen.
+ */
+const props = defineProps<{ questions: Question[]; draftKey: string; busy?: boolean }>()
 const emit = defineEmits<{ submit: [answers: Record<string, string[]>] }>()
 
-const picked = reactive<Record<string, string[]>>(Object.fromEntries(props.questions.map((q) => [q.id, []])))
-const other = reactive<Record<string, string>>(Object.fromEntries(props.questions.map((q) => [q.id, ''])))
+const drafts = useAnswerDraftsStore()
+const picked = drafts.draft(props.draftKey, 'picked', (): Record<string, string[]> => Object.fromEntries(props.questions.map((q) => [q.id, []])))
+const other = drafts.draft(props.draftKey, 'other', (): Record<string, string> => Object.fromEntries(props.questions.map((q) => [q.id, ''])))
 
 function toggle(q: Question, label: string): void {
   const list = picked[q.id]

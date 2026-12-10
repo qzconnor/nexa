@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ExternalLinkIcon } from '@lucide/vue'
-import { computed, reactive } from 'vue'
+import { computed } from 'vue'
 import type { InteractionRequest } from '@shared/chat'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { useAnswerDraftsStore } from '@/stores/answer-drafts'
 
 type Elicitation = Extract<InteractionRequest, { type: 'elicitation' }>
 interface Field {
@@ -17,8 +18,11 @@ interface Field {
   required: boolean
 }
 
-/** What an MCP server asks for: the fields of its JSON schema, or a page to open. */
-const props = defineProps<{ request: Elicitation; busy?: boolean }>()
+/**
+ * What an MCP server asks for: the fields of its JSON schema, or a page to open. What is filled in stays
+ * with the question (`draftKey`, stores/answer-drafts.ts) when its chat leaves the screen.
+ */
+const props = defineProps<{ request: Elicitation; draftKey: string; busy?: boolean }>()
 const emit = defineEmits<{ answer: [action: 'accept' | 'decline' | 'cancel', content?: Record<string, unknown>] }>()
 
 const fields = computed<Field[]>(() => {
@@ -31,7 +35,7 @@ const fields = computed<Field[]>(() => {
   })
 })
 
-const values = reactive<Record<string, string | boolean>>({})
+const values = useAnswerDraftsStore().draft(props.draftKey, 'values', (): Record<string, string | boolean> => ({}))
 
 function submit(): void {
   const content: Record<string, unknown> = {}
