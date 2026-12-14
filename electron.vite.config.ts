@@ -7,7 +7,14 @@ const shared = resolve('src/shared')
 
 export default defineConfig({
   main: {
-    resolve: { alias: { '@shared': shared } },
+    resolve: {
+      alias: {
+        '@shared': shared,
+        // The dictionary-* packages export only their script; their .aff and .dic files are taken by
+        // path (`?asset`, main/spellcheck/worker-runner.ts).
+        '@dictionaries': resolve('node_modules'),
+      },
+    },
   },
   preload: {
     resolve: { alias: { '@shared': shared } },

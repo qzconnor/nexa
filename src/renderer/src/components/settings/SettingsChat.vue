@@ -20,6 +20,7 @@ import { useUiStore } from '@/stores/ui'
 import SettingField from './SettingField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SliderControl from './SliderControl.vue'
+import SpellWordsPopover from './SpellWordsPopover.vue'
 
 const store = useSettingsStore()
 const ui = useUiStore()
@@ -59,7 +60,7 @@ const shell = computed({
 const app = useAppStore()
 const SPELLCHECK_DEFAULT = 'Wie das System und Englisch'
 const spellcheckAvailable = computed(() => app.info?.spellcheckLanguages ?? [])
-/** The languages checked in now, as the main process sets them (main/window/edit-menu.ts). */
+/** The languages checked in now, as the main process sets them (main/spellcheck). */
 const spellcheckActive = computed(() => spellcheckLanguages(s.value.chat.spellcheckLanguages, app.info?.systemLanguages ?? [], spellcheckAvailable.value))
 /** By name; a language without its region (`de`) only where there is none with it (`de-DE`), or it is set. */
 const spellcheckChoices = computed(() =>
@@ -194,7 +195,7 @@ function cleanUp(): void {
       <SettingField
         anchor="chat.spellcheck"
         label="Rechtschreibprüfung"
-        description="Tippfehler in den Textfeldern werden rot unterstrichen. Ein Rechtsklick auf das Wort zeigt Vorschläge und nimmt es auf Wunsch ins Wörterbuch auf."
+        description="Tippfehler in den Textfeldern werden rot unterstrichen. Ein Rechtsklick auf das Wort zeigt Vorschläge, nimmt es ins eigene Wörterbuch auf oder ignoriert es."
       >
         <Switch :model-value="s.chat.spellcheck" @update:model-value="(v: boolean) => update({ chat: { spellcheck: v } })" />
       </SettingField>
@@ -202,7 +203,7 @@ function cleanUp(): void {
         v-if="spellcheckAvailable.length"
         anchor="chat.spellcheckLanguages"
         label="Sprachen"
-        description="In welchen Sprachen geprüft wird. Ohne Auswahl in der des Systems und in Englisch, weil Prompts oft englische Fachwörter enthalten."
+        description="Nexa bringt Wörterbücher für Deutsch und Englisch mit. Ohne Auswahl prüft es in der Sprache des Systems und in Englisch, weil Prompts oft englische Fachwörter enthalten."
       >
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
@@ -227,6 +228,13 @@ function cleanUp(): void {
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      </SettingField>
+      <SettingField
+        anchor="chat.spellcheckWords"
+        label="Eigenes Wörterbuch"
+        description="Wörter, die per Rechtsklick ins Wörterbuch kamen oder ignoriert werden. Wörter im Wörterbuch gelten als richtig und kommen auch als Vorschläge, ignorierte werden nur nicht mehr unterstrichen."
+      >
+        <SpellWordsPopover :disabled="!s.chat.spellcheck" />
       </SettingField>
       <SettingField
         v-if="isWindows"

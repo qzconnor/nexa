@@ -28,7 +28,7 @@ import type { SettingsService } from './services/settings-service'
 import { SettingsTransfer } from './services/settings-transfer'
 import { gitBash } from './services/user-shells'
 import type { ThemeService } from './services/theme-service'
-import { availableSpellcheckLanguages } from './window/edit-menu'
+import { SPELLCHECK_DICTIONARIES } from '@shared/spellcheck'
 import { fromAppWindow, openAppWindows, windowState } from './window/main-window'
 import { listWslDistros, wslHome } from './wsl/wsl'
 
@@ -205,7 +205,7 @@ export function appInfo(userDataDir: string): AppInfo {
     homeDir: homedir(),
     windowsBuild: process.platform === 'win32' ? Number(release().split('.')[2]) || null : null,
     systemLanguages: app.getPreferredSystemLanguages(),
-    spellcheckLanguages: availableSpellcheckLanguages(),
+    spellcheckLanguages: [...SPELLCHECK_DICTIONARIES],
   }
 }
 

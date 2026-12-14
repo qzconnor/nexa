@@ -56,6 +56,8 @@ import type { ServerLinkApi } from './server-link'
 import type { StartCommandsApi } from './start-commands'
 import type { TerminalsApi } from './terminals'
 import type { VoiceApi } from './voice'
+import type { EditMenuApi } from './edit-menu'
+import type { SpellcheckApi } from './spellcheck'
 import type { WslDistroInfo } from './wsl'
 
 /** Request/response channels (ipcRenderer.invoke ↔ ipcMain.handle). */
@@ -267,6 +269,10 @@ export interface NexaApi {
   mcpApps: McpAppsApi
   /** The microphone in the composer, recognised by Claude (shared/voice.ts). */
   voice: VoiceApi
+  /** Nexa's own spellchecker: suggestions and the user's words (shared/spellcheck.ts). */
+  spellcheck: SpellcheckApi
+  /** The app's menu of a right click into text (shared/edit-menu.ts). */
+  editMenu: EditMenuApi
   /** The projects' start commands, run as shells beside the chats (shared/start-commands.ts). */
   startCommands: StartCommandsApi
   /** The user's terminals beside the chats (shared/terminals.ts). */

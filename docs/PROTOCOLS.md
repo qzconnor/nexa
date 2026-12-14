@@ -1269,6 +1269,34 @@ Wie Nexa mit WSL spricht (ARCHITECTURE.md, „WSL“), unter Windows 11 mit WSL 
 - **Claude Code**: Eine Sitzung aus Linux trägt `pidDomain` mit Linux in `sessions/<pid>.json`; ihre PID
   sagt unter Windows nichts.
 
+## Rechtschreibprüfung (Chromium)
+
+Wie Chromium in Electron 45 prüft und was Nexa daran ändert (ARCHITECTURE.md, `spellcheck/*`), unter
+Windows 11 gesehen:
+
+- **Chromiums eigene Prüfung**: Unter Windows prüft es Deutsch mit der Rechtschreibprüfung des Systems,
+  Englisch mit Hunspell (lädt `en-US-*.bdic` nach). `context-menu` liefert in `dictionarySuggestions` aber
+  nur Hunspells Vorschläge, für deutsche Wörter also englische („Wörtrbuch“ → „Bucharest“). Der Schalter
+  `WinUseBrowserSpellChecker` existiert nicht mehr. Deshalb prüft Nexa selbst.
+- **`webFrame.setSpellCheckProvider(lang, { spellCheck(words, callback) })`** im Preload: Chromium fragt
+  nach den Wörtern eines Felds und zeichnet die Wellenlinien zu denen, die `callback` nennt. Wirkt nur mit
+  `webPreferences.spellcheck: false`; mit `true` fragt Chromium den Provider nie. Geht mit Sandbox.
+  `context-menu` nennt dann `misspelledWord` und hat das Wort im Feld markiert.
+- **Wann Chromium fragt**: nur bei echter Eingabe, beim Tippen eines Wortendes (dann das ganze Feld neu)
+  und beim Klick in ein Feld. Nicht bei `focus()`, `execCommand('insertText')`, `replaceMisspelling` oder
+  wenn das Attribut `spellcheck` wechselt (von `false` auf `true` löscht es die Wellenlinien nur). Ein
+  Wort, das ersetzt wird, verliert seine Wellenlinie. Darum schreibt das Menü nach „Zum Wörterbuch
+  hinzufügen“ und „Ignorieren“ das Wort über sich selbst; dasselbe Wort an anderer Stelle des Felds
+  verliert seine beim nächsten Tastendruck.
+- **Hunspell als WebAssembly** (`hunspell-wasm`, `new Hunspell(module, aff, dic)`): `addWord` nimmt ein
+  eigenes Wort an. `removeWord` würde es als verboten markieren, deshalb lädt Nexa die Wörterbücher neu,
+  wenn eins aus dem eigenen Wörterbuch geht. `dictionary-de` (igerman98) ist UTF-8 und setzt Wörter mit
+  `COMPOUNDBEGIN`/`COMPOUNDMIDDLE`/`COMPOUNDEND` zusammen: nspell und typo-js können das nicht und
+  markieren jedes zusammengesetzte Wort („Haustür“, „Wörterbuch“), Hunspell schon. Laden gut 50 ms, etwa
+  15 MB für Deutsch, Vorschläge 5–100 ms je Wort.
+- **Chromiums Wörterbuch**: Was vorher mit „Zum Wörterbuch hinzufügen“ hineinkam, liest
+  `session.listWordsInSpellCheckerDictionary()`; Nexa übernimmt es einmal, solange `spellcheck.json` fehlt.
+
 ## Nexa-MCP-Server
 
 Streamable HTTP auf `127.0.0.1:<port>/mcp`, Bearer-Token. Jeder Run bekommt ein eigenes Token, das seinen

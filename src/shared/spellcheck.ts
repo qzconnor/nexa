@@ -1,8 +1,68 @@
 /**
- * Spell checking in Nexa's text fields (Einstellungen › Chat › Eingabe): Chromium's spellchecker, with
- * its suggestions in the menu of a right click (main/window/edit-menu.ts). On macOS the system's own
- * checks, in the languages macOS has set.
+ * Spell checking in Nexa's text fields (Einstellungen › Chat › Eingabe): Nexa's own, Hunspell as
+ * WebAssembly with the dictionaries Nexa brings (main/spellcheck), the same on every system. Chromium
+ * still draws the squiggles: it asks the window's preload which words are wrong
+ * (`webFrame.setSpellCheckProvider`). The suggestions come in the app's own menu of a right click
+ * (EditMenu.vue), ranked across the dictionaries. Words of one's own go in the dictionary (they are
+ * suggested too) or on the list of ignored ones (never marked, never suggested).
  */
+
+/** The languages Nexa has dictionaries for (npm `dictionary-de`, `dictionary-en`, `dictionary-en-gb`). */
+export const SPELLCHECK_DICTIONARIES = ['de-DE', 'en-US', 'en-GB'] as const
+
+/** A word suggested for a misspelled one, with the languages whose dictionaries suggested it. */
+export interface SpellSuggestion {
+  word: string
+  languages: string[]
+}
+
+/** `dictionary`: counts as right and is suggested; `ignored`: only never marked. */
+export type SpellWordList = 'dictionary' | 'ignored'
+
+/** The user's own words. */
+export interface SpellWords {
+  dictionary: string[]
+  ignored: string[]
+}
+
+/** What the windows' spellchecker goes by; `revision` goes up whenever a word's verdict may have changed. */
+export interface SpellcheckState {
+  enabled: boolean
+  languages: string[]
+  revision: number
+}
+
+/** A word Nexa takes for its lists: letters with marks, digits, apostrophes and hyphens inside, no spaces. */
+export function spellWord(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const word = value.trim().normalize('NFC')
+  return word.length > 0 && word.length <= 80 && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’.-]*$/u.test(word) ? word : null
+}
+
+/** Request/response channels (ipcRenderer.invoke ↔ ipcMain.handle). */
+export const SpellcheckInvoke = {
+  state: 'spellcheck:state',
+  check: 'spellcheck:check',
+  suggest: 'spellcheck:suggest',
+  words: 'spellcheck:words',
+  addWord: 'spellcheck:add-word',
+  removeWord: 'spellcheck:remove-word',
+} as const
+
+/** Main → window. */
+export const SpellcheckEvent = {
+  changed: 'spellcheck:changed',
+} as const
+
+/** The window's side; checking itself runs in the preload, where Chromium asks for it. */
+export interface SpellcheckApi {
+  /** Suggestions for a misspelled word, best first; `context` is the text around it. */
+  suggest(word: string, context: string): Promise<SpellSuggestion[]>
+  words(): Promise<SpellWords>
+  addWord(word: string, list: SpellWordList): Promise<void>
+  removeWord(word: string, list: SpellWordList): Promise<void>
+  onChanged(cb: (state: SpellcheckState) => void): () => void
+}
 
 /** A language code as the spellchecker names them (`de`, `de-DE`, `en-GB-oxendict`). */
 const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/

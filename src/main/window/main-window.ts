@@ -185,7 +185,9 @@ function createAppWindow(
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: true,
+      // Nexa checks spelling itself: Chromium asks the preload (webFrame.setSpellCheckProvider), which
+      // it only does with its own checker off.
+      spellcheck: false,
       // The first paint already at the chosen scale; later changes come from setWindowZoom.
       zoomFactor: zoom,
       // The browser beside the chat; every view is hardened before it starts (browser-guests.ts).

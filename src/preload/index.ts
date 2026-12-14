@@ -15,6 +15,9 @@ import { TerminalsEvent, TerminalsInvoke } from '@shared/terminals'
 import { UpdatesEvent, UpdatesInvoke } from '@shared/updates'
 import { VoiceEvent, VoiceInvoke } from '@shared/voice'
 import { deviceApi } from '@shared/window-api'
+import { EditMenuEvent, EditMenuInvoke } from '@shared/edit-menu'
+import { SpellcheckEvent, SpellcheckInvoke } from '@shared/spellcheck'
+import { setUpSpellcheck } from './spellcheck'
 
 function subscribe<Args extends unknown[]>(channel: string, cb: (...args: Args) => void): Unsubscribe {
   const listener = (_event: IpcRendererEvent, ...args: unknown[]) => cb(...(args as Args))
@@ -114,6 +117,17 @@ const api: NexaApi = {
     stop: (id) => invoke(VoiceInvoke.stop, id),
     cancel: (id) => invoke(VoiceInvoke.cancel, id),
     onUpdate: (cb) => subscribe(VoiceEvent.event, cb),
+  },
+  spellcheck: {
+    suggest: (word, context) => invoke(SpellcheckInvoke.suggest, word, context),
+    words: () => invoke(SpellcheckInvoke.words),
+    addWord: (word, list) => invoke(SpellcheckInvoke.addWord, word, list),
+    removeWord: (word, list) => invoke(SpellcheckInvoke.removeWord, word, list),
+    onChanged: (cb) => subscribe(SpellcheckEvent.changed, cb),
+  },
+  editMenu: {
+    onOpen: (cb) => subscribe(EditMenuEvent.open, cb),
+    run: (action) => invoke(EditMenuInvoke.run, action),
   },
   startCommands: {
     runs: () => invoke(StartCommandsInvoke.runs),
@@ -260,3 +274,4 @@ const api: NexaApi = {
 }
 
 contextBridge.exposeInMainWorld('api', api)
+setUpSpellcheck()

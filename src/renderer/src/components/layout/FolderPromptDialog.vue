@@ -115,6 +115,7 @@ function onKeydown(event: KeyboardEvent): void {
           <label for="folder-prompt" class="text-[0.8rem] font-medium">Prompt</label>
           <Textarea
             id="folder-prompt"
+            data-markdown
             v-model="text"
             class="max-h-[50vh] min-h-36 font-mono text-[0.82rem]"
             placeholder="z. B. Nutze nur Open-Source-Bibliotheken."

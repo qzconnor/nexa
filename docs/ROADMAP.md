@@ -324,6 +324,12 @@
 - [x] Rechtschreibprüfung in der Eingabe und allen Textfeldern: Rechtsklick mit Vorschlägen, „Zum
       Wörterbuch hinzufügen“ und Bearbeiten-Befehlen (`window/edit-menu.ts`). Geprüft wird ab Werk in
       Systemsprache und Englisch, abschaltbar und mit eigenen Sprachen unter Einstellungen › Chat › Eingabe.
+- [x] Eigene Rechtschreibprüfung statt der von Chromium (`main/spellcheck`): Hunspell als WebAssembly mit
+      mitgebrachten Wörterbüchern für Deutsch und Englisch, auf jedem System gleich, mit zusammengesetzten
+      Wörtern. Vorschläge aus allen Sprachen in einer Liste, nach Tippfehlern (Nachbartaste, vertauschte
+      Buchstaben, ausgeschriebene Umlaute) und der Sprache des Absatzes geordnet. Eigenes Kontextmenü im Stil
+      der App (`EditMenu.vue`) mit „Ignorieren“ und Markdown als Symbolen; eigenes Wörterbuch und ignorierte
+      Wörter unter Einstellungen › Chat › Eingabe.
 - [x] Nexa-Werkzeuge als eigener Reiter der Einstellungen: je Kategorie ein Schalter, darunter jedes
       Werkzeug des Nexa-MCP-Servers einzeln (auch `limits`, `ask_user` und `notify`), die Browser-Werkzeuge
       in aufklappbaren Gruppen mit eigenem Schalter; was aus ist, listet der Server nicht und lehnt Aufrufe ab
@@ -459,6 +465,12 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
   - [ ] Befehle als Administrator über die Rückfrage von Windows (UAC), etwa für Ordner unter
         `Program Files`
   - [ ] Agents im Hintergrund in der Seitenleiste einzeln zeigen und öffnen, nicht nur ihre Zahl
+
+- [ ] **Rechtschreibprüfung, was noch fehlt** (`main/spellcheck`):
+  - [ ] Weitere Sprachen als Wörterbücher zum Nachladen (die Pakete `dictionary-*`), statt alle mitzuliefern
+  - [ ] Die Lizenztexte der Wörterbücher mitliefern (Deutsch: GPL-2.0/GPL-3.0, Englisch: MIT und BSD,
+        `hunspell-wasm`: MPL-1.1/GPL/LGPL), etwa unter Einstellungen › Über
+  - [ ] Unter macOS und Linux ausprobieren (`webFrame.setSpellCheckProvider` mit `spellcheck: false`)
 
 - [ ] **Menü des Symbols im Infobereich gestalten** (`main/window/tray.ts`). Farben, Schrift, Abstände und
       Ecken des nativen Menüs zeichnet das System selbst; Nexa bestimmt dort nur hell oder dunkel.

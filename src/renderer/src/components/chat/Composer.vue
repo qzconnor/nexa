@@ -994,6 +994,7 @@ defineExpose({
         ref="input"
         v-model="text"
         data-composer-input
+        :data-markdown="!shellMode || undefined"
         rows="1"
         :placeholder="placeholder"
         :disabled="disabled"
