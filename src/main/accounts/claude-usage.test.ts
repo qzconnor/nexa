@@ -34,6 +34,21 @@ describe('parseClaudeUsage', () => {
     expect(parsed?.limited).toBe(true)
   })
 
+  it('takes the values to one decimal where the answer has them', () => {
+    const parsed = parseClaudeUsage({
+      five_hour: { utilization: 15, utilization_precise: 14.8, resets_at: '2026-12-14T13:20:00.398353+00:00' },
+      limits: [
+        { kind: 'weekly_all', percent: 64, percent_precise: 63.9 },
+        { kind: 'weekly_scoped', percent: 1, percent_precise: 0.6, scope: { model: { display_name: 'Fable' } } },
+      ],
+    })
+    expect(parsed?.windows.map((w) => [w.key, w.usedPercent])).toEqual([
+      ['five_hour', 14.8],
+      ['seven_day', 63.9],
+      ['weekly_scoped:Fable', 0.6],
+    ])
+  })
+
   it('is null for anything else', () => {
     expect(parseClaudeUsage({ error: 'x' })).toBeNull()
     expect(parseClaudeUsage(null)).toBeNull()

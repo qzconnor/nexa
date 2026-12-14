@@ -23,14 +23,25 @@ const detail = ref<ContextDetail | null>(null)
 const loading = ref(false)
 /** The CLI told nothing (Codex, or Claude Code not running): the card makes do with the total. */
 const none = ref(false)
+const open = ref(false)
 
-const used = computed(() => detail.value?.used ?? props.context.used)
-const max = computed(() => detail.value?.window ?? props.context.window)
+// The ring and the total follow the chat's own context, which the main process moves on after every
+// answer and with every count; the breakdown is only as fresh as the card's last look, so the ring
+// would otherwise stand still from the first hover on.
+const used = computed(() => props.context.used)
+const max = computed(() => props.context.window)
 const percent = computed(() => (max.value ? (used.value / max.value) * 100 : 0))
+
+/** The context changed while a count was on its way: one more after it. */
+let again = false
 
 async function load(): Promise<void> {
   const id = props.sessionId
-  if (!id || loading.value) return
+  if (!id) return
+  if (loading.value) {
+    again = true
+    return
+  }
   loading.value = true
   try {
     const next = await api.sessions.context(id)
@@ -41,6 +52,10 @@ async function load(): Promise<void> {
     none.value = !detail.value
   } finally {
     loading.value = false
+  }
+  if (again && open.value) {
+    again = false
+    void load()
   }
 }
 
@@ -53,8 +68,18 @@ watch(
   },
 )
 
-function onOpen(open: boolean): void {
-  if (open) void load()
+// An open card counts again when the context moves on (an answer came, or it was summarized).
+watch(
+  () => props.context.used,
+  () => {
+    if (open.value) void load()
+  },
+)
+
+function onOpen(value: boolean): void {
+  open.value = value
+  again = false
+  if (value) void load()
 }
 
 /** Colours of the parts in the bar and the list, from the theme; the rest stays grey. */

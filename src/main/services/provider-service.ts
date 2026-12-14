@@ -21,6 +21,7 @@ import { ClaudeProvider } from '../providers/claude/claude-provider'
 import { CodexProvider } from '../providers/codex/codex-provider'
 import { AntigravityProvider } from '../providers/antigravity/antigravity-provider'
 import type { AccountContext, AgentProvider, CliSessionInfo, McpServerState, RunUsage } from '../providers/provider'
+import { mergeUsage } from './usage-merge'
 import { UsageSamples } from './usage-samples'
 
 const USAGE_POLL_MS = 5 * 60_000
@@ -219,14 +220,16 @@ export class ProviderService extends TypedEmitter<Events> {
 
   /**
    * New limits of an account, with the forecast of each window from its readings. A failed reading
-   * keeps the windows known before, with its reason.
+   * keeps the windows known before, with its reason; one from another source is laid over the known
+   * ones (`mergeUsage`).
    */
   setUsage(accountId: string, usage: RunUsage): void {
     const previous = this.usages.get(accountId)
     const failed = !usage.windows.length && !!usage.message
+    const merged = failed ? usage : mergeUsage(previous, usage)
     const next: ProviderUsage = failed && previous
       ? { ...previous, message: usage.message }
-      : { ...usage, accountId, plan: usage.plan ?? previous?.plan, windows: this.samples.record(accountId, usage.updatedAt, usage.windows) }
+      : { ...merged, accountId, plan: merged.plan ?? previous?.plan, windows: this.samples.record(accountId, merged.updatedAt, merged.windows) }
     this.usages.set(accountId, next)
     this.emit('usage', this.usage())
   }
