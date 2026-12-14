@@ -5,6 +5,7 @@ import BrowserLayer from '@/components/browser/BrowserLayer.vue'
 import ChatView from '@/components/chat/ChatView.vue'
 import AppTooltip from '@/components/common/AppTooltip.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import EditMenu from '@/components/common/EditMenu.vue'
 import AppSkeleton from '@/components/layout/AppSkeleton.vue'
 import DeviceScope from '@/components/layout/DeviceScope.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
@@ -250,6 +251,8 @@ onMounted(async () => {
       <ScheduledTaskDialog v-if="!isChatWindow" />
     </template>
     <ConfirmDialog />
+    <!-- The menu of a right click into a text field or onto selected text, from the start on. -->
+    <EditMenu />
     <AppTooltip />
     <!-- At the top, under the title bar: at the bottom they covered the composer's send button for seconds. -->
     <Toaster :theme="theme.mode" position="top-right" :offset="TOAST_OFFSET" :mobile-offset="TOAST_OFFSET" close-button />

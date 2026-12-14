@@ -225,6 +225,7 @@ function onKey(event: KeyboardEvent): void {
         v-model="draft"
         rows="1"
         aria-label="Prompt bearbeiten"
+        data-markdown
         class="field-sizing-content max-h-[50vh] min-h-9 w-full resize-none bg-transparent px-2 py-1 outline-none"
         :disabled="sending"
         @keydown="onKey"

@@ -49,6 +49,7 @@ function onKeydown(event: KeyboardEvent) {
       v-model="text"
       rows="2"
       aria-label="Kommentar"
+      data-markdown
       placeholder="Was soll der Agent an diesen Zeilen ändern?"
       class="field-sizing-content max-h-40 min-h-14 w-full resize-none rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
       @keydown="onKeydown"

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme, net, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, nativeTheme, net, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { PROVIDER_IDS } from '@shared/chat'
 import { ChatWindowsEvent, type MainWindowRequest } from '@shared/chat-windows'
 import { PUSH_AWAY_MINUTES } from '@shared/defaults'
@@ -80,7 +80,11 @@ import { ServerLinkService } from './server-link/server-link-service'
 import { registerVoiceIpc, voiceAccounts } from './voice/voice-ipc'
 import { VoiceService } from './voice/voice-service'
 import { ChatWindows } from './window/chat-windows'
-import { applySpellcheck } from './window/edit-menu'
+import { registerEditMenuIpc } from './window/edit-menu'
+import { registerSpellcheckIpc } from './spellcheck/spellcheck-ipc'
+import { SpellcheckService } from './spellcheck/spellcheck-service'
+import { SpellWordStore } from './spellcheck/spell-words'
+import { readDictionary, WorkerRunner } from './spellcheck/worker-runner'
 import { registerChatWindowsIpc } from './window/chat-windows-ipc'
 import { handleFileProtocol, registerFileScheme, setRemoteImages, type RemoteImage } from './window/file-protocol'
 import { AppDialogs } from './window/app-dialogs'
@@ -377,6 +381,14 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   registerVoiceIpc(voice)
   app.on('will-quit', () => voice.dispose())
 
+  // Nexa's own spellchecker for the text fields of every window, and the app's menu of a right click.
+  const spellcheck = new SpellcheckService(new WorkerRunner(), new SpellWordStore(join(userDataDir, 'spellcheck.json')), readDictionary)
+  registerSpellcheckIpc(spellcheck)
+  // Words added to Chromium's dictionary before Nexa checked itself come over once.
+  void spellcheck.takeOver(() => session.defaultSession.listWordsInSpellCheckerDictionary())
+  registerEditMenuIpc()
+  app.on('will-quit', () => spellcheck.dispose())
+
   // The file panel beside the chat: the project's tree with git's view, and what the agents do to files.
   const files = new FileTreeService((path) => shell.trashItem(path))
   // The agents put Nexa in order (Einstellungen › Nexa-Werkzeuge › „Ordnen“); what can't be undone simply,
@@ -663,9 +675,9 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     return askingToQuit
   }
 
-  // One for all windows: the spellchecker belongs to the app's session.
-  applySpellcheck(settings.get().chat)
-  settings.on('changed', (next) => applySpellcheck(next.chat))
+  // One for all windows, in the languages of the settings.
+  spellcheck.configure(settings.get().chat, app.getPreferredSystemLanguages())
+  settings.on('changed', (next) => spellcheck.configure(next.chat, app.getPreferredSystemLanguages()))
 
   /** What every window of the app gets: the material and scale of the settings, its state, notifications. */
   const setUpWindow = (win: BrowserWindow) => {

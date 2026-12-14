@@ -15,8 +15,6 @@ interface FieldDef {
   readonly keywords?: string
   /** Only shown on Windows, e.g. what needs the window material. */
   readonly windowsOnly?: boolean
-  /** Not shown on macOS, where the system decides it (the spellchecker's languages). */
-  readonly notMac?: boolean
 }
 
 interface SectionDef {
@@ -365,7 +363,12 @@ const TREE = [
             keywords: 'Vorschläge Prompt Tab grau Eingabefeld nächster Schritt vorhersagen Claude Code',
           },
           { id: 'chat.spellcheck', label: 'Rechtschreibprüfung', keywords: 'Rechtschreibung Tippfehler Spellcheck unterstrichen rot Wörterbuch Korrektur Vorschläge Rechtsklick' },
-          { id: 'chat.spellcheckLanguages', label: 'Sprachen der Rechtschreibprüfung', keywords: 'Rechtschreibung Wörterbuch Deutsch Englisch Sprache Spellcheck', notMac: true },
+          { id: 'chat.spellcheckLanguages', label: 'Sprachen der Rechtschreibprüfung', keywords: 'Rechtschreibung Wörterbuch Deutsch Englisch Sprache Spellcheck' },
+          {
+            id: 'chat.spellcheckWords',
+            label: 'Eigenes Wörterbuch',
+            keywords: 'Rechtschreibung Wörter hinzufügen ignorieren Ausnahmen Fachbegriffe Namen Spellcheck Liste entfernen',
+          },
           { id: 'chat.shell', label: 'Shell für „!“', keywords: 'Ausrufezeichen Befehl Terminal Konsole PowerShell pwsh Git Bash cmd Kommandozeile Shell-Modus Startbefehle Dev-Server', windowsOnly: true },
           { id: 'chat.shellContinues', label: 'Nach „!“ weitermachen', keywords: 'Ausrufezeichen Befehl Shell-Modus Ausgabe Agent fortsetzen automatisch hab ich erledigt' },
         ],
@@ -594,7 +597,7 @@ export function settingsIndex(platform: string, claudeManagerData = true): Setti
         text: searchText(section.title, section.keywords, tab.label),
       })
       for (const field of section.fields ?? []) {
-        if ((field.windowsOnly && !windows) || (field.notMac && platform === 'darwin')) continue
+        if (field.windowsOnly && !windows) continue
         entries.push({
           id: field.id as SettingsAnchor,
           kind: 'field',

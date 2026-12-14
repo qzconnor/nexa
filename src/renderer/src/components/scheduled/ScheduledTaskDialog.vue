@@ -357,6 +357,7 @@ const accountDetail = (id: string) => {
           >
             <textarea
               id="task-prompt"
+              data-markdown
               v-model="form.prompt"
               rows="5"
               :maxlength="MAX_TASK_PROMPT"
