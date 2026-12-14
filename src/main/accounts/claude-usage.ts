@@ -26,7 +26,9 @@ const WINDOWS: [key: string, label: string, minutes: number, limitKind: string][
 /**
  * The limits from Anthropic's usage API, as the title bar shows them: the 5-hour window and the
  * week of all models first, the weekly windows of single models after. Newer answers carry `limits`,
- * older ones only the top-level windows; both are read.
+ * older ones only the top-level windows; both are read. Their values to one decimal (`*_precise`)
+ * where given: the whole percents beside them are rounded, and a chat's reading of the same moment
+ * would seem to go back from them.
  */
 export function parseClaudeUsage(raw: unknown): { windows: UsageWindow[]; limited: boolean } | null {
   if (!isPlainObject(raw)) return null
@@ -35,13 +37,13 @@ export function parseClaudeUsage(raw: unknown): { windows: UsageWindow[]; limite
   for (const [key, label, minutes, kind] of WINDOWS) {
     const legacy = isPlainObject(raw[key]) ? raw[key] : null
     const limit = limits.find((l) => l.kind === kind)
-    const percent = num(legacy?.utilization) ?? num(limit?.percent)
+    const percent = num(legacy?.utilization_precise) ?? num(legacy?.utilization) ?? num(limit?.percent_precise) ?? num(limit?.percent)
     if (percent === null) continue
     windows.push({ key, label, usedPercent: percent, resetsAt: time(legacy?.resets_at) ?? time(limit?.resets_at), windowMinutes: minutes })
   }
   for (const limit of limits) {
     const kind = typeof limit.kind === 'string' ? limit.kind : null
-    const percent = num(limit.percent)
+    const percent = num(limit.percent_precise) ?? num(limit.percent)
     if (!kind || percent === null || kind === 'session' || kind === 'weekly_all') continue
     const scope = isPlainObject(limit.scope) && isPlainObject(limit.scope.model) ? limit.scope.model : null
     const model = typeof scope?.display_name === 'string' ? scope.display_name : null

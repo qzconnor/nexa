@@ -293,6 +293,12 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   `percent`, `resets_at` und `scope.model.display_name`. Nur mit Browser-Login (nicht mit Setup-Token
   oder Key); 429 mit `retry-after`, Nexa wartet dann je Account. Ohne Browser-Login kommen die Limits wie
   bisher aus `rate_limit_event`.
+  - **Genauigkeit** (geprüft Dezember 2026): `utilization` und `percent` sind ganze, gerundete Prozent;
+    daneben stehen `utilization_precise` / `percent_precise` mit einer Nachkommastelle (63.9 zu 64).
+    `rate_limit_event` nennt in `rate_limit_info.unifiedWindows.<five_hour|seven_day>` die `utilization`
+    als Bruch mit zwei Stellen (0.64) und `resetsAt` in ganzen Sekunden, keine Fenster einzelner Modelle.
+    Beide Quellen weichen je nach Rundung und Zeitpunkt um einen Punkt ab; Nexa nimmt die genauen Werte
+    der API und lässt den Wert eines Chats ein Fenster derselben Periode nur anheben (`usage-merge.ts`).
 - **Turn am Limit**: `rate_limit_event` mit `rate_limit_info.status: "rejected"`, dann eine eigene Antwort
   von Claude Code (`assistant` mit `error: "rate_limit"`, Text wie „You've hit your limit · resets …“)
   und ein `result` mit `is_error`. Nexa markiert den Turn dann mit `limit` (Benachrichtigung „Limit
