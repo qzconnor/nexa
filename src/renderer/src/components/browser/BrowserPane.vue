@@ -506,7 +506,11 @@ onMounted(() => {
     focusContent,
     find: openFind,
     findAgain,
-    focusPage: () => view.value?.focus(),
+    focusPage: () => {
+      // A hidden page (no room in the window) can't take it: the keys would go to the window.
+      view.value?.focus()
+      return !!view.value && document.activeElement === view.value
+    },
     userClicked,
   })
   void browsers.loadLog(props.tab.id).catch(() => undefined)

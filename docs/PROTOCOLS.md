@@ -1346,6 +1346,15 @@ des Ladens. Antwortet der Server nie (ein hängender Dev-Server), endet das nie.
 Zeitlimit (`PageDriver.cdp`, 20 s), das Skript gegen Dialoge 2 s (kommt es später doch an, nimmt Nexa es
 wieder heraus), und ein Snapshot einer ladenden Seite sagt Claude, dass sie noch lädt, statt zu scheitern.
 
+**Tasten des Agenten** (`browser_press_key`, `browser_type`): `Input.dispatchKeyEvent` und
+`Input.insertText` gehen an das, was die Tastatur des Fensters hat, nicht an die Seite, an die der Befehl
+geht. Hat sie noch Nexas Fenster, landet Escape dort und hält den Agenten des Chats an, Text kommt in
+sein Eingabefeld. Darum fragt `PageDriver.takeKeyboard` vorher das Fenster, das die Seite zeigt
+(`event:browser-focus` mit einer Nummer): Es gibt dem `<webview>` den Fokus und antwortet mit
+`browser:focused`, ob er ihn hat. Erst dann gehen die Tasten hinaus; sagt es nein oder antwortet es nicht
+binnen 3 s (ein beschäftigtes Fenster brauchte länger als die früheren festen 50 ms), bekommt der Agent
+einen Fehler, und nichts wird gedrückt.
+
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,
 Codex `mcp_servers.nexa.command/args/env`, Antigravity CLI `{name, command, args, env: [{name, value}]}`

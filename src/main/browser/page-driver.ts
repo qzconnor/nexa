@@ -3,6 +3,7 @@ import { nativeImage, type NativeImage, type WebContents } from 'electron'
 import { FRAME_MARK_RE, frameError, indentLines, MAX_FRAME_DEPTH, parseRef, prefixRefs, type FrameRecord, type PageFrames } from './frames'
 import { keyEvents } from './keys'
 import { FRAME_MARK, MAX_SNAPSHOT_CHARS, pageCall, SCRIPT_WORLD } from './page-scripts'
+import { ToolError } from './tool-args'
 
 /** Pages Claude moves the mouse in right now, by how many of its mouse events are under way. */
 const claudesMice = new WeakMap<WebContents, number>()
@@ -93,12 +94,13 @@ export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 /** One page Claude drives: input through the DevTools protocol, reading through the scripts. */
 export class PageDriver {
   /**
-   * `focusView`: asks the window to give the page its keyboard (see `takeKeyboard`). `frames`: the
-   * page's frames of other sites, kept by the browser across actions; without it they aren't read.
+   * `focusView`: asks the window to give the page its keyboard, whether it has it then (see
+   * `takeKeyboard`). `frames`: the page's frames of other sites, kept by the browser across actions;
+   * without it they aren't read.
    */
   constructor(
     readonly contents: WebContents,
-    private readonly focusView?: () => void,
+    private readonly focusView?: () => Promise<boolean>,
     private readonly frames?: PageFrames,
   ) {}
 
@@ -463,12 +465,19 @@ export class PageDriver {
 
   /**
    * Keys only reach the page while its view has the window's keyboard (the page's own idea of focus,
-   * `isFocused`, says nothing about that); the window gives it back after the action.
+   * `isFocused`, says nothing about that); else they go to the window: Escape stopped the agent, text
+   * went into the chat's field. So nothing goes out until the window says the page has it; it gives it
+   * back after the action.
    */
   private async takeKeyboard(): Promise<void> {
     if (!this.focusView) return
-    this.focusView()
-    await delay(50)
+    if (!(await this.focusView())) {
+      throw new ToolError(
+        "The page couldn't take the keyboard just now (Nexa's window didn't hand it over), so nothing was pressed or typed: the keys would have gone to Nexa itself. Try again.",
+      )
+    }
+    // The window's answer can come before the browser knows of the focus.
+    await delay(30)
   }
 
   /** Waits until a navigation the last action started has loaded (at most `maxMs`). */

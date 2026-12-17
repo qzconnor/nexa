@@ -204,6 +204,7 @@ const api: NexaApi = {
     clearDownloads: () => invoke(BrowserInvoke.clearDownloads),
     answerLogin: (id, credentials) => invoke(BrowserInvoke.loginAnswer, id, credentials),
     watchFrames: (id, on) => invoke(BrowserInvoke.watchFrames, id, on),
+    focused: (request, ok) => invoke(BrowserInvoke.focused, request, ok),
     onTabs: (cb) => subscribe(BrowserEvent.tabs, cb),
     onShortcut: (cb) => subscribe(BrowserEvent.shortcut, cb),
     onOpenTab: (cb) => subscribe(BrowserEvent.openTab, cb),

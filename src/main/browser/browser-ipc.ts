@@ -66,6 +66,9 @@ export function registerBrowserIpc(tabs: BrowserTabs, control: BrowserControl, s
   handle(BrowserInvoke.loginAnswer, (_e, id: unknown, credentials: unknown) => browserLogins.answer(requireId(id, 'id'), credentialsOf(credentials)))
   const frames = new BrowserFrames((id) => control.pageOf(id))
   handle(BrowserInvoke.watchFrames, (event, id: unknown, on: unknown) => frames.watch(requireId(id, 'id'), event.sender, on === true))
+  handle(BrowserInvoke.focused, (_e, request: unknown, ok: unknown) => {
+    if (typeof request === 'number') control.focused(request, ok === true)
+  })
   // Other devices ask for one picture at a time; Remote Control lets them only for a chat they have open.
   const remoteFrames = new RemoteFrames<NativeImage>({
     watch: (id, listener, on) => frames.watch(id, listener, on),
@@ -88,6 +91,6 @@ export function registerBrowserIpc(tabs: BrowserTabs, control: BrowserControl, s
   control.on('activity', (id, activity) => broadcast(BrowserEvent.activity, id, activity))
   control.on('control', (id, state) => broadcast(BrowserEvent.control, id, state))
   control.on('highlight', (id, highlight) => broadcast(BrowserEvent.highlight, id, highlight))
-  control.on('focus', (id) => broadcast(BrowserEvent.focus, id))
+  control.on('focus', (id, request) => broadcast(BrowserEvent.focus, id, request))
   control.on('userClick', (id) => broadcast(BrowserEvent.userClick, id))
 }

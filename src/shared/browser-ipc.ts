@@ -37,6 +37,8 @@ export const BrowserInvoke = {
   clearDownloads: 'browser:clear-downloads',
   loginAnswer: 'browser:login-answer',
   watchFrames: 'browser:watch-frames',
+  /** The window's answer to `BrowserEvent.focus`: `[request, ok]`, whether the page has its keyboard now. */
+  focused: 'browser:focused',
   /**
    * Only for other devices (Remote Control), whose pictures go through the server: `[tabId, after]` →
    * `BrowserFrameUpdate | null`. One picture per ask, the next only once the device has the last, so a
@@ -65,7 +67,10 @@ export const BrowserEvent = {
   control: 'event:browser-control',
   /** Where an agent acts in the page right now. */
   highlight: 'event:browser-highlight',
-  /** The page needs the window's keyboard for an agent's keys. */
+  /**
+   * The page needs the window's keyboard for an agent's keys: `[tabId, request]`. The window that shows
+   * it answers with `BrowserInvoke.focused`, as keys go to the window itself while it keeps it.
+   */
   focus: 'event:browser-focus',
   /** The user clicked into a browser page, which the window doesn't see. */
   userClick: 'event:browser-user-click',
@@ -110,6 +115,8 @@ export interface BrowserApi {
   answerLogin(id: string, credentials: BrowserCredentials | null): Promise<void>
   /** Live pictures of a tab's page start or stop coming (`onFrame`); calls are counted per window. */
   watchFrames(id: string, on: boolean): Promise<void>
+  /** Answers `onFocus`: whether the page took the window's keyboard. */
+  focused(request: number, ok: boolean): Promise<void>
   onTabs(cb: (state: BrowserTabsState) => void): Unsubscribe
   onShortcut(cb: (shortcut: BrowserShortcut, contentsId: number | null) => void): Unsubscribe
   /** `background`: without the keyboard, like Chrome (middle click, Ctrl+click). */
@@ -120,8 +127,8 @@ export interface BrowserApi {
   onActivity(cb: (id: string, activity: BrowserActivity) => void): Unsubscribe
   onControl(cb: (id: string, control: BrowserControlState | null) => void): Unsubscribe
   onHighlight(cb: (id: string, highlight: BrowserHighlight) => void): Unsubscribe
-  /** The agent is about to type into the page: it needs the window's keyboard for a moment. */
-  onFocus(cb: (id: string) => void): Unsubscribe
+  /** The agent is about to type into the page: it needs the window's keyboard for a moment (answer: `focused`). */
+  onFocus(cb: (id: string, request: number) => void): Unsubscribe
   /** The user clicked into the page (the agent's clicks aside). */
   onUserClick(cb: (id: string) => void): Unsubscribe
   onFrame(cb: (id: string, frame: BrowserFrame) => void): Unsubscribe
