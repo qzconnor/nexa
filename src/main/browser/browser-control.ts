@@ -42,6 +42,11 @@ const LOG_LIMIT = 300
 const CONSOLE_LIMIT = 300
 /** How long the page may take to set up catching its dialogs before the action goes on without. */
 const DIALOG_SETUP_MS = 2000
+/**
+ * How long the window that shows a page may take to give it its keyboard: a busy window (a long chat
+ * drawing) took longer than a fixed wait, and the agent's keys went to the window instead.
+ */
+const KEYBOARD_WAIT_MS = 3000
 
 const PAGE_EVENT_LIMIT = 50
 /** Steps of a session's recording (browser_generate_test); older ones go. */
@@ -147,8 +152,8 @@ type Events = {
   control: [browserId: string, control: BrowserControlState | null]
   /** Where Claude acts in the page right now. */
   highlight: [browserId: string, highlight: BrowserHighlight]
-  /** The page needs the window's keyboard, for Claude's keys. */
-  focus: [browserId: string]
+  /** The page needs the window's keyboard, for Claude's keys; the window answers the request (`focused`). */
+  focus: [browserId: string, request: number]
   /** The user pressed the mouse in the page (not Claude): its part of the tab becomes the active one. */
   userClick: [browserId: string]
 }
@@ -160,6 +165,9 @@ export class BrowserControl extends TypedEmitter<Events> {
   private readonly listening = new WeakSet<WebContents>()
   /** What each chat's agent did in its browser, as steps of a Playwright test (browser_generate_test). */
   private readonly recordings = new Map<string, RecordedStep[]>()
+  /** Asks for a page's keyboard that wait for the window's answer, by their number. */
+  private readonly keyboardAsks = new Map<number, (ok: boolean) => void>()
+  private keyboardAsked = 0
 
   constructor(
     private readonly tabStore: BrowserTabs,
@@ -405,7 +413,7 @@ export class BrowserControl extends TypedEmitter<Events> {
       const contents = await this.contentsOf(browser)
       // A page that was hidden gets its size from the window first.
       if (!wasActive) await delay(300)
-      const page = new PageDriver(contents, () => this.emit('focus', browser.id), browser.frames)
+      const page = new PageDriver(contents, () => this.askKeyboard(browser.id), browser.frames)
       await this.ensureProtocol(browser, contents, page)
       if (browser.dialog && !step.whileDialog) {
         throw new ToolError(`${describeDialog(browser.dialog)} Answer it with browser_handle_dialog first.`)
@@ -437,6 +445,30 @@ export class BrowserControl extends TypedEmitter<Events> {
       this.scheduleIdle(browser)
       this.releaseDialogs(browser)
     }
+  }
+
+  /**
+   * Asks the window that shows the page to give it its keyboard: whether it has it now. Keys sent
+   * through the DevTools protocol go to what has the window's keyboard, so without it Escape would
+   * stop the chat's agent and typed text land in its field. No window answers in time: no.
+   */
+  private askKeyboard(browserId: string): Promise<boolean> {
+    const request = ++this.keyboardAsked
+    return new Promise((resolve) => {
+      const answer = (ok: boolean): void => {
+        clearTimeout(timer)
+        this.keyboardAsks.delete(request)
+        resolve(ok)
+      }
+      const timer = setTimeout(() => answer(false), KEYBOARD_WAIT_MS)
+      this.keyboardAsks.set(request, answer)
+      this.emit('focus', browserId, request)
+    })
+  }
+
+  /** The window's answer to `askKeyboard`; only the one that shows the page answers. */
+  focused(request: number, ok: boolean): void {
+    this.keyboardAsks.get(request)?.(ok)
   }
 
   /** Adds what an action recorded to its session's recording. */

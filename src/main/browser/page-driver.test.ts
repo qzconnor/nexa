@@ -45,6 +45,32 @@ describe('PageDriver.cdp', () => {
   })
 })
 
+describe('PageDriver keys', () => {
+  function page(hasKeyboard: boolean) {
+    const sendCommand = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}))
+    const focus = vi.fn(async () => hasKeyboard)
+    const driver = new PageDriver({ debugger: { sendCommand } } as unknown as WebContents, focus)
+    return { driver, sendCommand, focus }
+  }
+
+  it('presses once the window says the page has its keyboard', async () => {
+    const { driver, sendCommand, focus } = page(true)
+    await driver.press('Escape')
+    expect(focus).toHaveBeenCalledOnce()
+    expect(sendCommand.mock.calls.map(([method, params]) => [method, params?.key])).toEqual([
+      ['Input.dispatchKeyEvent', 'Escape'],
+      ['Input.dispatchKeyEvent', 'Escape'],
+    ])
+  })
+
+  it('sends nothing while the window keeps its keyboard: Escape would stop the agent, text land in the chat', async () => {
+    const { driver, sendCommand } = page(false)
+    await expect(driver.press('Escape')).rejects.toThrow("couldn't take the keyboard")
+    await expect(driver.insertText('Hallo')).rejects.toThrow("couldn't take the keyboard")
+    expect(sendCommand).not.toHaveBeenCalled()
+  })
+})
+
 describe('pageState', () => {
   const context = (loading: boolean, snapshot: () => Promise<string>) =>
     ({
