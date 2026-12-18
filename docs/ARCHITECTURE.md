@@ -1181,7 +1181,9 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
 - **Am Ende bleiben** (`useStickToBottom`): Der Chat folgt dem Neuen, bis der Nutzer nach oben scrollt
   (Mausrad nach oben, oder die Ansicht steht beim Scroll-Ereignis höher als zuvor, ohne dass der Inhalt
   schrumpfte). Wo die Ansicht beim Ereignis steht, entscheidet nicht: Bis es kommt, kann schon mehr
-  dazugekommen sein.
+  dazugekommen sein. Das Mausrad zählt nicht, wenn eine Box darin es nimmt (ein Diff, ein Codeblock, eine
+  Shell-Ausgabe, die noch nach oben kann). Der `ResizeObserver` misst den Inhalt mit Padding
+  (`border-box`): Der Platz unter dem Verlauf wächst mit Eingabefeld und Leisten darüber.
 - **Lange Chats** (`MessageList`): Gezeigt werden die neuesten 40 Blöcke, beim Hochscrollen je 40 ältere
   (ein `IntersectionObserver` am oberen Ende, 1200 px voraus), ohne dass der sichtbare Inhalt springt. Das
   Fenster hängt am ältesten gezeigten Block, neue kommen dazu. Der Chat eines anderen Geräts kommt nur mit
