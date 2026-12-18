@@ -178,6 +178,11 @@ export interface AgentItem extends ItemBase {
   activity?: string
   toolCount?: number
   background?: boolean
+  /**
+   * The CLI's own id of the agent (Claude Code: the id of its task). A `SendMessage` to it resumes the
+   * agent under this id, also in a later process.
+   */
+  taskId?: string
   startedAt: number
   endedAt?: number
 }

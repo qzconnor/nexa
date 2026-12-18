@@ -8,6 +8,7 @@ import type { CliConfigTarget } from '@shared/cli-config'
 import { folderKey, inFolder, movedPath } from '@shared/folders'
 import {
   PROVIDER_IDS,
+  type AgentItem,
   type ChatItem,
   type ChatOrigin,
   type ContextDetail,
@@ -241,6 +242,12 @@ function rewindDetail(files: number, failed: number): string {
 function mainTodos(items: readonly ChatItem[] | null | undefined): TodoEntry[] | undefined {
   const todo = items?.findLast((item) => item.kind === 'todo' && item.id === 'todo:main')
   return todo?.kind === 'todo' ? todo.entries : undefined
+}
+
+/** The chat's agents, for one that a run resumes (`RunOptions.agents`). */
+function chatAgents(items: readonly ChatItem[] | null | undefined): AgentItem[] | undefined {
+  const agents = items?.filter((item): item is AgentItem => item.kind === 'agent')
+  return agents?.length ? agents : undefined
 }
 
 /**
@@ -2225,6 +2232,7 @@ export class SessionService extends TypedEmitter<Events> {
           dirs: meta.dirs,
           promptSuggestions: this.settings().chat.promptSuggestions,
           todos: provider === 'claude' ? mainTodos(s.items) : undefined,
+          agents: provider === 'claude' ? chatAgents(s.items) : undefined,
           extraArgs: [...this.accounts.extraArgs(accountId), ...(meta.cliArgs?.[provider] ?? [])],
       })
       const run = await this.providers.get(provider).start(options, sink)

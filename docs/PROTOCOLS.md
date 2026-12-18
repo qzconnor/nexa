@@ -117,6 +117,16 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   der Turn endet, während der Agent weiterläuft. `task_progress` meldet Werkzeuge (`last_tool_name`,
   `usage.tool_uses`), `task_notification` das Ende (`status`, `summary` mit dem Bericht des Agents); danach
   setzt Claude Code den Hauptchat mit einem eigenen Turn fort.
+- **Fortgesetzte Agents** (2.1.341 mitgeschnitten): Ein Limit beendet laufende Agents mit `task_notification`
+  `status: "failed"` („Agent terminated early due to an API error: You've hit your … limit“). Die `task_id`
+  ist die `agentId`; `SendMessage { to: agentId }` setzt den Agent fort (Ergebnis `{"success":true,
+  "resumedAgentId": …}`), ebenso nach einem fertigen Agent. Danach kommt wieder `task_started` mit derselben
+  `task_id`, neuer `run_id`, `prompt` = Nachricht und `tool_use_id` = **ID des `SendMessage`**. Auch
+  `task_progress` und `task_notification` nennen ab da diese ID; die Nachrichten des Agents tragen weiter die
+  `parent_tool_use_id` des ursprünglichen `Agent`-Aufrufs. Nexa ordnet Task-Events deshalb über die `task_id`
+  zu (`AgentItem.taskId`) und setzt den Agent wieder auf „läuft“. Ein neuer Prozess (Accountwechsel,
+  Neustart) bekommt die Agents des Chats über `RunOptions.agents`; Agents aus Chats vor `taskId` findet er
+  über `description` und `subagent_type`.
 - **Shells** (Bash, auch im Vordergrund) sind Tasks: `system/task_started` mit `task_type: "local_bash"`,
   `tool_use_id` und `is_backgrounded`. Im Hintergrund kommt das `tool_result` sofort („Command running in
   background with ID: … Output is being written to: …“), das Ende später: `task_updated`
@@ -249,7 +259,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   neuer Run übernimmt sie aus dem Chat (`RunOptions.todos`), damit `TaskUpdate` nach einem Neustart
   greift. Die Formate stammen aus dem Quelltext, ein echter Aufruf lag nicht vor (ungeprüft).
 - **Agents untereinander**: `SendMessage { to, summary?, message }` zeigt Nexa als „Nachricht an <to>“ mit
-  dem Text (`ToolItem.text`), `ListAgents {}` als „Agenten auflisten“. `SubagentHandback { message }`
+  dem Text (`ToolItem.text`), an einen bekannten Agent als „Nachricht an „<description>““, `ListAgents {}` als „Agenten auflisten“. `SubagentHandback { message }`
   (ein Subagent übergibt seinen Bericht, Ergebnis `{"success":true,"message":"Report delivered to your
   caller."}`) blendet Nexa aus: Derselbe Bericht ist das Ergebnis des Agents auf seiner Karte.
 

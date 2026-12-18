@@ -156,6 +156,11 @@ export function claudeArgs(options: RunOptions): string[] {
   return args
 }
 
+/** The title of a `SendMessage` to an agent. */
+function recipientTitle(agent: AgentItem): string {
+  return `Nachricht an „${agent.description || agent.agentType}“`
+}
+
 /**
  * One Claude Code process in `-p` mode with stream-json in and out. Maps its stream onto Nexa's
  * chat items and answers its control requests (permissions, AskUserQuestion, plans, elicitations)
@@ -167,7 +172,10 @@ export class ClaudeRun implements AgentRun {
   private readonly tools = new Map<string, ToolItem | AgentItem>()
   private readonly interactions = new Map<string, OpenInteraction>()
   private readonly pending = new Map<string, { resolve: (value: Json) => void; reject: (error: Error) => void }>()
-  /** Agents by the id of their task, for the task events of background agents. */
+  /**
+   * Agents and shells by the id of their task, for the task events of the background. An agent that a
+   * `SendMessage` resumes keeps its task id; its events then name the `SendMessage` as their tool.
+   */
   private readonly tasks = new Map<string, string>()
   /** The files Claude Code writes its shells' output to, by task id (see shellOutput). */
   private readonly outputFiles = new Map<string, string>()
@@ -220,6 +228,12 @@ export class ClaudeRun implements AgentRun {
     this.suggestions = options.promptSuggestions ?? false
     this.hostPath = options.hostPath ?? ((path) => path)
     this.taskList.seed(options.todos)
+    // The chat's agents from earlier processes: one may be resumed (resumedAgent), its work comes under
+    // the call that started it.
+    for (const agent of options.agents ?? []) {
+      this.tools.set(agent.id, agent)
+      if (agent.taskId) this.tasks.set(agent.taskId, agent.id)
+    }
     this.process = new JsonlProcess(launch, {
       onMessage: (m) => this.onMessage(m),
       onExit: (code, stderr) => this.onExit(code, stderr),
@@ -717,6 +731,8 @@ export class ClaudeRun implements AgentRun {
       return
     }
     const view = viewOfClaudeTool(name, input)
+    // A message to an agent names it by what it does, not by its id.
+    const recipient = name === 'SendMessage' ? this.tools.get(this.tasks.get(str(input.to) ?? '') ?? '') : undefined
     const tool: ToolItem = {
       kind: 'tool',
       id,
@@ -725,7 +741,7 @@ export class ClaudeRun implements AgentRun {
       parentId,
       tool: view.tool,
       name,
-      title: view.title,
+      title: recipient?.kind === 'agent' ? recipientTitle(recipient) : view.title,
       detail: view.detail,
       text: view.text,
       input,
@@ -897,17 +913,22 @@ export class ClaudeRun implements AgentRun {
       case 'task_started': {
         const toolId = str(m.tool_use_id)
         if (!toolId || typeof m.task_id !== 'string') return
-        this.tasks.set(m.task_id, toolId)
         const tool = this.tools.get(toolId)
+        if (tool?.kind !== 'agent' && m.task_type === 'local_agent') {
+          const resumed = this.resumedAgent(m.task_id, m)
+          if (resumed) return this.resumeAgent(resumed, m.task_id, tool)
+        }
+        this.tasks.set(m.task_id, toolId)
         // A shell (Bash, also in the foreground): its process gets an id to read and stop it by.
         if (tool?.kind === 'tool' && (m.task_type === 'local_bash' || tool.tool === 'bash')) {
           const background = m.is_backgrounded === true || (isPlainObject(tool.input) && tool.input.run_in_background === true)
           this.putShell(tool, { taskId: m.task_id, background, status: 'running' })
         }
         // Claude Code runs agents in the background unless told otherwise: its call returns at once
-        // („Async agent launched“), the agent works on until its task_notification.
-        if (tool?.kind === 'agent' && m.is_backgrounded === true && !tool.background) {
-          const next: AgentItem = { ...tool, background: true }
+        // („Async agent launched“), the agent works on until its task_notification. Its task id is
+        // what a later SendMessage resumes it by.
+        if (tool?.kind === 'agent' && (tool.taskId !== m.task_id || (m.is_backgrounded === true && !tool.background))) {
+          const next: AgentItem = { ...tool, taskId: m.task_id, ...(m.is_backgrounded === true ? { background: true } : {}) }
           this.tools.set(tool.id, next)
           this.sink.item(next)
         }
@@ -946,8 +967,7 @@ export class ClaudeRun implements AgentRun {
         return
       }
       case 'task_progress': {
-        const toolId = str(m.tool_use_id) ?? (typeof m.task_id === 'string' ? this.tasks.get(m.task_id) : undefined)
-        const agent = toolId ? this.tools.get(toolId) : undefined
+        const agent = this.taskItem(m)
         if (agent?.kind !== 'agent') return
         const usage = isPlainObject(m.usage) ? m.usage : {}
         const next: AgentItem = {
@@ -962,8 +982,7 @@ export class ClaudeRun implements AgentRun {
       }
       case 'task_notification': {
         if (typeof m.task_id === 'string' && str(m.output_file)) this.outputFiles.set(m.task_id, this.hostPath(m.output_file as string))
-        const toolId = str(m.tool_use_id) ?? (typeof m.task_id === 'string' ? this.tasks.get(m.task_id) : undefined)
-        const agent = toolId ? this.tools.get(toolId) : undefined
+        const agent = this.taskItem(m)
         if (agent?.kind === 'tool' && agent.shell) {
           const status = m.status === 'failed' ? 'error' : m.status === 'stopped' ? 'stopped' : 'done'
           this.putShell(agent, { ...agent.shell, status, endedAt: agent.shell.endedAt ?? Date.now() })
@@ -976,6 +995,52 @@ export class ClaudeRun implements AgentRun {
         this.sink.item(next)
         return
       }
+    }
+  }
+
+  /**
+   * The agent or shell a task event is about: by its task, since a resumed agent's events name the
+   * `SendMessage` that resumed it, not the call that started it.
+   */
+  private taskItem(m: Json): ToolItem | AgentItem | undefined {
+    const byTask = typeof m.task_id === 'string' ? this.tasks.get(m.task_id) : undefined
+    return this.tools.get(byTask ?? str(m.tool_use_id) ?? '')
+  }
+
+  /**
+   * The agent a `SendMessage` resumes (its task started again): by its task id, or, in a chat from
+   * before agents kept it, the last one of the same description and type that isn't at work.
+   */
+  private resumedAgent(taskId: string, m: Json): AgentItem | undefined {
+    const known = this.tools.get(this.tasks.get(taskId) ?? '')
+    if (known?.kind === 'agent') return known
+    const description = str(m.description)
+    const type = str(m.subagent_type)
+    if (!description) return undefined
+    let found: AgentItem | undefined
+    for (const item of this.tools.values()) {
+      if (item.kind === 'agent' && !item.taskId && item.status !== 'running' && item.description === description && (!type || item.agentType === type)) found = item
+    }
+    return found
+  }
+
+  /**
+   * An agent at work again, e.g. after a limit had stopped it: in the background, until its next
+   * task_notification. Its time counts from here, a limit may have kept it waiting for hours.
+   */
+  private resumeAgent(agent: AgentItem, taskId: string, by: ToolItem | AgentItem | undefined): void {
+    this.tasks.set(taskId, agent.id)
+    const next: AgentItem =
+      agent.status === 'running'
+        ? { ...agent, taskId }
+        : { ...agent, taskId, status: 'running', background: true, startedAt: Date.now(), endedAt: undefined, result: undefined, activity: undefined }
+    this.tools.set(agent.id, next)
+    this.sink.item(next)
+    // A chat from before agents kept their task id: its SendMessage named the agent by the id alone.
+    if (by?.kind === 'tool' && by.name === 'SendMessage' && by.title !== recipientTitle(next)) {
+      const named: ToolItem = { ...by, title: recipientTitle(next) }
+      this.tools.set(by.id, named)
+      this.sink.item(named)
     }
   }
 

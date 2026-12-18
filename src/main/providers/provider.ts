@@ -1,4 +1,4 @@
-import type { ChatItem, ContextDetail, InteractionResponse, PermissionMode, ProviderId, SessionRuntime, TodoEntry } from '@shared/chat'
+import type { AgentItem, ChatItem, ContextDetail, InteractionResponse, PermissionMode, ProviderId, SessionRuntime, TodoEntry } from '@shared/chat'
 import type { McpAppToolResult, McpToolUi } from '@shared/mcp-apps'
 import type {
   CommandOption,
@@ -110,6 +110,11 @@ export interface RunOptions {
   promptSuggestions?: boolean
   /** Claude: the chat's task list as it shows it, so that its task tools change it by id. */
   todos?: TodoEntry[]
+  /**
+   * Claude: the chat's agents, for one that a `SendMessage` resumes: its work comes under the call that
+   * started it, which a later process didn't see.
+   */
+  agents?: AgentItem[]
   /**
    * A path the CLI names, as Nexa reaches it: for a CLI in WSL `/home/me/x` is
    * `\\wsl.localhost\<distro>\home\me\x` (wsl/wsl-run.ts). Missing: the CLI's paths are Nexa's.

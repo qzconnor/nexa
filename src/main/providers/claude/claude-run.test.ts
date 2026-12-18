@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatItem, SessionRuntime } from '@shared/chat'
+import type { AgentItem, ChatItem, SessionRuntime } from '@shared/chat'
 import type { CliLaunch } from '../cli-binary'
 import type { JsonlProcessOptions } from '../jsonl-process'
 import type { RunOptions, RunSink } from '../provider'
@@ -331,6 +331,87 @@ describe('ClaudeRun prompt suggestions', () => {
     await run.setPromptSuggestions(false)
     expect(runtime.suggestion).toBeUndefined()
     expect(requests('set_prompt_suggestions_paused').at(-1)).toMatchObject({ paused: true })
+  })
+})
+
+describe('ClaudeRun resumed agents', () => {
+  let items: Map<string, ChatItem>
+  const stream = (message: unknown) => fake.options!.onMessage(message)
+  const start = (agents?: AgentItem[]) => {
+    fake.written = []
+    items = new Map()
+    const sink: RunSink = {
+      item: (item) => void items.set(item.id, item),
+      delta: () => {},
+      runtime: () => {},
+      cliSession: () => {},
+      usage: () => {},
+      taken: () => {},
+      exited: () => {},
+    }
+    return new ClaudeRun(binary, { ...options, agents }, sink)
+  }
+  const agent = (id: string) => items.get(id) as AgentItem
+  // As Claude Code 2.1.341 streams them: a SendMessage resumes the agent's task, whose events then
+  // name the SendMessage; the agent's own work still names the call that started it.
+  const sendMessage = (id: string, to: string) =>
+    stream({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to, summary: 'Go on', message: 'Resume where you stopped.' } }] } })
+  const taskStarted = (taskId: string, toolId: string, description = 'Sync') =>
+    stream({ type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: toolId, description, subagent_type: 'general-purpose', is_backgrounded: true, task_type: 'local_agent' })
+
+  it('works on an agent a SendMessage resumed after a limit stopped it', () => {
+    start()
+    stream({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'agent-1', name: 'Agent', input: { description: 'Sync', subagent_type: 'general-purpose', prompt: 'Sync it' } }] } })
+    taskStarted('a1', 'agent-1')
+    expect(agent('agent-1')).toMatchObject({ taskId: 'a1', background: true, status: 'running' })
+    stream({ type: 'system', subtype: 'task_notification', task_id: 'a1', tool_use_id: 'agent-1', status: 'failed', summary: 'Agent terminated early due to an API error' })
+    expect(agent('agent-1').status).toBe('error')
+
+    sendMessage('send-1', 'a1')
+    expect(items.get('send-1')).toMatchObject({ title: 'Nachricht an „Sync“' })
+    taskStarted('a1', 'send-1')
+    expect(agent('agent-1')).toMatchObject({ status: 'running', result: undefined, endedAt: undefined })
+    stream({ type: 'assistant', parent_tool_use_id: 'agent-1', message: { id: 'm2', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'git status' } }] } })
+    expect(agent('agent-1')).toMatchObject({ status: 'running', toolCount: 1 })
+    stream({ type: 'system', subtype: 'task_progress', task_id: 'a1', tool_use_id: 'send-1', usage: { tool_uses: 4 } })
+    expect(agent('agent-1').toolCount).toBe(4)
+    stream({ type: 'system', subtype: 'task_notification', task_id: 'a1', tool_use_id: 'send-1', status: 'completed', summary: 'Done' })
+    expect(agent('agent-1')).toMatchObject({ status: 'done', result: 'Done' })
+    expect(items.get('send-1')).toMatchObject({ kind: 'tool', name: 'SendMessage' })
+  })
+
+  it('finds the agent in a later process, e.g. after a switch of account', () => {
+    const earlier: AgentItem = { kind: 'agent', id: 'agent-1', ts: 1, provider: 'claude', agentType: 'general-purpose', description: 'Sync', status: 'stopped', background: true, taskId: 'a1', startedAt: 1, endedAt: 2 }
+    start([earlier])
+    sendMessage('send-1', 'a1')
+    taskStarted('a1', 'send-1')
+    expect(agent('agent-1')).toMatchObject({ status: 'running', taskId: 'a1' })
+    // Done once it left the background, also without its own notification.
+    stream({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+    expect(agent('agent-1').status).toBe('done')
+  })
+
+  it('finds an agent of a chat from before agents kept their task id by its description', () => {
+    const base = { kind: 'agent', provider: 'claude', agentType: 'general-purpose', status: 'error', background: true, startedAt: 1 } as const
+    start([
+      { ...base, id: 'agent-1', ts: 1, description: 'Sync' },
+      { ...base, id: 'agent-2', ts: 2, description: 'Hub' },
+      { ...base, id: 'agent-3', ts: 3, description: 'Sync', status: 'running' },
+    ])
+    sendMessage('send-1', 'a9')
+    taskStarted('a9', 'send-1', 'Sync')
+    // The one at work isn't the one resumed.
+    expect(agent('agent-1')).toMatchObject({ status: 'running', taskId: 'a9' })
+    expect(items.has('agent-2')).toBe(false)
+    expect(items.get('send-1')).toMatchObject({ title: 'Nachricht an „Sync“' })
+  })
+
+  it('leaves a SendMessage to an agent it doesn’t know as it was', () => {
+    start()
+    sendMessage('send-1', 'a7')
+    taskStarted('a7', 'send-1', 'Unknown')
+    stream({ type: 'system', subtype: 'task_notification', task_id: 'a7', tool_use_id: 'send-1', status: 'completed' })
+    expect([...items.values()].map((i) => i.kind)).toEqual(['tool'])
   })
 })
 
