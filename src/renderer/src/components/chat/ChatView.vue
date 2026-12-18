@@ -595,6 +595,16 @@ watch(
   () => ui.findRequest,
   () => openFind(),
 )
+// The usage page asked for a prompt of this chat: there, once its items are in.
+watch(
+  () => [ui.promptRequest, meta.value?.id, chat.value?.loaded] as const,
+  ([request, id, loaded]) => {
+    if (!request || request.sessionId !== id || !loaded) return
+    ui.promptRequest = null
+    void nextTick(() => jumpToPrompt(request.promptId))
+  },
+  { immediate: true },
+)
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   // Taken by what has the keyboard (the browser's page search, a dialog's own), or the chat is covered.

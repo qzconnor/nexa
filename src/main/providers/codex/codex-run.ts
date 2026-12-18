@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AgentItem, AgentStatus, InteractionItem, InteractionRequest, InteractionResponse, PermissionMode, PermissionOption, ToolItem } from '@shared/chat'
+import type { AgentItem, AgentStatus, InteractionItem, InteractionRequest, InteractionResponse, PermissionMode, PermissionOption, ToolItem, TurnItem } from '@shared/chat'
 import { compactionNotice } from '@shared/chat'
 import type { CommandOption } from '@shared/types'
 import { firstLine, isPlainObject } from '@shared/utils'
@@ -110,6 +110,12 @@ export class CodexRun implements AgentRun {
   /** The added folders went with a turn's sandbox policy; the thread keeps it from then on. */
   private dirsSent = false
   private lastTokens: { input: number; output: number } | null = null
+  /**
+   * The thread's tokens so far (`tokenUsage.total`), and as they stood when the turn began: the turn's
+   * own are the difference. `last` is only the turn's last request.
+   */
+  private threadTokens: TokenCount | null = null
+  private turnBase: TokenCount | null = null
   /** What the conversation took up in the context at the last request, for the size before a compaction. */
   private contextUsed: number | undefined
   private compacting: { since: number; before: number | undefined } | null = null
@@ -340,6 +346,7 @@ export class CodexRun implements AgentRun {
         const turn = isPlainObject(params.turn) ? params.turn : {}
         if (isMain) {
           this.turnId = str(turn.id) ?? this.turnId
+          if (this.turnStartedAt === null) this.turnBase = this.threadTokens
           this.turnStartedAt ??= Date.now()
           this.sink.runtime({ status: 'running', turnStartedAt: this.turnStartedAt })
         } else this.setAgent(parentId, { status: 'running' })
@@ -397,6 +404,13 @@ export class CodexRun implements AgentRun {
         const input = typeof last.inputTokens === 'number' ? last.inputTokens : 0
         const output = typeof last.outputTokens === 'number' ? last.outputTokens : 0
         this.lastTokens = { input, output }
+        const total = tokenCountOf(usage.total)
+        if (total) {
+          // A turn that began before the thread's first count (a resumed thread): it stood at the total
+          // before this request.
+          if (this.turnStartedAt !== null && !this.turnBase) this.turnBase = subtractTokens(total, tokenCountOf(last) ?? { input: 0, cached: 0, output: 0 })
+          this.threadTokens = total
+        }
         // The compaction itself reports a request without tokens.
         if (input + output > 0) this.contextUsed = input + output
         if (typeof usage.modelContextWindow === 'number') this.sink.runtime({ context: { used: input + output, window: usage.modelContextWindow } })
@@ -586,7 +600,12 @@ export class CodexRun implements AgentRun {
 
   private onTurnCompleted(params: Json): void {
     const turn = isPlainObject(params.turn) ? params.turn : {}
-    const item = codexTurnItem(turn, { inputTokens: this.lastTokens?.input, outputTokens: this.lastTokens?.output, model: this.model })
+    const own = this.threadTokens && this.turnBase ? subtractTokens(this.threadTokens, this.turnBase) : null
+    const tokens: Partial<TurnItem> = own
+      ? { inputTokens: own.input || undefined, outputTokens: own.output || undefined, ...(own.input ? { cacheReadTokens: own.cached } : {}) }
+      : { inputTokens: this.lastTokens?.input, outputTokens: this.lastTokens?.output }
+    this.turnBase = null
+    const item = codexTurnItem(turn, { ...tokens, model: this.model })
     item.durationMs ??= this.turnStartedAt ? Date.now() - this.turnStartedAt : undefined
     this.cancelOpen()
     this.finishRunning(item.status === 'interrupted')
@@ -756,4 +775,22 @@ function answerFor(request: CodexServerRequest, response: InteractionResponse): 
         : { action: 'cancel', content: null, _meta: null }
   }
   return {}
+}
+
+interface TokenCount {
+  input: number
+  /** Of `input`: read from the prompt cache. */
+  cached: number
+  output: number
+}
+
+/** A token count of Codex (`TokenUsageBreakdown`); null when it isn't one. */
+function tokenCountOf(value: unknown): TokenCount | null {
+  if (!isPlainObject(value) || typeof value.inputTokens !== 'number') return null
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return { input: num(value.inputTokens), cached: num(value.cachedInputTokens), output: num(value.outputTokens) }
+}
+
+function subtractTokens(a: TokenCount, b: TokenCount): TokenCount {
+  return { input: Math.max(0, a.input - b.input), cached: Math.max(0, a.cached - b.cached), output: Math.max(0, a.output - b.output) }
 }

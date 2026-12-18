@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCwIcon } from '@lucide/vue'
+import { ChartColumnIcon, RefreshCwIcon } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { identityLabel, planLabel } from '@shared/accounts'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
@@ -20,11 +20,13 @@ import { clampPercent, usageFillClass, usageLevel, usageTextClass } from '@/lib/
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
 import { useProvidersStore } from '@/stores/providers'
+import { useUiStore } from '@/stores/ui'
 import SettingsSection from './SettingsSection.vue'
 
 /** Usage of every CLI: the plan limits of each of its accounts, and what Nexa's chats used per day. */
 const providers = useProvidersStore()
 const accounts = useAccountsStore()
+const ui = useUiStore()
 const now = useClock(30_000)
 const stats = ref<UsageStats | null>(null)
 const loading = ref(false)
@@ -44,6 +46,12 @@ async function load(everything = false): Promise<void> {
   loading.value = false
 }
 onMounted(() => load())
+
+/** The usage page: everything in detail, with forecasts and the sources of the tokens. */
+function openDashboard(): void {
+  ui.settingsOpen = false
+  ui.view = 'usage'
+}
 
 const CARDS = {
   claude: { anchor: 'usage.claude', description: 'Limits je Account und was Nexas Chats in 30 Tagen verbraucht haben.' },
@@ -136,6 +144,12 @@ const chart = computed(() => {
     </SettingsSection>
 
     <SettingsSection anchor="usage.days" title="Tokens pro Tag" description="Ein- und Ausgabe aller Chats in Nexa, letzte 30 Tage.">
+      <template #actions>
+        <Button variant="ghost" size="sm" @click="openDashboard">
+          <ChartColumnIcon data-icon="inline-start" />
+          Dashboard öffnen
+        </Button>
+      </template>
       <RenderBlock v-if="chart" :spec="chart" />
       <p v-else-if="stats" class="text-sm text-muted-foreground">Noch keine Chats in den letzten 30 Tagen.</p>
       <Skeleton v-else :class="cn('h-64 w-full', !slow && 'invisible')" />

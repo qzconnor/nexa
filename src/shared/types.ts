@@ -380,16 +380,52 @@ export interface UsageWindow {
   forecast?: UsageForecast | null
 }
 
-/** Where a usage window heads at the current pace (see `src/shared/usage-forecast.ts`). */
+/**
+ * Where a usage window heads (see `src/shared/usage-forecast.ts`): an estimate from the readings, which
+ * are measured. The fields after `basis` came with the adaptive forecast.
+ */
 export interface UsageForecast {
   /** When it reaches 100 % (ms), if before the reset. */
   exhaustsAt: number | null
   /** How full it is at the reset at this pace, may be above 100. */
   atReset: number
-  /** Percentage points per hour. */
+  /** Percentage points per hour, over the next hour. */
   ratePerHour: number
-  /** `recent`: from the readings of the last while; `window`: the average since the window began. */
-  basis: 'recent' | 'window'
+  /**
+   * `adaptive`: the weighted pace of several horizons; `window`: only the average since the window
+   * began; `recent`: the pace of the last while (forecasts before the adaptive one).
+   */
+  basis: 'adaptive' | 'recent' | 'window'
+  /** The range 80 % of outcomes fall into: the limit's time (null: not before the reset) and the use at the reset. */
+  range?: { early: number | null; late: number | null; atResetLow: number; atResetHigh: number }
+  trend?: 'rising' | 'steady' | 'falling' | 'idle'
+  reliability?: 'high' | 'medium' | 'low'
+  /** A single spike of use was damped. */
+  spike?: boolean
+  /** The pace follows the user's usual hours of the week. */
+  seasonal?: boolean
+  /** The pace of each horizon and its weight in the adaptive one. */
+  horizons?: ForecastHorizon[]
+  /** The other scenarios: the current pace unchanged, the usual pace of these hours. */
+  scenarios?: { current: ForecastScenario; usual?: ForecastScenario }
+  /** How far off the forecast was in the backtest over past windows: mean miss in points, `leadMs` ahead. */
+  accuracy?: { mae: number; samples: number; leadMs: number }
+  /** The reading it starts from. */
+  at?: number
+}
+
+export interface ForecastHorizon {
+  key: '1m' | '5m' | '15m' | '1h' | '24h' | 'window'
+  /** Null: the horizon reaches back before the window began. */
+  ratePerHour: number | null
+  /** Its share of the adaptive pace, 0–1. */
+  weight: number
+}
+
+export interface ForecastScenario {
+  ratePerHour: number
+  exhaustsAt: number | null
+  atReset: number
 }
 
 export interface ProviderUsage {

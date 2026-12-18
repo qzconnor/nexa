@@ -441,6 +441,7 @@ export class ClaudeRun implements AgentRun {
     this.lastDetail = detail
     this.lastContext = detail.used
     this.sink.runtime({ context: { used: detail.used, window: detail.window } })
+    this.sink.contextDetail?.(detail)
     return detail
   }
 
@@ -981,7 +982,9 @@ export class ClaudeRun implements AgentRun {
   private onResult(m: Json): void {
     const usage = isPlainObject(m.usage) ? m.usage : {}
     const num = (v: unknown) => (typeof v === 'number' ? v : 0)
-    const input = num(usage.input_tokens) + num(usage.cache_creation_input_tokens) + num(usage.cache_read_input_tokens)
+    const cacheRead = num(usage.cache_read_input_tokens)
+    const cacheWrite = num(usage.cache_creation_input_tokens)
+    const input = num(usage.input_tokens) + cacheWrite + cacheRead
     const output = num(usage.output_tokens)
     const modelUsage = isPlainObject(m.modelUsage) ? m.modelUsage : {}
     const ofModel = this.model && isPlainObject(modelUsage[this.model]) ? (modelUsage[this.model] as Json) : (Object.values(modelUsage).find(isPlainObject) as Json | undefined)
@@ -1004,6 +1007,7 @@ export class ClaudeRun implements AgentRun {
       costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : undefined,
       inputTokens: input,
       outputTokens: output,
+      ...(input ? { cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite } : {}),
       model: this.model,
       error: errorText,
       // A gateway's budget comes as a plain API error (Requesty: 412), without a sign of its own.

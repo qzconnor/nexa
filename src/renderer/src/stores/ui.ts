@@ -8,9 +8,9 @@ import { isChatWindow } from '@/lib/chat-window'
 import type { SettingsAnchor } from '@/lib/settings-index'
 import { useChatWindowsStore } from './chat-windows'
 
-export type MainView = 'chat' | 'home' | 'inbox' | 'artifacts' | 'scheduled'
+export type MainView = 'chat' | 'home' | 'inbox' | 'artifacts' | 'scheduled' | 'usage'
 /** The pages of the sidebar's buttons, in place of a chat or the start page. */
-export const PAGE_VIEWS: readonly MainView[] = ['inbox', 'artifacts', 'scheduled']
+export const PAGE_VIEWS: readonly MainView[] = ['inbox', 'artifacts', 'scheduled', 'usage']
 export type SettingsSection =
   | 'general'
   | 'appearance'
@@ -239,6 +239,12 @@ export const useUiStore = defineStore('ui', () => {
     settingsSection.value = section
   }
 
+  /**
+   * A prompt the chat is to glide to once it shows that chat (the usage page opens a chat where a call
+   * or message came from); the chat clears it. `at`: the same prompt asked for again.
+   */
+  const promptRequest = ref<{ sessionId: string; promptId: string; at: number } | null>(null)
+
   /** Counts the requests for the search in the open chat (from the quick open); the chat opens it. */
   const findRequest = ref(0)
   function findInChat(): void {
@@ -320,6 +326,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleLiveFold,
     openLive,
     sidebarReveal,
+    promptRequest,
     pinnedOrder,
     arrangePinned,
     forgetPinned,

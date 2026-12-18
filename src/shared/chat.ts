@@ -272,6 +272,8 @@ export interface InteractionItem extends ItemBase {
   response?: InteractionResponse
   /** The tool call it is about. */
   toolItemId?: string
+  /** When it was answered or cancelled (set by Nexa since the usage page): how long the turn waited for the user. */
+  endedAt?: number
 }
 
 export interface TodoEntry {
@@ -342,9 +344,17 @@ export interface TurnItem extends ItemBase {
   status: 'done' | 'error' | 'interrupted'
   durationMs?: number
   costUsd?: number
+  /** All input of the turn's requests, also what came from the prompt cache. */
   inputTokens?: number
   outputTokens?: number
+  /** Of `inputTokens`: read from the prompt cache, and written to it (Claude); unset where the CLI doesn't say. */
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
   model?: string
+  /** The account the turn ran with (set by Nexa since the usage page; older turns have none). */
+  accountId?: string
+  /** The context at the turn's end as the CLI counted it; with its parts where the CLI tells them (Claude). */
+  context?: TurnContext
   error?: string
   /**
    * It stopped at a limit of the account: the CLI refuses work until the limit resets, or the account
@@ -353,6 +363,31 @@ export interface TurnItem extends ItemBase {
   limit?: boolean
   /** What the turn's prompt changed in the chat's folders (Nexa's checkpoints); unset when nothing. */
   fileChanges?: FileChangeSummary
+}
+
+/** What filled the context at the end of a turn (`ContextDetail` without what is free). */
+export interface TurnContext {
+  used: number
+  window: number
+  /** Tokens by the CLI's id of the part (`system_prompt`, `messages`, `memory_files` …). */
+  parts?: Record<string, number>
+  mcpServers?: ContextEntry[]
+  agents?: ContextEntry[]
+  memoryFiles?: ContextEntry[]
+}
+
+/** The context of a turn from the CLI's count of it. */
+export function turnContextOf(detail: ContextDetail): TurnContext {
+  const parts: Record<string, number> = {}
+  for (const part of detail.parts) if (part.kind === 'used') parts[part.id] = part.tokens
+  return {
+    used: detail.used,
+    window: detail.window,
+    parts,
+    ...(detail.mcpServers ? { mcpServers: detail.mcpServers } : {}),
+    ...(detail.agents ? { agents: detail.agents } : {}),
+    ...(detail.memoryFiles ? { memoryFiles: detail.memoryFiles } : {}),
+  }
 }
 
 export type ChatItem =

@@ -57,6 +57,8 @@ import { CliConfigService } from './services/cli-config-service'
 import { registerCliConfigIpc } from './services/cli-config-ipc'
 import { ProjectService } from './services/project-service'
 import { ProviderService } from './services/provider-service'
+import { UsageDashboards } from './services/usage-dashboards'
+import { registerUsageIpc } from './services/usage-ipc'
 import { UsageSamples } from './services/usage-samples'
 import { NotificationService } from './services/notification-service'
 import { MAX_CHAT_CHAIN, SessionService } from './services/session-service'
@@ -317,6 +319,9 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   const startCommands = new StartCommands(projects, (command) => shellLaunch(settings.get().chat.shell, command))
   projects.on('changed', (list) => startCommands.projectsChanged(list))
   registerStartCommandsIpc(startCommands)
+  // The usage page: the chats' turns by source, the context of a chat, the limits' curves and the views.
+  providers.countActiveChats((accountId) => sessions.activeChats(accountId))
+  registerUsageIpc(sessions, providers, new UsageDashboards(join(userDataDir, 'usage-dashboards.json')))
   // The user's terminals beside the chats: the shell of the settings in the chat's folder, as its account.
   const terminals = new Terminals((sessionId) => {
     const { cwd, accountId } = sessions.terminalTarget(sessionId)

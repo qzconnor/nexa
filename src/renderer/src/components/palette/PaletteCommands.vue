@@ -5,6 +5,7 @@ import {
   ArrowRightLeftIcon,
   BrushCleaningIcon,
   CalendarClockIcon,
+  ChartColumnIcon,
   CalendarPlusIcon,
   CircleStopIcon,
   CopyIcon,
@@ -255,6 +256,10 @@ const switchChoices = computed(() => {
         <CommandItem value="scheduled" filter-text="Geplante Aufgaben Zeitplan wiederkehrend automatisch täglich" @select="run(() => (ui.view = 'scheduled'))">
           <CalendarClockIcon />
           Geplante Aufgaben
+        </CommandItem>
+        <CommandItem value="usage" filter-text="Verbrauch Dashboard Tokens Limits Prognose Kontext Statistik Kosten" @select="run(() => (ui.view = 'usage'))">
+          <ChartColumnIcon />
+          Verbrauch
         </CommandItem>
         <CommandItem
           value="new-scheduled"

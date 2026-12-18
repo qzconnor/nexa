@@ -165,7 +165,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   erscheinen als Freigabe im Chat. `--no-chrome` schaltet „Claude in Chrome“ ab, damit Claude den
   Browser von Nexa nimmt (Einstellung „Ohne ‚Claude in Chrome‘“, nur mit eingeschalteten Browser-Werkzeugen).
 - **Kontext**: Die Usage im `result` summiert alle API-Aufrufe eines Turns (mit Werkzeugen schnell ein
-  Vielfaches des Fensters). Den Kontext gibt die `usage` der letzten `assistant`-Nachricht des Hauptchats
+  Vielfaches des Fensters); Nexa merkt sich daraus am Turn auch `cache_read_input_tokens` und
+  `cache_creation_input_tokens` (`cacheReadTokens`, `cacheWriteTokens`, für die Verbrauchsseite). Den Kontext gibt die `usage` der letzten `assistant`-Nachricht des Hauptchats
   (ohne `parent_tool_use_id`): `input_tokens + cache_creation_input_tokens + cache_read_input_tokens +
   output_tokens`. Genau und aufgeschlüsselt: `get_context_usage { detail: "summary" }` liefert
   `categories[]` (`id` wie `system_prompt`, `system_tools`, `mcp_tools`, `memory_files`, `messages`,
@@ -610,6 +611,11 @@ Ein Prozess je Account für alle seine Sessions, JSON-RPC 2.0 über stdio
     läuft, in der Werkzeugzeile (`ToolItem.progress`).
   - `webSearch { id, query, action }` mit `action` `search { query, queries }`, `openPage { url }`,
     `findInPage { url, pattern }` oder `other`: „Im Web suchen“, „Seite öffnen“, „Auf der Seite suchen“.
+- **Tokens eines Turns**: `thread/tokenUsage/updated { threadId, turnId, tokenUsage: { total, last,
+  modelContextWindow } }`, `total` und `last` je `{ inputTokens, cachedInputTokens, outputTokens, … }`.
+  `last` ist nur die letzte Anfrage, `total` die Summe des Threads. Nexa nimmt für den Turn die Differenz
+  von `total` seit `turn/started` (kam die erste Meldung erst im Turn, ist die Basis `total − last`);
+  `cachedInputTokens` gilt als aus dem Cache gelesen. Ohne `total` bleibt es bei `last`.
 - **Zusammenfassen des Kontexts**: ein Item `contextCompaction` (`id`, `startedAtMs`, `completedAtMs`)
   mit `item/started` und `item/completed`, ohne Tokens oder Anlass (geprüft mit 0.169). Dazwischen kommt
   `thread/tokenUsage/updated` mit `last.inputTokens` und `last.outputTokens` 0; Nexa nimmt als Größe

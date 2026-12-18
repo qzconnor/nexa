@@ -71,7 +71,7 @@ describe('limitsReport', () => {
     expect(limitsReport(input()).split('\n')).toEqual([
       'This chat runs with Claude Code on the account "Arbeit" (Max). Times are local (Europe/Berlin); it is 2026-11-24 15:00 now.',
       'Its limits, as of 2026-11-24 14:56 (4 min ago):',
-      '- 5 hours: 42 % used, resets 2026-11-24 19:00 (in 4 h); at the current pace about 68 % by the reset',
+      '- 5 hours: 42 % used, resets 2026-11-24 19:00 (in 4 h); at the expected pace about 68 % by the reset',
       '- week: 12 % used, resets 2026-11-27 15:00 (in 3 d)',
       '- week, Opus: 3 % used',
       '',
@@ -91,7 +91,7 @@ describe('limitsReport', () => {
       { key: 'seven_day', label: 'Woche', usedPercent: 50, resetsAt: NOW - HOUR },
     ]
     const text = limitsReport(input({ usage: [usage('work', { windows, message: 'Die Usage-API bremst gerade.' })] }))
-    expect(text).toContain('- 5 hours: 80 % used, resets 2026-11-24 19:00 (in 4 h); at the current pace (20 points/hour) it reaches 100 % 2026-11-24 16:00 (in 1 h), before the reset')
+    expect(text).toContain('- 5 hours: 80 % used, resets 2026-11-24 19:00 (in 4 h); at the expected pace (20 points/hour) it reaches 100 % 2026-11-24 16:00 (in 1 h), before the reset')
     expect(text).toContain('- week: reset 2026-11-24 14:00 (1 h ago); no reading since, so it starts empty')
     expect(text).toContain('The last reading failed: Die Usage-API bremst gerade.')
   })
