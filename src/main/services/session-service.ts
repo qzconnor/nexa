@@ -26,8 +26,11 @@ import {
   type TurnItem,
   type UserItem,
   isUnread,
+  turnContextOf,
 } from '@shared/chat'
 import { chatMarkdown, lastAnswer, markdownFileName, turnAnswer } from '@shared/chat-markdown'
+import { sourceKey } from '@shared/usage-sources'
+import type { UsageContext, UsageRecord, UsageRecordsQuery, UsageRecordsResult, UsageSourceItem, UsageSourceItemsQuery } from '@shared/usage-stats'
 import { DEFAULT_CONTINUE_PROMPT } from '@shared/defaults'
 import type { ChatChanges, RewindPreview, RewindResult } from '@shared/checkpoints'
 import { writtenFiles } from '@shared/file-touches'
@@ -93,6 +96,7 @@ import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
 import { migrateSessionMeta } from './provider-migration'
 import { TranscriptStore } from './transcript-store'
+import { contextOfChat, digestChat, type CountedContext, type DigestChat } from './usage-digest'
 import { shellLaunch, UserShells, type ShellLaunch } from './user-shells'
 
 interface SessionState {
@@ -329,6 +333,8 @@ export class SessionService extends TypedEmitter<Events> {
    * at Settings › Usage read and parsed the transcripts of all chats of the last 30 days again.
    */
   private readonly turnsCache = new Map<string, { updatedAt: number; turns: TurnItem[] }>()
+  /** The usage page's records of each chat, until it changes (`length`: of an open chat's items). */
+  private readonly digestCache = new Map<string, { updatedAt: number; length: number; records: UsageRecord[] }>()
   /** The pause one chat's agent holds over the others (`pauseOthers`); `interrupted`: chats cut off mid-turn. */
   private paused: { by: string; title: string; until: number; interrupted: Set<string> } | null = null
   /** Work for after a chat's turn, by session (`afterTurn`). */
@@ -387,6 +393,15 @@ export class SessionService extends TypedEmitter<Events> {
 
   list(): SessionMeta[] {
     return [...this.sessions.values()].map((s) => s.meta).sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  /** How many chats work with an account right now (the forecast of its limits weighs them). */
+  activeChats(accountId: string): number {
+    let count = 0
+    for (const s of this.sessions.values()) {
+      if (s.runAccount === accountId && s.runtime.status === 'running') count++
+    }
+    return count
   }
 
   /**
@@ -2081,7 +2096,12 @@ export class SessionService extends TypedEmitter<Events> {
     const wsl = wslLocation(cwd)
     const sink: RunSink = {
       item: (raw) => {
-        const item = wsl ? itemOnHost(raw, wslPathsOf(wsl.distro)) : raw
+        const onHost = wsl ? itemOnHost(raw, wslPathsOf(wsl.distro)) : raw
+        // The usage page tells turns apart by account and shows the context they ended with.
+        const item: ChatItem =
+          onHost.kind === 'turn'
+            ? { ...onHost, accountId: onHost.accountId ?? accountId, ...(!onHost.context && s.runtime.context ? { context: { ...s.runtime.context } } : {}) }
+            : onHost
         const fresh = !s.index.has(item.id)
         // Before the turn's own runtime report, which clears when it started.
         const busyMs = item.kind === 'turn' ? (item.durationMs ?? (s.runtime.turnStartedAt ? Date.now() - s.runtime.turnStartedAt : 0)) : 0
@@ -2129,6 +2149,11 @@ export class SessionService extends TypedEmitter<Events> {
       delta: (itemId, field, text) => this.delta(s, itemId, field, text),
       runtime: (patch) => {
         if (current()) this.setRuntime(s, { ...s.runtime, ...patch })
+      },
+      contextDetail: (detail) => {
+        // The count after a turn belongs to it: the usage page splits what its context held by kind.
+        const last = s.items?.findLast((i) => i.kind === 'turn' || i.kind === 'user')
+        if (last?.kind === 'turn' && last.provider === provider && detail.at - last.ts < 2 * 60_000) this.put(s, { ...last, context: turnContextOf(detail) })
       },
       cliSession: (sessionId) => {
         const link = meta.cli[provider]
@@ -3035,6 +3060,88 @@ export class SessionService extends TypedEmitter<Events> {
     return { days: [...byDay.values()], totals }
   }
 
+  // ── The usage page (`usage-digest.ts`) ──
+
+  /** The turns of every chat that ended between `from` and `to`, as records with their sources. */
+  async usageRecords(query: UsageRecordsQuery): Promise<UsageRecordsResult> {
+    const records: UsageRecord[] = []
+    const chats: UsageRecordsResult['chats'] = {}
+    const projects: UsageRecordsResult['projects'] = {}
+    for (const id of this.digestCache.keys()) if (!this.sessions.has(id)) this.digestCache.delete(id)
+    for (const s of this.sessions.values()) {
+      if (s.meta.updatedAt < query.from || s.meta.createdAt > query.to) continue
+      const own = (await this.digestOf(s)).filter((r) => r.ts >= query.from && r.ts <= query.to)
+      if (!own.length) continue
+      records.push(...own)
+      chats[s.meta.id] = { title: s.meta.title, projectId: s.meta.projectId }
+      const project = this.projects.get(s.meta.projectId)
+      if (project) projects[project.id] = { name: project.name }
+    }
+    records.sort((a, b) => a.ts - b.ts)
+    return { records, chats, projects, at: Date.now() }
+  }
+
+  /** The single items (calls, messages) behind a source, the largest first. */
+  async usageSourceItems(query: UsageSourceItemsQuery): Promise<UsageSourceItem[]> {
+    const { filter } = query
+    const has = <T>(list: readonly T[] | undefined, value: T | undefined) => !list?.length || (value !== undefined && list.includes(value))
+    const found: UsageSourceItem[] = []
+    for (const s of this.sessions.values()) {
+      if (s.meta.updatedAt < query.from || s.meta.createdAt > query.to) continue
+      if (!has(filter.chats, s.meta.id) || !has(filter.projects, s.meta.projectId)) continue
+      const items = s.items ?? (await this.store.load(s.meta.id, { compact: false }))
+      const { items: own } = digestChat(items, this.digestChatOf(s), {
+        prefix: sourceKey(query.path),
+        from: query.from,
+        to: query.to,
+        accept: (r) => has(filter.providers, r.provider) && has(filter.accounts, r.accountId) && has(filter.models, r.model ?? ''),
+      })
+      found.push(...(own ?? []))
+    }
+    return found.sort((a, b) => b.tokens - a.tokens).slice(0, Math.max(1, Math.min(500, query.limit ?? 100)))
+  }
+
+  /** What a chat's context holds now by source; null for a chat no CLI ran yet. */
+  async usageContext(id: string): Promise<UsageContext | null> {
+    const s = await this.loaded(id)
+    const provider = s.runProvider ?? s.meta.provider
+    let counted: CountedContext | null = null
+    const live = s.run?.alive ? await s.run.contextDetail?.().catch(() => null) : null
+    if (live) {
+      const ofKind = (kind: string) => live.parts.filter((p) => p.kind === kind).reduce((sum, p) => sum + p.tokens, 0)
+      counted = { used: live.used, window: live.window, source: 'live', at: live.at, context: turnContextOf(live), buffer: ofKind('buffer'), free: ofKind('free'), compactAt: live.compactAt }
+    } else {
+      const turn = s.items.findLast((i): i is TurnItem => i.kind === 'turn' && !i.parentId && !!i.context)
+      const runtime = s.runtime.context
+      if (turn?.context && (!runtime || turn.context.parts)) counted = { used: turn.context.used, window: turn.context.window, source: 'turn', at: turn.ts, context: turn.context }
+      else if (runtime) counted = { used: runtime.used, window: runtime.window, source: 'estimate', at: Date.now() }
+    }
+    if (!counted) return null
+    return contextOfChat(s.items, this.digestChatOf(s), counted, provider)
+  }
+
+  private digestChatOf(s: SessionState): DigestChat {
+    const project = this.projects.get(s.meta.projectId)
+    return {
+      sessionId: s.meta.id,
+      projectId: s.meta.projectId,
+      cwd: project ? this.cwdOf(s.meta, project) : undefined,
+      model: s.meta.model || undefined,
+      accountOf: (provider) => this.accountFor(s.meta, provider),
+    }
+  }
+
+  /** A chat's records: an open one's as it is now, a saved one's read once until it changes. */
+  private async digestOf(s: SessionState): Promise<UsageRecord[]> {
+    const cached = this.digestCache.get(s.meta.id)
+    const length = s.items?.length ?? -1
+    if (cached && cached.updatedAt === s.meta.updatedAt && cached.length === length) return cached.records
+    const items = s.items ?? (await this.store.load(s.meta.id, { compact: false }))
+    const { records } = digestChat(items, this.digestChatOf(s))
+    this.digestCache.set(s.meta.id, { updatedAt: s.meta.updatedAt, length, records })
+    return records
+  }
+
   /** A chat's turns: an open one's as they are now, a saved one's read once until it changes. */
   private async turnsOf(s: SessionState): Promise<TurnItem[]> {
     const isTurn = (item: ChatItem): item is TurnItem => item.kind === 'turn'
@@ -3192,10 +3299,13 @@ export class SessionService extends TypedEmitter<Events> {
     return result
   }
 
-  private put(s: SessionState, item: ChatItem): void {
+  private put(s: SessionState, next: ChatItem): void {
     if (!s.items) s.items = []
-    const at = s.index.get(item.id)
+    const at = s.index.get(next.id)
     const before = at === undefined ? undefined : s.items[at]
+    // How long a question waited for the user: the usage page counts it as waiting, not working.
+    const item: ChatItem =
+      next.kind === 'interaction' && next.state !== 'pending' && !next.endedAt && before?.kind === 'interaction' && before.state === 'pending' ? { ...next, endedAt: Date.now() } : next
     if (at === undefined) {
       s.index.set(item.id, s.items.length)
       s.items.push(item)

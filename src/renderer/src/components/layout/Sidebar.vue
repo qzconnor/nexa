@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CalendarClockIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
+import { CalendarClockIcon, ChartColumnIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
 import { SHORTCUTS } from '@shared/shortcuts'
@@ -73,6 +73,7 @@ const onStartPage = computed(
 const onInbox = computed(() => ui.view === 'inbox')
 const onArtifacts = computed(() => ui.view === 'artifacts')
 const onScheduled = computed(() => ui.view === 'scheduled')
+const onUsage = computed(() => ui.view === 'usage')
 
 const FILTERS: { value: SidebarFilter; label: string }[] = [
   { value: 'all', label: 'Alle' },
@@ -215,6 +216,15 @@ watch(
         <span class="flex-1 text-left">Geplant</span>
         <!-- What runs on its own is worth a glance: how many tasks are on. -->
         <span v-if="scheduled.activeCount" class="text-[0.7rem] text-muted-foreground/70 tabular-nums">{{ scheduled.activeCount }}</span>
+      </Button>
+      <Button
+        variant="ghost"
+        :class="cn('justify-start gap-2 px-2.5', onUsage && 'bg-sidebar-accent')"
+        :aria-current="onUsage ? 'page' : undefined"
+        @click="ui.view = 'usage'"
+      >
+        <ChartColumnIcon />
+        Verbrauch
       </Button>
     </div>
 

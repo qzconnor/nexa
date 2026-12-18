@@ -11,6 +11,7 @@ import type {
   PluginInfo,
   ProviderStatus,
   ProviderUsage,
+  UsageWindow,
 } from '@shared/types'
 import { AccountLogins } from '../accounts/account-login'
 import type { AccountService } from '../accounts/account-service'
@@ -22,7 +23,7 @@ import { CodexProvider } from '../providers/codex/codex-provider'
 import { AntigravityProvider } from '../providers/antigravity/antigravity-provider'
 import type { AccountContext, AgentProvider, CliSessionInfo, McpServerState, RunUsage } from '../providers/provider'
 import { mergeUsage } from './usage-merge'
-import { UsageSamples } from './usage-samples'
+import { UsageSamples, type WindowHistory } from './usage-samples'
 
 const USAGE_POLL_MS = 5 * 60_000
 
@@ -216,6 +217,17 @@ export class ProviderService extends TypedEmitter<Events> {
 
   usage(): ProviderUsage[] {
     return [...this.usages.values()]
+  }
+
+  /** A limit window's readings and the curves of its forecast (the usage page's chart); null for one not known. */
+  windowHistory(accountId: string, windowKey: string): (WindowHistory & { window: UsageWindow }) | null {
+    const window = this.usages.get(accountId)?.windows.find((w) => w.key === windowKey)
+    return window ? { window, ...this.samples.history(accountId, window) } : null
+  }
+
+  /** Tells the forecasts how many of Nexa's chats work with an account right now. */
+  countActiveChats(count: (accountId: string) => number): void {
+    this.samples.activeChats = count
   }
 
   /**

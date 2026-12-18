@@ -46,6 +46,8 @@ import type {
   SideAnswer,
   WindowState,
 } from './types'
+import type { DashboardState } from './usage-dashboard'
+import type { UsageContext, UsageRecordsQuery, UsageRecordsResult, UsageSourceItem, UsageSourceItemsQuery, UsageWindowHistory } from './usage-stats'
 import type { FilesApi, GitApi } from './files-ipc'
 import type { BrowserApi } from './browser-ipc'
 import type { UpdatesApi } from './updates'
@@ -122,6 +124,12 @@ export const IpcInvoke = {
   usageGet: 'usage:get',
   usageRefresh: 'usage:refresh',
   usageStats: 'usage:stats',
+  usageRecords: 'usage:records',
+  usageSourceItems: 'usage:source-items',
+  usageContext: 'usage:context',
+  usageWindow: 'usage:window',
+  usageViews: 'usage:views',
+  usageViewsSave: 'usage:views-save',
 
   projectsList: 'projects:list',
   projectsCreate: 'projects:create',
@@ -408,6 +416,16 @@ export interface NexaApi {
     refresh(): Promise<ProviderUsage[]>
     /** Tokens and turns of Nexa's chats per day, the last `days` days. */
     stats(days: number): Promise<UsageStats>
+    /** The usage page: every turn that ended in a stretch of time, with its sources. */
+    records(query: UsageRecordsQuery): Promise<UsageRecordsResult>
+    /** The single calls and messages behind a source, the largest first. */
+    sourceItems(query: UsageSourceItemsQuery): Promise<UsageSourceItem[]>
+    /** What a chat's context holds now, by source; null for a chat no CLI ran yet. */
+    context(sessionId: string): Promise<UsageContext | null>
+    /** A limit window's readings and the curves of its forecast; null for a window not known. */
+    window(accountId: string, windowKey: string): Promise<UsageWindowHistory | null>
+    views(): Promise<DashboardState>
+    saveViews(state: DashboardState): Promise<DashboardState>
     onChanged(cb: (list: ProviderUsage[]) => void): Unsubscribe
   }
   projects: {

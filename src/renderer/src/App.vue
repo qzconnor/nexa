@@ -56,6 +56,7 @@ const ArtifactsView = defineAsyncComponent(() => import('@/views/ArtifactsView.v
 const InboxView = defineAsyncComponent(() => import('@/views/InboxView.vue'))
 const ScheduledTaskDialog = defineAsyncComponent(() => import('@/components/scheduled/ScheduledTaskDialog.vue'))
 const ScheduledView = defineAsyncComponent(() => import('@/views/ScheduledView.vue'))
+const UsageView = defineAsyncComponent(() => import('@/views/UsageView.vue'))
 const SetupView = defineAsyncComponent(() => import('@/views/SetupView.vue'))
 
 const settings = useSettingsStore()
@@ -214,6 +215,7 @@ onMounted(async () => {
             <InboxView v-if="ui.view === 'inbox'" />
             <ArtifactsView v-else-if="ui.view === 'artifacts'" />
             <ScheduledView v-else-if="ui.view === 'scheduled'" />
+            <UsageView v-else-if="ui.view === 'usage'" />
             <!-- Chats stay reachable; only this device's start page waits for the setup. -->
             <SetupView v-else-if="!shown.device && !settings.settings.setup.done" />
             <DeviceScope v-else :key="`home:${shown.device ?? ''}`" :device="shown.device">

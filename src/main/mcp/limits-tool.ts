@@ -103,10 +103,16 @@ export function windowName(window: Pick<UsageWindow, 'key' | 'label' | 'windowMi
 function forecastText(window: UsageWindow, now: number): string {
   const forecast = window.forecast
   if (!forecast) return ''
+  // The forecast's range, where it has one: 80 % of outcomes fall into it.
+  const range = forecast.range
+  const sure = forecast.reliability ? `, ${forecast.reliability} confidence` : ''
   if (forecast.exhaustsAt !== null) {
-    return forecast.exhaustsAt > now ? `; at the current pace (${forecast.ratePerHour} points/hour) it reaches 100 % ${localTime(forecast.exhaustsAt, now)}, before the reset` : ''
+    if (forecast.exhaustsAt <= now) return ''
+    const between = range?.early && range.early !== forecast.exhaustsAt ? ` (likely between ${localTime(range.early, now)} and ${range.late ? localTime(range.late, now) : 'the reset'})` : ''
+    return `; at the expected pace (${forecast.ratePerHour} points/hour${sure}) it reaches 100 % ${localTime(forecast.exhaustsAt, now)}${between}, before the reset`
   }
-  return `; at the current pace about ${Math.round(forecast.atReset)} % by the reset`
+  const spread = range ? ` (${Math.round(range.atResetLow)}–${Math.min(100, Math.round(range.atResetHigh))} %)` : ''
+  return `; at the expected pace about ${Math.round(forecast.atReset)} %${spread} by the reset`
 }
 
 function windowLine(window: UsageWindow, now: number): string {

@@ -26,7 +26,10 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/settings-transfer.ts` | Einstellungen und eigene Themes in eine Datei exportieren und lesen, was eine solche Datei hier ändern würde (Kanäle `settings:export`, `settings:import-preview`), siehe „Einstellungen übertragen“ |
 | `services/theme-service.ts` | Themes (aus dem Claude Manager übernommen) |
 | `services/provider-service.ts` | Registriert Provider, Erkennung, Usage je Account (Abfrage, Polling), Browser-Logins |
-| `services/usage-samples.ts` | Messpunkte der Limit-Fenster je Account (`usage-samples.json`) und daraus die Prognose je Fenster (Rechnung in `shared/usage-forecast.ts`) |
+| `services/usage-samples.ts` | Messpunkte der Limit-Fenster je Account (`usage-samples.json`, Version 2, gestuft ausgedünnt in `shared/usage-history.ts`) und daraus die adaptive Prognose je Fenster (Rechnung in `shared/usage-forecast.ts`); Rückschau und Nutzungsprofil je Fenster für 15 Minuten zwischengespeichert, siehe „Verbrauch“ |
+| `services/usage-digest.ts` | Aus den Items eines Chats ein `UsageRecord` je Turn (Tokens, Zeiten, Aufrufe, Kontext) mit der geschätzten Aufteilung seiner Tokens nach Quelle, die Einzelposten einer Quelle und der Kontext eines Chats nach Quelle, siehe „Verbrauch“ |
+| `services/usage-ipc.ts` | Kanäle der Verbrauchsseite (`usage:records`, `usage:source-items`, `usage:context`, `usage:window`, `usage:views`) |
+| `services/usage-dashboards.ts` | Die Ansichten der Verbrauchsseite (`usage-dashboards.json`, geprüft mit `dashboardStateOf`) |
 | `accounts/account-service.ts` | Accounts (`accounts.json`), Profilordner, Login-Stand aus den Dateien der CLIs |
 | `accounts/account-env.ts` | Umgebung, mit der die CLI eines Accounts startet |
 | `accounts/account-login.ts` | `claude auth login` / `codex login` ohne Terminal: Link, Code, Ergebnis; ein Dialog über stdin für ACP-Agents (`LoginDialog`: `initialize`, `authenticate`). Antigravity CLI über `agy acp --login`, der Code aus dem Browser geht nach stdin (`ProviderMeta.loginCode`); Abmelden über `AgentProvider.logout` (ACP `logout`) |
@@ -894,6 +897,44 @@ Eine Aufgabe schickt nach Zeitplan einen Prompt an eine CLI, jeder Lauf ist ein 
   CLI es kann, und sagt, was jede Stufe für einen unbeaufsichtigten Lauf heißt (`lib/scheduled.ts`).
 - Aufgaben laufen nur, solange Nexa läuft; mit „Im Infobereich weiterlaufen“ auch bei geschlossenem
   Fenster. Seite und Dialog weisen darauf hin.
+
+## Verbrauch
+
+Drei Größen bleiben getrennt: die **Limits** eines Accounts (Prozent je Fenster, von der CLI oder ihrer
+Schnittstelle gemeldet), der **Verbrauch** der Turns (Tokens, wie die CLI sie zählt, über die Zeit
+summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
+
+- **Records**: `SessionService.usageRecords` macht aus jedem Chat mit Turns im Zeitraum je Turn einen
+  `UsageRecord` (`services/usage-digest.ts`, zwischengespeichert, bis sich der Chat ändert): Input (mit
+  Cache), Cache gelesen/geschrieben, Output, Kosten (Claude), Laufzeit und Wartezeit (aus den Rückfragen,
+  `InteractionItem.endedAt`), Prompts, Aufrufe, Komprimierungen, Kontext am Ende, Account und Modell. Ohne
+  Zahlen der CLI sind die Tokens aus den Texten geschätzt (`estimated`). Filtern, Gruppieren und Summieren
+  macht der Renderer (`lib/usage-metrics.ts`).
+- **Quellen**: Die Aufteilung der Tokens eines Turns ist geschätzt. Der Digest spielt die Anfragen nach:
+  Jede endet an einem Modellaufruf, und jedes Item im Kontext wird von jeder Anfrage gelesen. Der gemessene
+  Input verteilt sich nach dieser Lesemenge, der Output nach dem Geschriebenen; was übrig bleibt, ist die
+  Basis (Systemprompt, Werkzeuge, Memories), aufgeteilt nach `get_context_usage` (`TurnItem.context.parts`)
+  oder als Ganzes (`UNSPLIT_BASE`). Komprimieren und `/clear` setzen den Kontext zurück. Die Pfade der
+  Quellen (Kategorie › Ebene › …, `shared/usage-sources.ts`) bilden den Baum; `usage:source-items` liefert
+  die Einzelposten einer Ebene, die größten zuerst, mit dem Prompt, an dem der Chat sich öffnet
+  (`ui.promptRequest`, `ChatView` gleitet hin).
+- **Kontext eines Chats** (`usage:context`): live von der laufenden CLI (`AgentRun.contextDetail`), sonst
+  der Stand am Ende des letzten Turns, sonst nur die Summe; die Aufteilung wie bei den Quellen, kalibriert
+  an den Teilen, die die CLI selbst zählt.
+- **Prognose** (`shared/usage-forecast.ts`): Tempo je Horizont (1, 5, 15 Minuten, 1 Stunde, 24 Stunden,
+  seit Fensterbeginn) zwischen den Messpunkten interpoliert, gewichtet nach den Startgewichten der
+  Fensterart, der Güte jedes Horizonts (Streuung, Rauschen ganzer Prozente) und der Lage: Anstieg und
+  mehrere aktive Chats geben den kurzen Horizonten mehr Gewicht, eine einzelne Spitze wird gedeckelt,
+  eine Pause senkt das Tempo, fehlende Horizonte geben ihr Gewicht ab. Wochenfenster folgen dem gelernten
+  Nutzungsprofil je Stunde der Woche. Dazu Bereich (80 %), Trend, Zuverlässigkeit und die Szenarien
+  „aktuelles“ und „historisches Tempo“. `learnWeights` prüft die Prognose rückwirkend an den gespeicherten
+  Fenstern und mischt die Gewichte, die dort am wenigsten danebenlagen, unter die Startgewichte.
+  `usage:window` gibt der Seite die Messpunkte und die Kurven.
+- **Seite** (`views/UsageView.vue`, `ui.view = 'usage'`): Ansichten aus Kacheln auf einem Raster von
+  zwölf Spalten (`shared/usage-dashboard.ts`, `stores/usage-dashboard.ts`, Änderungen nach 500 ms
+  gespeichert); Kacheln in `components/usage/*` (Kennzahl, Verlauf, Aufteilung, Quellen, Kontext,
+  Limits, Prognose, Wochenraster), Zeiträume und Vergleich in `lib/usage-range.ts`, Katalog der Kacheln
+  in `lib/usage-tiles.ts`. Geschätztes trägt „≈“ (`BasisMark`).
 
 ## Renderer
 

@@ -182,6 +182,8 @@ interface Turn {
   startedAt: number
   inputTokens: number
   outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
   model?: string
   interrupted: boolean
   /** Messages whose usage is counted: their blocks come as entries of their own. */
@@ -360,6 +362,8 @@ class ChatBuilder {
         const num = (v: unknown) => (typeof v === 'number' ? v : 0)
         turn.inputTokens += num(usage.input_tokens) + num(usage.cache_creation_input_tokens) + num(usage.cache_read_input_tokens)
         turn.outputTokens += num(usage.output_tokens)
+        turn.cacheReadTokens += num(usage.cache_read_input_tokens)
+        turn.cacheWriteTokens += num(usage.cache_creation_input_tokens)
       }
     }
     if (!Array.isArray(message.content)) return
@@ -443,7 +447,7 @@ class ChatBuilder {
   }
 
   private openTurn(ts: number): Turn {
-    this.turn ??= { startedAt: ts, inputTokens: 0, outputTokens: 0, model: this.model, interrupted: false, counted: new Set(), active: false }
+    this.turn ??= { startedAt: ts, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, model: this.model, interrupted: false, counted: new Set(), active: false }
     return this.turn
   }
 
@@ -461,6 +465,7 @@ class ChatBuilder {
       durationMs: durationMs ?? Math.max(0, this.lastTs - turn.startedAt),
       inputTokens: turn.inputTokens || undefined,
       outputTokens: turn.outputTokens || undefined,
+      ...(turn.inputTokens ? { cacheReadTokens: turn.cacheReadTokens, cacheWriteTokens: turn.cacheWriteTokens } : {}),
       model: turn.model,
     }
     this.put(item)

@@ -60,6 +60,12 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       get: () => invoke(IpcInvoke.usageGet),
       refresh: () => invoke(IpcInvoke.usageRefresh),
       stats: (days) => invoke(IpcInvoke.usageStats, days),
+      records: (query) => invoke(IpcInvoke.usageRecords, query),
+      sourceItems: (query) => invoke(IpcInvoke.usageSourceItems, query),
+      context: (sessionId) => invoke(IpcInvoke.usageContext, sessionId),
+      window: (accountId, windowKey) => invoke(IpcInvoke.usageWindow, accountId, windowKey),
+      views: () => invoke(IpcInvoke.usageViews),
+      saveViews: (state) => invoke(IpcInvoke.usageViewsSave, state),
       onChanged: (cb) => subscribe(IpcEvent.usageChanged, cb),
     },
     projects: {

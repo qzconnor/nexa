@@ -52,6 +52,8 @@ export interface RunSink {
   /** More text for a streaming item (assistant text, thinking, a command's output). */
   delta(itemId: string, field: 'text' | 'output', text: string): void
   runtime(patch: Partial<SessionRuntime>): void
+  /** A fresh count of what fills the context, by kind (Claude Code, after each turn). */
+  contextDetail?(detail: ContextDetail): void
   /** The CLI's own id of the conversation, as soon as it is known. */
   cliSession(id: string): void
   usage(usage: RunUsage): void

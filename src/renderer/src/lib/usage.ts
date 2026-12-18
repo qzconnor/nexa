@@ -48,23 +48,26 @@ function rateLabel(perHour: number): string {
 export function forecastHint(window: UsageWindow, now: number): ForecastHint | null {
   const forecast = window.forecast
   if (!forecast) return null
-  const basis = forecast.basis === 'recent' ? 'Tempo der letzten Zeit' : 'Schnitt seit Beginn des Fensters'
+  const basis = forecast.basis === 'adaptive' ? 'gewichtet aus der letzten Zeit' : forecast.basis === 'recent' ? 'Tempo der letzten Zeit' : 'Schnitt seit Beginn des Fensters'
+  const range = forecast.range
   if (forecast.exhaustsAt) {
     if (forecast.exhaustsAt <= now) return null
     const at = formatAhead(forecast.exhaustsAt, now)
     const early = window.resetsAt ? `, ${formatSpan(window.resetsAt - forecast.exhaustsAt)} vor dem Reset` : ''
+    const between = range?.early ? ` Wahrscheinlich zwischen ${formatAhead(range.early, now)} und ${range.late ? formatAhead(range.late, now) : 'dem Reset'}.` : ''
     return {
       text: `Limit ≈ ${at}`,
-      title: `Bei diesem Tempo (${rateLabel(forecast.ratePerHour)}, ${basis}) ist das Limit gegen ${at} erreicht${early}.`,
+      title: `Bei diesem Tempo (${rateLabel(forecast.ratePerHour)}, ${basis}) ist das Limit gegen ${at} erreicht${early}.${between}`,
       warn: true,
       at,
     }
   }
   const atReset = Math.min(100, Math.round(forecast.atReset))
   if (atReset <= clampPercent(window.usedPercent)) return null
+  const spread = range ? ` (wahrscheinlich ${Math.round(range.atResetLow)}–${Math.min(100, Math.round(range.atResetHigh))} %)` : ''
   return {
     text: `≈ ${atReset} % zum Reset`,
-    title: `Bei diesem Tempo (${rateLabel(forecast.ratePerHour)}, ${basis}) steht das Fenster zum Reset bei etwa ${atReset} %.`,
+    title: `Bei diesem Tempo (${rateLabel(forecast.ratePerHour)}, ${basis}) steht das Fenster zum Reset bei etwa ${atReset} %${spread}.`,
     warn: false,
     at: null,
   }

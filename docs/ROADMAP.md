@@ -560,8 +560,15 @@ Was der Claude Manager kann und Nexa noch fehlt (Dateien unter `claude-manager/s
         und Bilder aus Prompts hinbringen (hochladen oder inline).
   - [ ] Lokaler Server von Antigravity (Zustand der MCP-Server) ist remote nicht erreichbar: bleibt beim
         Rückfall auf die Dateien.
-- [ ] Verbrauchs-Dashboard: Tokens je Tag, Modell und Ordner, Verlauf der Limits als Diagramm, ohne
-      Dollar (`DashboardView.vue`, `usage-history.ts` im Claude Manager).
+- [x] Verbrauchs-Dashboard (Seite „Verbrauch“ in der Sidebar): Kacheln frei hinzufügen, verschieben,
+      in der Größe ändern und als Ansichten speichern; Zeiträume frei wählen und vergleichen, Filter nach
+      Anbieter, Account, Modell, Projekt und Chat, Werte absolut oder als Anteile. Kennzahlen zu Zeit,
+      Tokens (mit Cache), Aktivität, Kontext, Effizienz und Kosten; „Woher die Tokens kommen“ bis zum
+      einzelnen Aufruf, der Kontext eines Chats nach Quelle, gemessene und geschätzte Werte gekennzeichnet.
+- [x] Adaptive Limitprognose: gewichtet aus 1, 5, 15 und 60 Minuten, 24 Stunden und dem Fenster, passt
+      die Gewichte an Anstieg, Spitzen, Pausen und parallele Chats an, Wochenfenster nach den üblichen
+      Arbeitszeiten; Bereich, Zuverlässigkeit, drei Szenarien (aktuelles, adaptives, historisches Tempo),
+      Rückschau auf frühere Fenster, aus der die Gewichte lernen; feinere Messpunkte der letzten Stunden.
 - [x] Änderungen je Prompt und Zurückspulen mit Vorschau, für jede CLI: Nexa hält die Ordner des Chats
       vor jedem Prompt und am Ende seines Turns selbst fest (Schatten-Repository je Ordner, das Projekt
       bleibt unberührt), denn Claude Code sichert in `-p` nichts, Codex' `thread/revert` lässt die Dateien
