@@ -376,7 +376,8 @@ export interface NexaApi {
   providers: {
     list(): Promise<ProviderStatus[]>
     refresh(): Promise<ProviderStatus[]>
-    models(provider: ProviderId): Promise<ModelOption[]>
+    /** `fresh`: asks the CLI again instead of the list main keeps (the model menu's „Neu laden“). */
+    models(provider: ProviderId, fresh?: boolean): Promise<ModelOption[]>
     /** What a model runs with when no effort is named; `account`: one of the CLI's, else its default. */
     modelDefaults(provider: ProviderId, account: string | undefined, model: string): Promise<ModelDefaults>
     /** The commands and skills the composer offers in a folder (null: the user's home, no project yet). */

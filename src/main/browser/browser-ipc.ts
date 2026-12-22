@@ -92,5 +92,6 @@ export function registerBrowserIpc(tabs: BrowserTabs, control: BrowserControl, s
   control.on('control', (id, state) => broadcast(BrowserEvent.control, id, state))
   control.on('highlight', (id, highlight) => broadcast(BrowserEvent.highlight, id, highlight))
   control.on('focus', (id, request) => broadcast(BrowserEvent.focus, id, request))
+  control.on('blur', (id) => broadcast(BrowserEvent.blur, id))
   control.on('userClick', (id) => broadcast(BrowserEvent.userClick, id))
 }

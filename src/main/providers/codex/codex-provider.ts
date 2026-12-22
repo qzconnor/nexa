@@ -167,8 +167,8 @@ export class CodexProvider implements AgentProvider {
     }
   }
 
-  async models(account: AccountContext): Promise<ModelOption[]> {
-    if (this.modelCache && Date.now() - this.modelCache.at < 30 * 60_000) return this.modelCache.models
+  async models(account: AccountContext, fresh = false): Promise<ModelOption[]> {
+    if (!fresh && this.modelCache && Date.now() - this.modelCache.at < 30 * 60_000) return this.modelCache.models
     try {
       const response = await this.server(account).client.request('model/list', {})
       const data = Array.isArray(response.data) ? response.data.filter(isPlainObject) : []

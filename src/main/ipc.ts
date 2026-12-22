@@ -366,7 +366,7 @@ export function registerIpc(ctx: AppContext): void {
   // Providers & usage --------------------------------------------------------------------------
   handle(IpcInvoke.providersList, () => providers.list())
   handle(IpcInvoke.providersRefresh, () => providers.detect())
-  handle(IpcInvoke.providersModels, (_e, id: unknown) => providers.models(providerId(id)))
+  handle(IpcInvoke.providersModels, (_e, id: unknown, fresh: unknown) => providers.models(providerId(id), fresh === true))
   handle(IpcInvoke.providersModelDefaults, (_e, id: unknown, account: unknown, model: unknown) =>
     providers.modelDefaults(providerId(id), typeof account === 'string' ? account : undefined, str(model, 'Das Modell').slice(0, 200)),
   )

@@ -34,7 +34,7 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
     providers: {
       list: () => invoke(IpcInvoke.providersList),
       refresh: () => invoke(IpcInvoke.providersRefresh),
-      models: (provider) => invoke(IpcInvoke.providersModels, provider),
+      models: (provider, fresh) => invoke(IpcInvoke.providersModels, provider, fresh === true),
       modelDefaults: (provider, account, model) => invoke(IpcInvoke.providersModelDefaults, provider, account, model),
       commands: (provider, account, cwd) => invoke(IpcInvoke.providersCommands, provider, account, cwd),
       onChanged: (cb) => subscribe(IpcEvent.providersChanged, cb),

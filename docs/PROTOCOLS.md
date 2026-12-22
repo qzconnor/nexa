@@ -107,6 +107,12 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   Prompts (`/<name> …`, ein MCP-Prompt mit „ (MCP)“ im Namen). Nexa fragt einen kurzen eigenen Prozess
   (`--no-session-persistence`, nur `initialize`) je Account und Ordner und hört ihm 20 s auf
   `commands_changed` zu (`claude-probe.ts`).
+- **Modelle** (geprüft mit 2.1.354): Dieselbe Antwort enthält `models` (`value`, `displayName`,
+  `resolvedModel`, `description`). Die Liste hängt an der Version: Claude Code aktualisiert sich, während
+  Nexa läuft, und erst die neue Version nennt neue Modelle (Opus 5.6 kam so). Nexa behält die Liste je
+  Account 30 Minuten, aber nur, solange die Datei der CLI dieselbe ist (Größe und Änderungszeit,
+  `CliBinary.stamp`). Das Modellmenü fragt bei jedem Öffnen nach, „Modelle neu laden“ fragt die CLI in
+  jedem Fall.
 - **Vorgaben eines Modells**: `get_settings` liefert unter `applied` den Denkaufwand ohne `--effort`
   (`effort`, abhängig von Modell und Einstellungen) sowie `ultracode` und `ultracodeAvailable`. `set_model`
   im selben Prozess behält den bisherigen Denkaufwand, deshalb fragt Nexa einen Prozess je Modell
@@ -1362,14 +1368,29 @@ des Ladens. Antwortet der Server nie (ein hängender Dev-Server), endet das nie.
 Zeitlimit (`PageDriver.cdp`, 20 s), das Skript gegen Dialoge 2 s (kommt es später doch an, nimmt Nexa es
 wieder heraus), und ein Snapshot einer ladenden Seite sagt Claude, dass sie noch lädt, statt zu scheitern.
 
-**Tasten des Agenten** (`browser_press_key`, `browser_type`): `Input.dispatchKeyEvent` und
-`Input.insertText` gehen an das, was die Tastatur des Fensters hat, nicht an die Seite, an die der Befehl
-geht. Hat sie noch Nexas Fenster, landet Escape dort und hält den Agenten des Chats an, Text kommt in
-sein Eingabefeld. Darum fragt `PageDriver.takeKeyboard` vorher das Fenster, das die Seite zeigt
-(`event:browser-focus` mit einer Nummer): Es gibt dem `<webview>` den Fokus und antwortet mit
-`browser:focused`, ob er ihn hat. Erst dann gehen die Tasten hinaus; sagt es nein oder antwortet es nicht
-binnen 3 s (ein beschäftigtes Fenster brauchte länger als die früheren festen 50 ms), bekommt der Agent
-einen Fehler, und nichts wird gedrückt.
+**Tastatur und Agent** (in der Dev-App mit Electron 45 nachgemessen):
+
+- `Input.dispatchKeyEvent` und `Input.insertText` gehen an das, was die Tastatur des Fensters hat, nicht
+  an die Seite, an die der Befehl geht. Hat sie noch Nexas Fenster, landet Escape dort und hält den
+  Agenten des Chats an, Text kommt in sein Eingabefeld.
+- Ein `mousePressed` des Agenten (`Input.dispatchMouseEvent`) gibt dem `<webview>` die Tastatur des
+  Fensters, auch wenn das Panel zu ist und die Seite unsichtbar im Hintergrund läuft. Was der Nutzer
+  danach im Chat tippt, geht in die Seite.
+- Der `<webview>` bekommt dabei kein `focus`/`focusin`, auch nicht bei seinem eigenen `focus()`. Das
+  Fenster sieht nur, dass das Element mit der Tastatur sie verliert (`focusout` ohne `relatedTarget`).
+- Ein `focus()` der Seite selbst (Skript, Autofokus) nimmt dem Fenster die Tastatur nicht.
+
+Darum gibt es die Tastatur zwei Nachrichten lang (`PageKeyboard`):
+
+- Vor Tasten fragt `PageDriver.withKeyboard` das Fenster, das die Seite zeigt (`event:browser-focus` mit
+  einer Nummer). Es gibt dem `<webview>` den Fokus und antwortet mit `browser:focused`, ob er ihn hat. Erst
+  dann gehen die Tasten hinaus; sagt es nein oder antwortet es nicht binnen 3 s, bekommt der Agent einen
+  Fehler, und nichts wird gedrückt.
+- Gleich nach den Tasten und nach jedem `mousePressed` kommt `event:browser-blur`. Das Fenster gibt die
+  Tastatur dorthin zurück, wo der Nutzer sie zuletzt hatte, oder nimmt sie der Seite ohne Ziel
+  (`blur()`). Das gilt nicht, wenn der Nutzer selbst in der Seite arbeitet (sein Klick hinein kommt als
+  `event:browser-user-click`). Die Seite wirkt trotzdem fokussiert (`Emulation.setFocusEmulationEnabled`),
+  ihr fokussiertes Feld bleibt.
 
 Eine CLI in WSL erreicht `127.0.0.1` von Windows nicht (Netzwerkmodus NAT). Für sie ist der Server ein
 stdio-Server (`wsl/mcp-bridge.ts`): Claude bekommt `{type: "stdio", command, args, env}` in `--mcp-config`,

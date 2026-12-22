@@ -46,8 +46,10 @@ export interface BrowserView {
   find(): void
   /** The next (or previous) match of the search; opens it when it is closed. */
   findAgain(forward: boolean): void
-  /** Gives the page the keyboard, for the agent's keys: whether it has it now. */
+  /** Lends the page the keyboard, for the agent's keys: whether it has it now. */
   focusPage(): boolean
+  /** The agent's input is over: the keyboard goes back to where the user had it. */
+  keyboardBack(): void
   /** The user clicked into the page. */
   userClicked(): void
 }
@@ -287,6 +289,7 @@ export const useBrowsersStore = defineStore('browsers', () => {
     const view = views.get(id)
     if (view) void window.api.browser.focused(request, view.focusPage()).catch(() => undefined)
   })
+  window.api.browser.onBlur((id) => views.get(id)?.keyboardBack())
   window.api.browser.onUserClick((id) => views.get(id)?.userClicked())
   void window.api.browser.controls().then((all) => {
     for (const [id, control] of Object.entries(all)) {

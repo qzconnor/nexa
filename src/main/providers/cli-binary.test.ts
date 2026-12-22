@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cliEnv } from './cli-binary'
+import { CliBinary, cliEnv } from './cli-binary'
 
 vi.mock('electron', () => ({ app: { isPackaged: false } }))
 
@@ -21,5 +24,30 @@ describe('cliEnv', () => {
     expect(env.CLAUDECODE).toBeUndefined()
     expect(env.NEXA_TEST_LOGIN).toBeUndefined()
     expect(env.EXTRA).toBe('y')
+  })
+})
+
+describe('CliBinary.stamp', () => {
+  const spec = { names: { win32: ['x.exe'], posix: ['x'] }, installDirs: () => [], notFound: 'nicht gefunden', label: 'X' }
+  let dir = ''
+
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = ''
+  })
+
+  it('changes when an update replaces the CLI’s file, and is null without one', () => {
+    dir = mkdtempSync(join(tmpdir(), 'nexa-stamp-'))
+    const file = join(dir, 'cli.exe')
+    writeFileSync(file, 'v1')
+    utimesSync(file, new Date(1_000_000), new Date(1_000_000))
+    const binary = new CliBinary(spec, () => file)
+    const before = binary.stamp()
+    expect(before).toContain(file)
+    expect(binary.stamp()).toBe(before)
+    writeFileSync(file, 'v2, larger')
+    expect(binary.stamp()).not.toBe(before)
+    rmSync(file)
+    expect(binary.stamp()).toBeNull()
   })
 })

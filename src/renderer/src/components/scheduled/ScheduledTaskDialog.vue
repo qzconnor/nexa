@@ -450,7 +450,7 @@ const accountDetail = (id: string) => {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <DropdownMenu @update:open="(o: boolean) => o && !models.length && providers.loadModels(form.provider)">
+              <DropdownMenu @update:open="(o: boolean) => o && providers.loadModels(form.provider)">
                 <DropdownMenuTrigger as-child>
                   <Button type="button" variant="ghost" size="sm" class="ml-auto gap-1.5 px-2 text-muted-foreground" :disabled="saving">
                     <span class="max-w-40 truncate text-foreground">{{ modelLabel }}</span>

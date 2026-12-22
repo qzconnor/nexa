@@ -5,7 +5,14 @@ import type { PermissionMode, ProviderId } from '@shared/chat'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
 import type { ModelDefaults } from '@shared/types'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
@@ -40,6 +47,7 @@ const models = computed(() => providers.models[props.provider] ?? [])
 /** Asked and answered, maybe with none. */
 const loaded = computed(() => providers.models[props.provider] !== undefined)
 const modelError = computed(() => providers.modelErrors[props.provider])
+const reloading = computed(() => providers.reloadingModels[props.provider] === true)
 const current = computed(() => models.value.find((m) => m.id === props.model) ?? models.value.find((m) => m.isDefault))
 const modelLabel = computed(() => (props.model ? (models.value.find((m) => m.id === props.model)?.label ?? props.model) : (current.value?.label ?? 'Standard')))
 const efforts = computed(() => current.value?.efforts ?? [])
@@ -49,8 +57,12 @@ const modes = computed(() => PROVIDERS[props.provider].permissionModes)
 const ultracodeShown = computed(() => props.provider === 'claude' && !!props.defaults?.ultracode?.available)
 const ultracodeOn = computed(() => props.ultracode ?? props.defaults?.ultracode?.on ?? false)
 
+/**
+ * Asks each time: main answers from its list while it is current, and asks the CLI again after an
+ * update of it. The list shown stays until then; new models come in while the menu is open.
+ */
 function openModels(open: boolean): void {
-  if (open && !models.value.length) void providers.loadModels(props.provider)
+  if (open) void providers.loadModels(props.provider)
 }
 
 function pickModel(id: string): void {
@@ -78,8 +90,8 @@ function pickModel(id: string): void {
             <p role="status" class="px-2 py-1.5 text-xs text-muted-foreground">
               {{ modelError ? `Die Modelle ließen sich nicht laden: ${modelError}` : 'Die CLI nennt keine Modelle.' }}
             </p>
-            <DropdownMenuItem @select.prevent="providers.loadModels(provider)">
-              <RotateCwIcon />
+            <DropdownMenuItem :disabled="reloading" @select.prevent="providers.loadModels(provider, true)">
+              <RotateCwIcon :class="reloading && 'animate-spin'" />
               Erneut versuchen
             </DropdownMenuItem>
           </template>
@@ -96,6 +108,14 @@ function pickModel(id: string): void {
             </span>
             <CheckIcon v-if="m.id === model || (!model && m.isDefault && !models.some((x) => x.id === ''))" class="mt-0.5 ml-auto shrink-0" />
           </DropdownMenuItem>
+          <template v-if="models.length">
+            <DropdownMenuSeparator />
+            <!-- The menu stays open: the new list comes into it. -->
+            <DropdownMenuItem :disabled="reloading" class="text-muted-foreground" @select.prevent="providers.loadModels(provider, true)">
+              <RotateCwIcon :class="reloading && 'animate-spin'" />
+              {{ reloading ? 'Modelle werden geladen …' : 'Modelle neu laden' }}
+            </DropdownMenuItem>
+          </template>
         </DropdownMenuContent>
       </DropdownMenu>
       <!-- The microphone sits by the send button; what it does is set in the settings, not per chat. -->

@@ -5,7 +5,7 @@ import { delimiter, dirname, extname, join } from 'node:path'
 import { wslLocation } from '@shared/wsl'
 import { withoutAppImageEnv } from '../lib/linux'
 import { wslCli, wslLaunch, type CliLaunch } from '../wsl/wsl'
-import { cachedForFile, keepForFile } from './cli-cache'
+import { cachedForFile, keepForFile, stampOf } from './cli-cache'
 
 export type { CliLaunch } from '../wsl/wsl'
 
@@ -204,6 +204,16 @@ export class CliBinary {
     } catch {
       return null
     }
+  }
+
+  /**
+   * Which file of the CLI is there now: another one after an update (or another path in the settings).
+   * What Nexa asked the old one, like its models, is out of date then. Null while none is found.
+   */
+  stamp(): string | null {
+    const file = this.updatedFile()
+    const stamp = file ? stampOf(file) : null
+    return file && stamp ? `${file}|${stamp.size}|${stamp.mtimeMs}` : null
   }
 }
 

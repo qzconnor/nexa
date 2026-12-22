@@ -6,6 +6,12 @@ import { errorMessage } from '@/lib/errors'
 import { apiOf, scopedStore } from './device'
 import { useSettingsStore } from './settings'
 
+/** A CLI's models asked for; `fresh`: from the CLI itself, not main's kept list. */
+interface ModelsLoad {
+  list: Promise<ModelOption[]>
+  fresh: boolean
+}
+
 /**
  * The CLIs of a device (`scopedStore`): installed and logged in, switched on or off, their models, the
  * usage of every account's plan.
@@ -19,8 +25,10 @@ export const useProvidersStore = scopedStore('providers', (device) => {
   const models = ref<Partial<Record<ProviderId, ModelOption[]>>>({})
   /** Why a CLI's models couldn't be listed, in words; gone with the next try. */
   const modelErrors = ref<Partial<Record<ProviderId, string>>>({})
+  /** The CLI is asked anew for its models, on the user's „Neu laden“ (`fresh`). */
+  const reloadingModels = ref<Partial<Record<ProviderId, boolean>>>({})
   const detecting = ref(false)
-  const loading = new Map<ProviderId, Promise<ModelOption[]>>()
+  const loading = new Map<ProviderId, ModelsLoad>()
 
   const byId = computed(() => Object.fromEntries(statuses.value.map((s) => [s.id, s])) as Partial<Record<ProviderId, ProviderStatus>>)
   /** Checked at least once. */
@@ -79,12 +87,20 @@ export const useProvidersStore = scopedStore('providers', (device) => {
     }
   }
 
-  function loadModels(id: ProviderId): Promise<ModelOption[]> {
-    let pending = loading.get(id)
-    if (!pending) {
-      if (modelErrors.value[id]) modelErrors.value = { ...modelErrors.value, [id]: undefined }
-      pending = api.providers
-        .models(id)
+  /**
+   * A CLI's models; the list shown stays until the answer. Main keeps them a while (until an update of
+   * the CLI); `fresh` asks the CLI again in any case.
+   */
+  function loadModels(id: ProviderId, fresh = false): Promise<ModelOption[]> {
+    const pending = loading.get(id)
+    if (pending && (!fresh || pending.fresh)) return pending.list
+    if (modelErrors.value[id]) modelErrors.value = { ...modelErrors.value, [id]: undefined }
+    if (fresh) reloadingModels.value = { ...reloadingModels.value, [id]: true }
+    // After a load under way: its older list mustn't come last.
+    const entry: ModelsLoad = {
+      fresh,
+      list: (pending?.list ?? Promise.resolve())
+        .then(() => api.providers.models(id, fresh))
         .then((list) => {
           models.value = { ...models.value, [id]: list }
           return list
@@ -94,10 +110,13 @@ export const useProvidersStore = scopedStore('providers', (device) => {
           modelErrors.value = { ...modelErrors.value, [id]: errorMessage(error) }
           return [] as ModelOption[]
         })
-        .finally(() => loading.delete(id))
-      loading.set(id, pending)
+        .finally(() => {
+          if (loading.get(id) === entry) loading.delete(id)
+          if (fresh) reloadingModels.value = { ...reloadingModels.value, [id]: false }
+        }),
     }
-    return pending
+    loading.set(id, entry)
+    return entry.list
   }
 
   // The CLI answers these from caches of its own, but every question is a round trip to main; a chat
@@ -135,6 +154,7 @@ export const useProvidersStore = scopedStore('providers', (device) => {
     usage,
     models,
     modelErrors,
+    reloadingModels,
     detecting,
     checked,
     installed,

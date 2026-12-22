@@ -215,6 +215,7 @@ const api: NexaApi = {
     onControl: (cb) => subscribe(BrowserEvent.control, cb),
     onHighlight: (cb) => subscribe(BrowserEvent.highlight, cb),
     onFocus: (cb) => subscribe(BrowserEvent.focus, cb),
+    onBlur: (cb) => subscribe(BrowserEvent.blur, cb),
     onUserClick: (cb) => subscribe(BrowserEvent.userClick, cb),
     onFrame: (cb) => subscribe(BrowserEvent.frame, cb),
   },
