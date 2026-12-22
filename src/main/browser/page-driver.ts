@@ -91,16 +91,28 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message: string)
 
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/**
+ * The keyboard of the window that shows the page. Claude's keys reach the page only while it has it
+ * (see `withKeyboard`), and a press of Claude's mouse takes it into the page as well: Chromium hands
+ * the page the window's keyboard with it. Either way the window takes it back right after, the user
+ * may be typing in the chat meanwhile.
+ */
+export interface PageKeyboard {
+  /** Asks the window to lend the page its keyboard: whether the page has it now. */
+  take(): Promise<boolean>
+  /** Claude's input is over: the window takes its keyboard back, unless the user works in the page. */
+  giveBack(): void
+}
+
 /** One page Claude drives: input through the DevTools protocol, reading through the scripts. */
 export class PageDriver {
   /**
-   * `focusView`: asks the window to give the page its keyboard, whether it has it then (see
-   * `takeKeyboard`). `frames`: the page's frames of other sites, kept by the browser across actions;
-   * without it they aren't read.
+   * `keyboard`: the window's, for Claude's keys; without it they go out as they are. `frames`: the
+   * page's frames of other sites, kept by the browser across actions; without it they aren't read.
    */
   constructor(
     readonly contents: WebContents,
-    private readonly focusView?: () => Promise<boolean>,
+    private readonly keyboard?: PageKeyboard,
     private readonly frames?: PageFrames,
   ) {}
 
@@ -449,35 +461,47 @@ export class PageDriver {
       const left = (claudesMice.get(contents) ?? 1) - 1
       if (left > 0) claudesMice.set(contents, left)
       else claudesMice.delete(contents)
+      // The press gave the page the window's keyboard (the window sees no focus event for it), and
+      // with it the keys the user types in the chat. The page acts focused without it (focus emulation).
+      if (event.type === 'mousePressed') this.keyboard?.giveBack()
     }
   }
 
   async insertText(text: string): Promise<void> {
-    await this.takeKeyboard()
-    await this.cdp('Input.insertText', { text })
+    await this.withKeyboard(() => this.cdp('Input.insertText', { text }))
   }
 
   async press(combo: string): Promise<void> {
     const events = keyEvents(combo)
-    await this.takeKeyboard()
-    for (const event of events) await this.cdp('Input.dispatchKeyEvent', { ...event })
+    await this.withKeyboard(async () => {
+      for (const event of events) await this.cdp('Input.dispatchKeyEvent', { ...event })
+    })
   }
 
   /**
    * Keys only reach the page while its view has the window's keyboard (the page's own idea of focus,
    * `isFocused`, says nothing about that); else they go to the window: Escape stopped the agent, text
-   * went into the chat's field. So nothing goes out until the window says the page has it; it gives it
-   * back after the action.
+   * went into the chat's field. So nothing goes out until the window says the page has it, and it goes
+   * back as soon as they are out, not after the action: the user's keys meanwhile would land in the page.
    */
-  private async takeKeyboard(): Promise<void> {
-    if (!this.focusView) return
-    if (!(await this.focusView())) {
-      throw new ToolError(
-        "The page couldn't take the keyboard just now (Nexa's window didn't hand it over), so nothing was pressed or typed: the keys would have gone to Nexa itself. Try again.",
-      )
+  private async withKeyboard(send: () => Promise<unknown>): Promise<void> {
+    const keyboard = this.keyboard
+    if (!keyboard) {
+      await send()
+      return
     }
-    // The window's answer can come before the browser knows of the focus.
-    await delay(30)
+    try {
+      if (!(await keyboard.take())) {
+        throw new ToolError(
+          "The page couldn't take the keyboard just now (Nexa's window didn't hand it over), so nothing was pressed or typed: the keys would have gone to Nexa itself. Try again.",
+        )
+      }
+      // The window's answer can come before the browser knows of the focus.
+      await delay(30)
+      await send()
+    } finally {
+      keyboard.giveBack()
+    }
   }
 
   /** Waits until a navigation the last action started has loaded (at most `maxMs`). */

@@ -200,7 +200,8 @@ export interface AgentProvider {
   readonly id: ProviderId
   /** Is the CLI installed, which version, who is logged in with this account. */
   detect(account: AccountContext): Promise<ProviderStatus>
-  models(account: AccountContext): Promise<ModelOption[]>
+  /** The models the CLI offers. `fresh`: asks the CLI again instead of the list kept (the user's „Neu laden“). */
+  models(account: AccountContext, fresh?: boolean): Promise<ModelOption[]>
   /** What a model runs with when Nexa names no effort (and, for Claude Code, Ultracode). */
   modelDefaults(account: AccountContext, model: string): Promise<ModelDefaults>
   /** The commands and skills the composer offers in a folder. */

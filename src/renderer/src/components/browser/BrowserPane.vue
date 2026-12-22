@@ -143,9 +143,6 @@ const statusCompact = computed(() => {
   const c = control.value
   return !!c && !c.busy && !c.active && !c.takenOver && !statusHover.value
 })
-/** Until then a focus of the page counts as the agent's (ms). */
-let agentUntil = 0
-const agentActing = () => control.value?.busy === true || Date.now() < agentUntil
 /** Where the agent acts, for a moment. */
 const highlight = ref<ShownHighlight | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -312,18 +309,24 @@ function load(target: string) {
   else el.setAttribute('src', target)
 }
 
+/** The user's own way into the page (address bar, a shortcut, a tab they picked): the keyboard stays there. */
+function focusView() {
+  engaged.value = true
+  view.value?.focus()
+}
+
 function submit() {
   const target = addressToUrl(address.value)
   if (target === BLANK_PAGE) return
   load(target)
   editing.value = false
-  view.value?.focus()
+  focusView()
 }
 
 function cancelEdit() {
   address.value = addressOf(url.value)
   editing.value = false
-  if (!blank.value) view.value?.focus()
+  if (!blank.value) focusView()
 }
 
 function focusAddress() {
@@ -337,7 +340,7 @@ function focusAddress() {
 function focusContent() {
   if (blank.value || failure.value) focusAddress()
   else if (loginRequest.value) return // the question takes it itself
-  else void nextTick(() => view.value?.focus())
+  else void nextTick(focusView)
 }
 
 function reload(ignoringCache = false) {
@@ -408,7 +411,7 @@ function answerLogin(credentials: { username: string; password: string } | null)
   const request = loginRequest.value
   if (!request) return
   void attempt(() => browsers.answerLogin(request.id, credentials), 'Anmeldung konnte nicht weitergegeben werden')
-  view.value?.focus()
+  focusView()
 }
 
 function openExternal() {
@@ -507,15 +510,21 @@ onMounted(() => {
     find: openFind,
     findAgain,
     focusPage: () => {
+      lent = true
       // A hidden page (no room in the window) can't take it: the keys would go to the window.
       view.value?.focus()
       return !!view.value && document.activeElement === view.value
     },
+    keyboardBack,
     userClicked,
   })
   void browsers.loadLog(props.tab.id).catch(() => undefined)
+  // The pane may come when the user types already (a tab the agent opened).
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active !== document.body && !root.value?.contains(active)) keyboardHome = active
   document.addEventListener('focusout', onDocumentFocusOut, true)
   document.addEventListener('focusin', onDocumentFocusIn, true)
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
 })
 const stopOpenTab = window.api.browser.onOpenTab((id, target, background) => {
   if (id === contentsId.value && isBrowsableUrl(target)) openTab(target, background)
@@ -524,6 +533,7 @@ onBeforeUnmount(() => {
   stopOpenTab()
   document.removeEventListener('focusout', onDocumentFocusOut, true)
   document.removeEventListener('focusin', onDocumentFocusIn, true)
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   clearTimeout(highlightTimer)
   clearTimeout(pointerHide)
   for (const timer of pointerTimers) clearTimeout(timer)
@@ -531,37 +541,72 @@ onBeforeUnmount(() => {
 })
 
 /**
- * Where the keyboard was before the agent's action took it into the page ('none': nowhere). The
- * agent's clicks give the page the keyboard, also while the user types in the chat; the page only
- * takes keys while it has it. So it goes back after the action, unless the user works in this pane:
- * the page acts as focused anyway (main's focus emulation).
+ * Where the user had the keyboard last outside this pane (null: nowhere, the window has it). The
+ * agent's input takes it into the page: its keys need it (`focusPage`), and a press of its mouse hands
+ * it over by itself, also while the user types in the chat. Their keys would go into the page then.
+ * So it goes back as soon as main says the input is over (`keyboardBack`), not after the whole action,
+ * unless the user works in this pane. The page acts focused anyway (main's focus emulation).
  */
-let keyboardBefore: HTMLElement | 'none' | null = null
+let keyboardHome: HTMLElement | null = null
+/** The page has the keyboard on loan for the agent's keys: it keeps it until they are out. */
+let lent = false
+/** Until then the page taking the keyboard counts as the agent's input that main just reported (ms). */
+let backUntil = 0
 
+function keyboardBack() {
+  lent = false
+  backUntil = Date.now() + 250
+  takeKeyboardBack()
+}
+
+/** Takes the keyboard from the page, back to where the user had it, unless they work in this pane. */
+function takeKeyboardBack() {
+  const el = view.value
+  if (!el || lent || engaged.value || document.activeElement !== el) return
+  const home = keyboardHome
+  if (home?.isConnected && !root.value?.contains(home)) home.focus({ preventScroll: true })
+  // Not there any more, or it can't take it: the window keeps it, not the page.
+  if (document.activeElement === el) el.blur()
+}
+
+// What main reported may have come before the window knew the page took the keyboard.
 watch(
   () => control.value?.busy,
   (busy, was) => {
     if (!was || busy) return
-    agentUntil = Date.now() + 1000
-    const previous = keyboardBefore
-    keyboardBefore = null
-    if (!previous || engaged.value || document.activeElement !== view.value) return
-    if (previous !== 'none' && previous.isConnected) previous.focus({ preventScroll: true })
-    else view.value?.blur()
+    lent = false
+    takeKeyboardBack()
   },
 )
 
+/**
+ * The view gets no focus event when the page takes the keyboard (tried in the app, also for its own
+ * `focus()`): the element that had it only loses it. Where it went shows afterwards.
+ */
 function onDocumentFocusOut(event: FocusEvent) {
-  if (engaged.value || !control.value?.busy || event.target === view.value) return
-  const previous = event.target
+  const left = event.target
+  if (left === view.value || (left instanceof Node && root.value?.contains(left))) return
   setTimeout(() => {
-    if (keyboardBefore || document.activeElement !== view.value) return
-    keyboardBefore = previous instanceof HTMLElement ? previous : 'none'
+    const now = document.activeElement
+    if (now === view.value) {
+      if (Date.now() < backUntil) takeKeyboardBack()
+    } else if (left === keyboardHome && (!now || now === document.body)) {
+      // The user clicked where nothing takes it: it doesn't go back into the field later.
+      keyboardHome = null
+    }
   })
 }
 
-/** The keyboard went somewhere outside the pane: the user works elsewhere now. */
+/** The keyboard went somewhere outside the pane: the user works elsewhere now, and it goes back there. */
 function onDocumentFocusIn(event: FocusEvent) {
+  const target = event.target
+  if (target === view.value || (target instanceof Node && root.value?.contains(target))) return
+  engaged.value = false
+  keyboardHome = target instanceof HTMLElement ? target : null
+}
+
+/** A click outside the pane, also where nothing takes the keyboard: the user works elsewhere now. */
+function onDocumentPointerDown(event: PointerEvent) {
   const target = event.target
   if (target instanceof Node && root.value?.contains(target)) return
   engaged.value = false
@@ -569,18 +614,12 @@ function onDocumentFocusIn(event: FocusEvent) {
 
 /** A click of the user into the page: the keyboard stays there. */
 function userClicked() {
-  agentUntil = 0
-  keyboardBefore = null
   engaged.value = true
 }
 
-function onViewFocus() {
-  if (!agentActing()) engaged.value = true
-}
-
+/** The address bar, the search, a question of the page: the user works here. The page's clicks come as `userClicked`. */
 function onFocusIn(event: FocusEvent) {
-  if (event.target === view.value && agentActing()) return
-  engaged.value = true
+  if (event.target !== view.value) engaged.value = true
 }
 
 // What the open log shows counts as seen.
@@ -656,7 +695,7 @@ function takeOver() {
   if (!control.value) return
   const next = !control.value.takenOver
   void attempt(() => browsers.takeOver(props.tab.id, next), 'Browser konnte nicht übergeben werden')
-  if (next) view.value?.focus()
+  if (next) focusView()
 }
 </script>
 
@@ -740,8 +779,8 @@ function takeOver() {
         Without a page to show (blank, error page) it is hidden: the panel's surface shows through.
       -->
       <div :class="cn('absolute overflow-hidden', !frame && 'inset-0', (errorPage || blank) && 'opacity-0')" :style="viewStyle">
-        <!-- A click into the page reaches only the page: the view's own focus event says it was meant. -->
-        <webview ref="view" class="absolute inset-0" :src="initialUrl" :partition="BROWSER_PARTITION" allowpopups @focus="onViewFocus" />
+        <!-- A click into the page reaches only the page, and the view gets no focus event: main reports it (`userClicked`). -->
+        <webview ref="view" class="absolute inset-0" :src="initialUrl" :partition="BROWSER_PARTITION" allowpopups />
       </div>
 
       <!-- Over the page, in screen pixels: notices, where the agent acts and its pointer. -->

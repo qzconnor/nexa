@@ -72,6 +72,11 @@ export const BrowserEvent = {
    * it answers with `BrowserInvoke.focused`, as keys go to the window itself while it keeps it.
    */
   focus: 'event:browser-focus',
+  /**
+   * The agent's keys are out, or its mouse pressed in the page (which takes the window's keyboard into
+   * it): `[tabId]`. The window takes its keyboard back, unless the user works in the page.
+   */
+  blur: 'event:browser-blur',
   /** The user clicked into a browser page, which the window doesn't see. */
   userClick: 'event:browser-user-click',
   /** A picture of a watched tab's page (`watchFrames`). */
@@ -129,6 +134,8 @@ export interface BrowserApi {
   onHighlight(cb: (id: string, highlight: BrowserHighlight) => void): Unsubscribe
   /** The agent is about to type into the page: it needs the window's keyboard for a moment (answer: `focused`). */
   onFocus(cb: (id: string, request: number) => void): Unsubscribe
+  /** The agent's input is over: the window takes its keyboard back from the page. */
+  onBlur(cb: (id: string) => void): Unsubscribe
   /** The user clicked into the page (the agent's clicks aside). */
   onUserClick(cb: (id: string) => void): Unsubscribe
   onFrame(cb: (id: string, frame: BrowserFrame) => void): Unsubscribe

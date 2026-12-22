@@ -119,15 +119,17 @@ export class AntigravityProvider implements AgentProvider {
 
   /**
    * The models of the last session (they depend on the login); before one, those an earlier start of
-   * the same CLI file learned, else a session started to ask.
+   * the same CLI file learned, else a session started to ask. `fresh`: a session asks in any case.
    */
-  async models(account: AccountContext): Promise<ModelOption[]> {
-    if (this.models_) return this.models_
-    const kept = this.kept<ModelOption[]>('models')
-    if (kept?.length) return (this.models_ = kept)
+  async models(account: AccountContext, fresh = false): Promise<ModelOption[]> {
+    if (!fresh) {
+      if (this.models_) return this.models_
+      const kept = this.kept<ModelOption[]>('models')
+      if (kept?.length) return (this.models_ = kept)
+    }
     this.modelsLoading ??= this.probe(account)
       .then((models) => {
-        if (!this.models_ && models.length) this.takeModels(models)
+        if ((fresh || !this.models_) && models.length) this.takeModels(models)
         return this.models_ ?? FALLBACK_MODELS
       })
       .catch(() => FALLBACK_MODELS)

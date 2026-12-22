@@ -37,6 +37,8 @@ async function readJson(path: string): Promise<unknown> {
 const COMMANDS_TTL_MS = 5 * 60_000
 /** How long the process that asked for them waits for the prompts of MCP servers. */
 const COMMANDS_WATCH_MS = 20_000
+/** The models are asked again after this: a plan may get new ones without an update of the CLI. */
+const MODELS_TTL_MS = 30 * 60_000
 
 interface CachedCommands {
   commands: CommandOption[]
@@ -55,8 +57,8 @@ export class ClaudeProvider implements AgentProvider {
   readonly id = 'claude' as const
   readonly binary: CliBinary
   readonly config: ClaudeConfig
-  /** By account: a plan may offer other models. */
-  private readonly modelCache = new Map<string, { models: ModelOption[]; at: number }>()
+  /** By account: a plan may offer other models. `cli`: the CLI's file that named them (`CliBinary.stamp`). */
+  private readonly modelCache = new Map<string, { models: ModelOption[]; at: number; cli: string | null }>()
   private readonly modelsLoading = new Map<string, Promise<ModelOption[]>>()
   /** By account and folder. */
   private readonly commandCache = new Map<string, CachedCommands>()
@@ -121,11 +123,12 @@ export class ClaudeProvider implements AgentProvider {
 
   /**
    * The models Claude Code offers this account, from the answer to `initialize`: a short process that
-   * gets no prompt, so it costs no tokens.
+   * gets no prompt, so it costs no tokens. Kept a while, but not across an update of the CLI: Claude
+   * Code updates itself while Nexa runs, and the new version brings the new models.
    */
-  async models(account: AccountContext): Promise<ModelOption[]> {
+  async models(account: AccountContext, fresh = false): Promise<ModelOption[]> {
     const cached = this.modelCache.get(account.accountId)
-    if (cached && Date.now() - cached.at < 30 * 60_000) return cached.models
+    if (!fresh && cached && cached.cli === this.binary.stamp() && Date.now() - cached.at < MODELS_TTL_MS) return cached.models
     let loading = this.modelsLoading.get(account.accountId)
     if (!loading) {
       loading = this.loadModels(account).finally(() => this.modelsLoading.delete(account.accountId))
@@ -135,9 +138,10 @@ export class ClaudeProvider implements AgentProvider {
   }
 
   private async loadModels(account: AccountContext): Promise<ModelOption[]> {
+    const cli = this.binary.stamp()
     const answers = await probeClaude(this.binary, account, { cwd: homedir() })
     const models = claudeModels(answers?.[0]?.models)
-    if (models?.length) this.modelCache.set(account.accountId, { models, at: Date.now() })
+    if (models?.length) this.modelCache.set(account.accountId, { models, at: Date.now(), cli })
     return models?.length ? models : (this.modelCache.get(account.accountId)?.models ?? FALLBACK_MODELS)
   }
 

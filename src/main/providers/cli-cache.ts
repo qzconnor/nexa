@@ -22,7 +22,8 @@ export function keepCliCacheIn(path: string): void {
   saved = readJsonSync<Record<string, Entry>>(path) ?? {}
 }
 
-function stampOf(path: string): { size: number; mtimeMs: number } | null {
+/** A file's size and modification time: an update of the CLI changes them. Null without the file. */
+export function stampOf(path: string): { size: number; mtimeMs: number } | null {
   try {
     const info = statSync(path)
     return info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null

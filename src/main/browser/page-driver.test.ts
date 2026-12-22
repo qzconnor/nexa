@@ -45,29 +45,52 @@ describe('PageDriver.cdp', () => {
   })
 })
 
-describe('PageDriver keys', () => {
+describe('PageDriver keyboard', () => {
   function page(hasKeyboard: boolean) {
     const sendCommand = vi.fn(async (_method: string, _params?: Record<string, unknown>) => ({}))
-    const focus = vi.fn(async () => hasKeyboard)
-    const driver = new PageDriver({ debugger: { sendCommand } } as unknown as WebContents, focus)
-    return { driver, sendCommand, focus }
+    const keyboard = { take: vi.fn(async () => hasKeyboard), giveBack: vi.fn() }
+    const driver = new PageDriver({ debugger: { sendCommand } } as unknown as WebContents, keyboard)
+    return { driver, sendCommand, keyboard }
   }
 
-  it('presses once the window says the page has its keyboard', async () => {
-    const { driver, sendCommand, focus } = page(true)
+  it('presses once the window says the page has its keyboard, and gives it back right after the keys', async () => {
+    const { driver, sendCommand, keyboard } = page(true)
     await driver.press('Escape')
-    expect(focus).toHaveBeenCalledOnce()
+    expect(keyboard.take).toHaveBeenCalledOnce()
     expect(sendCommand.mock.calls.map(([method, params]) => [method, params?.key])).toEqual([
       ['Input.dispatchKeyEvent', 'Escape'],
       ['Input.dispatchKeyEvent', 'Escape'],
     ])
+    expect(keyboard.giveBack).toHaveBeenCalledOnce()
+    expect(keyboard.giveBack.mock.invocationCallOrder[0]).toBeGreaterThan(sendCommand.mock.invocationCallOrder.at(-1)!)
   })
 
   it('sends nothing while the window keeps its keyboard: Escape would stop the agent, text land in the chat', async () => {
-    const { driver, sendCommand } = page(false)
+    const { driver, sendCommand, keyboard } = page(false)
     await expect(driver.press('Escape')).rejects.toThrow("couldn't take the keyboard")
     await expect(driver.insertText('Hallo')).rejects.toThrow("couldn't take the keyboard")
     expect(sendCommand).not.toHaveBeenCalled()
+    // A window that answered late has lent it meanwhile.
+    expect(keyboard.giveBack).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives it back after typed text that failed', async () => {
+    const { driver, sendCommand, keyboard } = page(true)
+    sendCommand.mockRejectedValueOnce(new Error('gone'))
+    await expect(driver.insertText('Hallo')).rejects.toThrow('gone')
+    expect(keyboard.giveBack).toHaveBeenCalledOnce()
+  })
+
+  it("takes it back from the page after each press of Claude's mouse, which hands the page the window's keyboard", async () => {
+    const { driver, sendCommand, keyboard } = page(true)
+    await driver.click(10, 20, { clickCount: 2 })
+    const types = sendCommand.mock.calls.map(([, params]) => params?.type)
+    expect(types).toEqual(['mouseMoved', 'mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased'])
+    expect(keyboard.giveBack).toHaveBeenCalledTimes(2)
+    // Mouse input asks for no keyboard: the page acts focused without it.
+    expect(keyboard.take).not.toHaveBeenCalled()
+    await driver.hover(5, 5)
+    expect(keyboard.giveBack).toHaveBeenCalledTimes(2)
   })
 })
 

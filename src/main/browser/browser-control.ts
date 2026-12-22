@@ -154,6 +154,8 @@ type Events = {
   highlight: [browserId: string, highlight: BrowserHighlight]
   /** The page needs the window's keyboard, for Claude's keys; the window answers the request (`focused`). */
   focus: [browserId: string, request: number]
+  /** Claude's keys are out or its mouse pressed in the page: the window takes its keyboard back from it. */
+  blur: [browserId: string]
   /** The user pressed the mouse in the page (not Claude): its part of the tab becomes the active one. */
   userClick: [browserId: string]
 }
@@ -413,7 +415,8 @@ export class BrowserControl extends TypedEmitter<Events> {
       const contents = await this.contentsOf(browser)
       // A page that was hidden gets its size from the window first.
       if (!wasActive) await delay(300)
-      const page = new PageDriver(contents, () => this.askKeyboard(browser.id), browser.frames)
+      const keyboard = { take: () => this.askKeyboard(browser.id), giveBack: () => this.emit('blur', browser.id) }
+      const page = new PageDriver(contents, keyboard, browser.frames)
       await this.ensureProtocol(browser, contents, page)
       if (browser.dialog && !step.whileDialog) {
         throw new ToolError(`${describeDialog(browser.dialog)} Answer it with browser_handle_dialog first.`)

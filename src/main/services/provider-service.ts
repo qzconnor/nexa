@@ -128,8 +128,8 @@ export class ProviderService extends TypedEmitter<Events> {
     return !!status?.installed
   }
 
-  models(id: ProviderId): Promise<ModelOption[]> {
-    return this.providers[id].models(this.context(this.defaultAccount(id)))
+  models(id: ProviderId, fresh = false): Promise<ModelOption[]> {
+    return this.providers[id].models(this.context(this.defaultAccount(id)), fresh)
   }
 
   /** An account of the CLI, or its default account when none (or an unknown one) is named. */
