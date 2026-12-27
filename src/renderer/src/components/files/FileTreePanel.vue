@@ -53,6 +53,7 @@ import { MIN_CONTENT_QUERY, useContentSearch } from '@/composables/useContentSea
 import { useFileTreeModel } from '@/composables/useFileTreeModel'
 import { useGitActions } from '@/composables/useGitActions'
 import { useOpenFile } from '@/composables/useOpenFile'
+import { useRowWindow } from '@/composables/useRowWindow'
 import { attempt } from '@/lib/errors'
 import { fileIcon, type FileIconInfo } from '@/lib/file-icons'
 import {
@@ -149,7 +150,7 @@ const CHEVRON = 16
 /** Where the guide down from a folder of `level` runs: below the middle of its chevron. */
 const guideLeft = (level: number) => `${INSET + PAD + (level - 1) * INDENT + CHEVRON / 2 - 1}px`
 /** Rows drawn beyond the visible ones, so scrolling doesn't show gaps. */
-const OVERSCAN = 10
+const OVERSCAN = 8
 
 // ── Git ──
 
@@ -484,6 +485,7 @@ const touched = computed(() => {
 const scroller = ref<HTMLElement | null>(null)
 const { height: viewHeight } = useElementSize(scroller)
 const scrollTop = ref(0)
+const { first: firstRow, last: lastRow } = useRowWindow({ scrollTop, viewHeight, rowHeight, overscan: OVERSCAN })
 
 onMounted(() => {
   if (scroller.value) scroller.value.scrollTop = model.value.scrollTop
@@ -518,14 +520,12 @@ interface RowView {
 const animated = computed(() => filtered.value && !searching.value)
 
 const visibleRows = computed<RowView[]>(() => {
-  const height = rowHeight.value
-  const first = Math.max(0, Math.floor(scrollTop.value / height) - OVERSCAN)
-  const last = Math.min(rows.value.length, Math.ceil((scrollTop.value + viewHeight.value) / height) + OVERSCAN)
+  const first = firstRow.value
   const marks = decorations.value
   const now = touched.value
   const motion = animated.value
   const kinds = filtered.value ? activityKinds.value : null
-  return rows.value.slice(first, last).map((row, i) => {
+  return rows.value.slice(first, lastRow.value).map((row, i) => {
     if (row.kind !== 'entry') {
       return {
         row,

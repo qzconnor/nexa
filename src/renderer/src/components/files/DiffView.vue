@@ -10,6 +10,7 @@ import { useFileTreeModel } from '@/composables/useFileTreeModel'
 import { useGitActions } from '@/composables/useGitActions'
 import { useLineComments } from '@/composables/useLineComments'
 import { useOpenFile } from '@/composables/useOpenFile'
+import { useRowWindow } from '@/composables/useRowWindow'
 import { errorMessage } from '@/lib/errors'
 import {
   DIFF_TAB_SIZE,
@@ -262,7 +263,7 @@ const themeStyle = computed(() => (mode.value === 'new' ? { ...colors.value, '--
 
 // ── Drawing only the visible lines ──
 
-const OVERSCAN = 12
+const OVERSCAN = 10
 
 /** One number per line: a removed one its number in the old file, the others theirs in the new; a sign for a diff and a new file. */
 const withSign = computed(() => mode.value === 'diff' || mode.value === 'new')
@@ -274,6 +275,7 @@ const gutterWidth = computed(() => numberWidth.value + (withSign.value ? 2 : 0) 
 const scroller = ref<HTMLElement | null>(null)
 const { height: viewHeight } = useElementSize(scroller)
 const scrollTop = ref(0)
+const { first: firstRow, last: lastRow } = useRowWindow({ scrollTop, viewHeight, rowHeight, overscan: OVERSCAN })
 
 // ── Side by side: the old file left, the new one right, both wrapped ──
 
@@ -360,11 +362,9 @@ interface LineView {
 }
 
 const visibleLines = computed<LineView[]>(() => {
-  const height = rowHeight.value
-  const first = Math.max(0, Math.floor(scrollTop.value / height) - OVERSCAN)
-  const last = Math.min(lines.value.length, Math.ceil((scrollTop.value + viewHeight.value) / height) + OVERSCAN)
+  const first = firstRow.value
   const html = highlighted.value
-  return lines.value.slice(first, last).map((line, i) => ({ line, index: first + i, html: html?.[first + i] ?? null }))
+  return lines.value.slice(first, lastRow.value).map((line, i) => ({ line, index: first + i, html: html?.[first + i] ?? null }))
 })
 
 interface SplitView {
@@ -383,10 +383,8 @@ const visibleSplit = computed<SplitView[]>(() => {
   const height = rowHeight.value
   const list = splitRows.value
   const starts = splitStarts.value
-  const firstRow = Math.max(0, Math.floor(scrollTop.value / height) - OVERSCAN)
-  const lastRow = Math.ceil((scrollTop.value + viewHeight.value) / height) + OVERSCAN
-  const first = starts ? lineAtRow(starts, firstRow) : firstRow
-  const last = Math.min(list.length, starts ? lineAtRow(starts, lastRow) + 1 : lastRow)
+  const first = starts ? lineAtRow(starts, firstRow.value) : firstRow.value
+  const last = Math.min(list.length, starts ? lineAtRow(starts, lastRow.value) + 1 : lastRow.value)
   const html = highlighted.value
   const all = lines.value
   const view = (index: number | null): LineView | null => (index === null ? null : { line: all[index]!, index, html: html?.[index] ?? null })
