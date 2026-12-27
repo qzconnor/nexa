@@ -32,7 +32,7 @@ import {
   ContextMenuSubTrigger,
 } from '@/components/ui/context-menu'
 import { report } from '@/composables/useChatRemoval'
-import { useClaudeManager } from '@/composables/useClaudeManager'
+import { claudeManagerInstalled } from '@/composables/useClaudeManager'
 import { useSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { worktreeNote } from '@/lib/chat-cleanup'
@@ -61,7 +61,6 @@ const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const startCommands = useStartCommandsStore()
-const claudeManager = useClaudeManager()
 const drag = useSessionDrag()
 /** A project of another device: what works on this device's folders, dialogs and commands isn't offered. */
 const device = useDevice()
@@ -160,10 +159,11 @@ function moveTo(sectionId: string): void {
 }
 
 async function toSection(): Promise<void> {
+  const claudeManager = await claudeManagerInstalled()
   if (
     !(await ui.confirm({
       title: `„${project.value.name}“ zum Trenner machen?`,
-      description: `Der Ordner wird ein Trenner${claudeManager.installed.value ? ' wie die Workspaces im Claude Manager' : ''}: Seine Unterordner mit Chats werden Projekte darunter, die Chats im Ordner selbst stehen direkt unter dem Trenner. Jeder Chat arbeitet weiter im selben Ordner.`,
+      description: `Der Ordner wird ein Trenner${claudeManager ? ' wie die Workspaces im Claude Manager' : ''}: Seine Unterordner mit Chats werden Projekte darunter, die Chats im Ordner selbst stehen direkt unter dem Trenner. Jeder Chat arbeitet weiter im selben Ordner.`,
       confirmText: 'Zum Trenner machen',
     }))
   )
