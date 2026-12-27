@@ -20,6 +20,7 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | --- | --- |
 | `index.ts` | Start, Single-Instance, `nx`-Weiterleitung, Verdrahtung der Services |
 | `ipc.ts` | Alle IPC-Kanäle, Event-Weiterleitung an die Fenster |
+| `event-outbox.ts` | Bündelt den gestreamten Text der Chats je Bild (16 ms) zu einer Nachricht je Item; alles andere geht sofort, nach dem Text davor |
 | `launch.ts` | Liest `--nx=<base64>` und die `nx`-Argumente, entscheidet, welcher Chat sich öffnet (`resolveLaunch`) |
 | `command-integration.ts` | Befehl `nx` an- und abmelden und sein Zustand, über `nx.exe --nx-register`/`--nx-unregister`/`--nx-status` |
 | `services/settings-service.ts` | `settings.json`, Defaults aus `shared/defaults.ts` |
@@ -70,6 +71,8 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/session-service.ts` | Sessions: Metadaten, Items, Runs starten/stoppen und ohne Prompt neu starten (`restart`: übernimmt Werkzeuge und Prompts, die eine CLI nur beim Start liest), Wechsel der CLI, Statistik |
 | `services/session-search.ts` | Suche in den Prompts und Antworten der Chats (für die Schnellsuche), Ausschnitt um den Treffer |
 | `services/transcript-store.ts` | Verlauf je Session als JSONL |
+| `lib/json-lines.ts` | Liest eine JSONL-Datei stückweise (256 KB) und lässt dazwischen anderes dran: Transkripte haben bis zu hunderte MB, und solange der Main-Prozess eins am Stück liest, stehen die Eingaben aller Fenster |
+| `lib/exec.ts`, `lib/exec-thread.ts`, `lib/exec-worker.ts` | Programme, die einmal laufen und antworten (git, `agy -p /usage`, `reg` …), aus einem eigenen Thread: Windows hält den Thread an, der einen Prozess startet (git etwa 10 ms, `agy.exe` 0,3 s). Neue Aufrufe dieser Art nehmen `exec()` statt `execFile`; die CLIs der Chats startet weiter `providers/jsonl-process.ts` |
 | `services/instructions.ts` | Systemprompt-Zusatz, Übergabe-Kontext beim CLI-Wechsel, `<nexa-shell>` mit den `!`-Befehlen des Nutzers, `<nexa-chat-refs>` mit den IDs der `#`-Verweise |
 | `services/user-shells.ts` | Befehle aus dem Shell-Modus (`!`): welche Shell (`shellLaunch`: PowerShell 7/5.1 mit dem Befehl über stdin, weil `-EncodedCommand` Fehler als CLIXML schreibt; Git Bash, cmd; sonst `$SHELL`), Prozess je Befehl im Ordner des Chats, Ausgabe, Beenden samt Kindprozessen; Zeilen, die nicht UTF-8 sind (Windows-Konsolenprogramme ohne Konsole), liest es in der OEM-Codepage des Systems (`codePageDecoder` in `lib/text-encoding.ts`) |
 | `providers/provider.ts` | Schnittstellen `AgentProvider`, `AgentRun`, `RunSink` |
@@ -150,7 +153,9 @@ Alles, was im Chat steht, ist ein `ChatItem` (`src/shared/chat.ts`):
   „Kontext wird zusammengefasst …“.
 
 Provider liefern Items über `RunSink.item()` (neu oder ersetzt) und `RunSink.delta()` (Text anhängen). Der
-`SessionService` speichert, nummeriert und sendet sie als `SessionEvent` an die Fenster.
+`SessionService` speichert, nummeriert und sendet sie als `SessionEvent` an die Fenster. Den Text aus
+`delta()` bündelt `event-outbox.ts` je Bild; `broadcast()` und jede Antwort auf einen Aufruf schicken
+vorher los, was noch wartet, so dass die Reihenfolge bleibt und `sessions:open` keinen Text doppelt bringt.
 
 ## Projekte und Unterordner
 
