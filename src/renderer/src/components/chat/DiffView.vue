@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from '@vueuse/core'
-import { computed, ref, useTemplateRef, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watchEffect } from 'vue'
 import type { FileChange } from '@shared/chat'
 import { baseName } from '@shared/utils'
 import { changeLines, changeStats, type DiffLine } from '@/lib/diff'
@@ -21,6 +21,8 @@ const props = defineProps<{ change: FileChange; maxHeight?: string; class?: stri
  * colouring) for each one in the chat, of which the box shows twenty.
  */
 const FIRST_LINES = 150
+/** What fills the box at its usual height, and some: all a diff off the screen starts with. */
+const BOX_LINES = 24
 
 const { relative } = useProjectPath()
 const shown = computed(() => relative(props.change.path))
@@ -29,8 +31,20 @@ const stats = computed(() => changeStats(lines.value))
 const language = computed(() => languageOf(props.change.path))
 const loaded = ref(0)
 const limit = ref(FIRST_LINES)
-const visibleLines = computed(() => (lines.value.length > limit.value ? lines.value.slice(0, limit.value) : lines.value))
-const more = computed(() => lines.value.length - visibleLines.value.length)
+/**
+ * Whether the lines below the box's lower edge are there too: once it comes near the screen, else as
+ * soon as the window has nothing to do, for the search in the chat. The rows of the diffs were most of
+ * what the browser had to lay out when a chat opened.
+ */
+const filled = ref(!!props.maxHeight)
+const shownLimit = computed(() => (filled.value ? limit.value : Math.min(limit.value, BOX_LINES)))
+const visibleLines = computed(() => (lines.value.length > shownLimit.value ? lines.value.slice(0, shownLimit.value) : lines.value))
+const more = computed(() => (filled.value ? lines.value.length - visibleLines.value.length : 0))
+let idle = 0
+onMounted(() => {
+  if (!filled.value && lines.value.length > BOX_LINES) idle = requestIdleCallback(() => (filled.value = true))
+})
+onBeforeUnmount(() => cancelIdleCallback(idle))
 
 /** Coloured once it comes near the screen: a long chat has many changes nobody scrolls to. */
 const root = useTemplateRef<HTMLElement>('root')
@@ -40,6 +54,7 @@ const { stop } = useIntersectionObserver(
   ([entry]) => {
     if (!entry?.isIntersecting) return
     seen.value = true
+    filled.value = true
     stop()
   },
   { rootMargin: '400px 0px' },
