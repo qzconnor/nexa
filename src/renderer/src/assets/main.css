@@ -761,6 +761,10 @@
     contain-intrinsic-block-size: auto 8rem;
     overflow-clip-margin: 1.5rem;
   }
+  /* While a search runs in the chat, which measures all of them (useDomFind). */
+  [data-finding] .message-blocks > * {
+    content-visibility: visible;
+  }
   /*
    * Goes on the wrapper of something frosted that floats over the chat: puts an opaque copy of the
    * panel, in the wrapper's shape, under the chat's text. The window is see-through (Mica, Acrylic),

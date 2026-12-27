@@ -573,13 +573,24 @@ function openFind(): void {
 function closeFind(): void {
   findOpen.value = false
   find.clear()
+  list.value?.release()
   composer.value?.focus()
 }
 
+const loadingAll = ref(false)
 async function showAllForFind(): Promise<void> {
-  await list.value?.showAll()
-  // Searched again over all of them, from what is in view.
-  if (find.query.value) find.search(find.query.value)
+  if (loadingAll.value) return
+  loadingAll.value = true
+  // Not over every part as it comes in, but once over all of them, from what is in view.
+  find.clear()
+  find.prepare()
+  try {
+    await list.value?.showAll()
+  } finally {
+    loadingAll.value = false
+  }
+  const query = findBar.value?.query
+  if (findOpen.value && query) find.search(query)
 }
 
 // Another chat: its own search.
@@ -850,8 +861,11 @@ async function jumpToPrompt(id: string): Promise<void> {
         >
           <BrowserFind ref="findBar" label="Im Chat suchen" :matches="find.matches.value" @search="find.search" @close="closeFind" />
           <div v-if="unshown" class="flex items-center gap-2 rounded-lg bg-popover py-1 pr-1 pl-3 text-xs text-muted-foreground shadow-md ring-1 ring-foreground/10">
-            <span>Ältere Nachrichten sind nicht geladen</span>
-            <Button variant="outline" size="xs" @click="showAllForFind">Alle laden</Button>
+            <span>Ältere Nachrichten {{ loadingAll ? 'werden geladen …' : 'sind nicht geladen' }}</span>
+            <Button variant="outline" size="xs" :disabled="loadingAll" @click="showAllForFind">
+              <Spinner v-if="loadingAll" data-icon="inline-start" />
+              Alle laden
+            </Button>
           </div>
         </div>
         <!-- A chat without a prompt yet: one started with „+“ beside a project, not from the start page. -->
