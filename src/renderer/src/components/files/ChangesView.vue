@@ -13,9 +13,12 @@ interface Entry {
   digits: number
   /**
    * The diff of the whole file, so its changes are highlighted in their file (a line in a Vue file's
-   * script is TypeScript). For a file shown the first time it comes after them, so they show at once.
+   * script is TypeScript). It comes after them, once the file is in sight, so they show at once and
+   * the files not looked at cost no second call of git.
    */
   whole: readonly DiffLine[] | null
+  /** `whole` is still to be read. */
+  wantsWhole: boolean
   /** The highlighted lines, and how many languages were loaded when they were made. */
   html: (string | null)[] | null
   htmlFor: number
@@ -221,16 +224,21 @@ const NO_LINES: ParsedDiff = { lines: [], added: 0, removed: 0 }
 
 const entries = shallowReactive(new Map<string, Entry>(restored?.entries))
 const queue = new Set<string>()
+/** Files in sight whose whole diff is to be read (`wantsWhole`), before any other file's. */
+const wholeQueue = new Set<string>()
+const readingWhole = new Set<string>()
 let running = 0
 /** Diffs asked for at once. */
 const CONCURRENCY = 4
 
 function pump(): void {
-  while (running < CONCURRENCY && queue.size > 0) {
-    const path = queue.values().next().value!
-    queue.delete(path)
+  while (running < CONCURRENCY && (wholeQueue.size > 0 || queue.size > 0)) {
+    const whole = wholeQueue.size > 0
+    const from = whole ? wholeQueue : queue
+    const path = from.values().next().value!
+    from.delete(path)
     running++
-    void load(path).finally(() => {
+    void (whole ? loadWhole(path) : load(path)).finally(() => {
       running--
       pump()
     })
@@ -252,8 +260,8 @@ async function load(path: string): Promise<void> {
     if (before?.hash === hash && before.mode === mode) return
     const parsed = diffLines(diff, mode)
     const inFile = mode === 'diff' && !!diff.patch && !diff.tooLarge && !!languageOf(path)
-    // A file on show already waits for the whole one, so its lines don't flash up without colours.
-    const whole = inFile && before ? await wholeOf(root, path, base) : null
+    // A file highlighted in its whole already waits for the new one, so its colours don't flash.
+    const whole = inFile && before?.whole ? await wholeOf(root, path, base) : null
     if (gone()) return
     entries.set(path, {
       diff: Object.freeze(diff),
@@ -264,21 +272,33 @@ async function load(path: string): Promise<void> {
       columns: diffColumns(parsed.lines),
       digits: numberDigits(parsed.lines),
       whole,
+      wantsWhole: inFile && !before?.whole,
       html: null,
       htmlFor: -1,
       offsets: null,
       wrapWidth: 0,
     })
-    if (!inFile || before) return
-    // A new one shows at once, highlighted hunk by hunk, and again in its file once that is there.
-    const later = await wholeOf(root, path, base)
-    const entry = entries.get(path)
-    if (later && !gone() && entry?.hash === hash) entries.set(path, { ...entry, whole: later, html: null, htmlFor: -1 })
   } catch (error) {
     if (gone()) return
     const message = errorMessage(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    entries.set(path, { diff: null, error: message, mode: null, parsed: NO_LINES, hash: null, columns: 0, digits: 1, whole: null, html: null, htmlFor: -1, offsets: null, wrapWidth: 0 })
+    entries.set(path, { diff: null, error: message, mode: null, parsed: NO_LINES, hash: null, columns: 0, digits: 1, whole: null, wantsWhole: false, html: null, htmlFor: -1, offsets: null, wrapWidth: 0 })
   }
+}
+
+/** Highlighted hunk by hunk until now, a file in sight is highlighted again in its whole. */
+async function loadWhole(path: string): Promise<void> {
+  const root = props.root
+  const base = diffBase.value
+  const hash = entries.get(path)?.hash
+  if (!hash) return
+  readingWhole.add(path)
+  const whole = await wholeOf(root, path, base)
+  readingWhole.delete(path)
+  const entry = entries.get(path)
+  if (root !== props.root || base !== diffBase.value || !entry?.wantsWhole) return
+  // Changed meanwhile: its new entry asks itself (the watcher on what is in sight).
+  if (entry.hash !== hash) return void entries.set(path, { ...entry })
+  entries.set(path, { ...entry, whole, wantsWhole: false, ...(whole && { html: null, htmlFor: -1 }) })
 }
 
 /** The diff of the whole file for its highlighting; null without (the changes are highlighted hunk by hunk). */
@@ -297,6 +317,8 @@ watch(
     if (before && (root !== before[0] || base !== before[1])) {
       entries.clear()
       queue.clear()
+      wholeQueue.clear()
+      readingWhole.clear()
     }
     // Other changes: from the top, none folded by hand.
     if (before && root === before[0] && base !== before[1]) {
@@ -362,6 +384,7 @@ onBeforeUnmount(() => {
   if (reloadTimer) clearTimeout(reloadTimer)
   for (const unpin of pins.values()) unpin()
   queue.clear()
+  wholeQueue.clear()
 })
 
 // ── Highlighting ──
@@ -676,6 +699,17 @@ const stuck = computed(() => {
   const block = layout.value.blocks.find((b) => !b.collapsed && b.top < top && b.end > top)
   return block ? { block, offset: Math.min(0, block.end - top - HEAD) } : null
 })
+
+// The files in sight, in their whole.
+watch(
+  () => visible.value.blocks,
+  (blocks) => {
+    wholeQueue.clear()
+    for (const { path, entry, collapsed } of blocks) if (entry?.wantsWhole && !collapsed && !readingWhole.has(path)) wholeQueue.add(path)
+    if (wholeQueue.size > 0) pump()
+  },
+  { immediate: true },
+)
 
 // ── Totals ──
 
