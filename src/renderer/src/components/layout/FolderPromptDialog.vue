@@ -57,6 +57,8 @@ watch(
       loading.value = false
     }
   },
+  // Asked for while the dialog's chunk was still loading.
+  { immediate: true },
 )
 
 const scope = computed(() => (kind.value === 'section' ? 'Jeder Chat in den Projekten unter diesem Trenner' : 'Jeder Chat in diesem Projekt'))

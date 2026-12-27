@@ -56,6 +56,8 @@ watch(
       sizes.value = new Map()
     }
   },
+  // Asked for while the dialog's chunk was still loading.
+  { immediate: true },
 )
 
 const sizeOf = (id: string): number | undefined => sizes.value?.get(id)
