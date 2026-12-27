@@ -2,7 +2,8 @@
 import { CopyIcon, ScrollTextIcon, SquareDashedTextIcon, TerminalIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import type { ToolItem } from '@shared/chat'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import LazyContextMenu from '@/components/common/LazyContextMenu.vue'
+import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { readRightClick, stringsIn } from '@/lib/chat-menu'
 import { attempt } from '@/lib/errors'
 import { formatDuration } from '@/lib/format'
@@ -47,15 +48,12 @@ function capture(event: MouseEvent): void {
 }
 
 const copy = (text: string) => void attempt(() => navigator.clipboard.writeText(text), 'Konnte nicht kopiert werden')
-const keepFocus = (event: Event) => event.preventDefault()
 </script>
 
 <template>
-  <ContextMenu>
-    <ContextMenuTrigger as-child @contextmenu="capture">
-      <slot />
-    </ContextMenuTrigger>
-    <ContextMenuContent class="w-max max-w-[min(28rem,90vw)] min-w-60" @close-auto-focus="keepFocus">
+  <LazyContextMenu content-class="w-max max-w-[min(28rem,90vw)] min-w-60" @rightclick="capture">
+    <slot />
+    <template #menu>
       <ChatMenuHeader :ts="tool.startedAt" :after="ran">
         <slot name="subject" />
       </ChatMenuHeader>
@@ -67,6 +65,6 @@ const keepFocus = (event: Event) => event.preventDefault()
       <ContextMenuItem v-if="output" @select="copy(output)"><ScrollTextIcon /> Ausgabe kopieren</ContextMenuItem>
       <ContextMenuItem v-if="!input && !output && !selection" disabled>Nichts zu kopieren</ContextMenuItem>
       <PathMenuItems :sources="pathSources" />
-    </ContextMenuContent>
-  </ContextMenu>
+    </template>
+  </LazyContextMenu>
 </template>
