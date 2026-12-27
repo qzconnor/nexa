@@ -1074,6 +1074,15 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Diffs bleiben also stehen. Die Auswahl (`FontPicker`) listet die installierten Schriften aus Main.
 - `stores/sessions.ts`: Metadaten aller Sessions, geöffnete Chats (`chats`), Laufzustand. Events, die
   ankommen, während eine Session lädt, stecken schon im Snapshot und werden ignoriert.
+  Die Items sind roh, nur die Liste meldet Änderungen; reaktiv ist ein Item allein, solange es noch wächst
+  (`followed`). Wer ein Item ändert, ersetzt es also in der Liste. Gestreamter Text kommt höchstens alle
+  40 ms an (`DELTA_MS`), vor jedem anderen Event des Chats. Geladen bleiben die zuletzt angesehenen Chats
+  (10 dieses Geräts, 4 je anderem).
+- `Markdown.vue` rendert einen Text, der streamt, blockweise (`useMarkdownStream`): Nur das Ende wird neu
+  geparst und im DOM ersetzt, fertige Blöcke bleiben stehen.
+- Rechtsklick-Menüs an Nachrichten und Schritten sind `common/LazyContextMenu.vue`: Das Menü entsteht erst
+  beim ersten Rechtsklick. `DiffView` des Chats beginnt mit den Zeilen, die in seinen Kasten passen; der Rest
+  kommt nahe am Bildschirm oder im Leerlauf (für die Suche im Chat).
 - `lib/tools.ts`: `chatBlocks()` gruppiert Items zu Blöcken (Werkzeuggruppen, Agents, Rückfragen). Die PWA
   von nexa-server übernimmt die Datei Byte für Byte: Importe nur aus `@shared/…`, `@lucide/vue` und
   `vue`, keine neuen `--tool-*`-Farben ohne Bescheid (`main/server-link/pwa-copies.test.ts`). Ebenso die

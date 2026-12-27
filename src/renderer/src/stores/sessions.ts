@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowReactive, watch } from 'vue'
+import { computed, isReactive, reactive, ref, shallowReactive, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { isUnread, type ChatItem, type InteractionResponse, type SessionEvent, type SessionRuntime, type UserItem } from '@shared/chat'
 import { SESSIONS_OLDER, type RemoteItems } from '@shared/remote'
@@ -11,7 +11,11 @@ import { useKeptHereStore } from './kept-here'
 import { useProjectsStore } from './projects'
 import { useUiStore } from './ui'
 
-/** The chat of an opened session. */
+/**
+ * The chat of an opened session. Reactive by hand (`followed`): the list says when an item comes, goes
+ * or is replaced; of the items only those that still stream are followed themselves. A long chat has
+ * thousands, and making and tracking a proxy of each cost time and memory on every pass over them.
+ */
 export interface SessionChat {
   items: ChatItem[]
   index: Map<string, number>
@@ -31,10 +35,28 @@ export interface SessionChat {
 
 const IDLE: SessionRuntime = { status: 'idle', connected: false }
 /**
- * Chats of another device kept loaded: each one's items and streamed text come over the server while
- * it is, so the ones not looked at for a while go (opened again, they load anew).
+ * Chats kept loaded; the ones not looked at for a while go (opened again, they load anew). Another
+ * device's are few: each one's items and streamed text come over the server while it is loaded. This
+ * device's cost memory, tens of megabytes for a long one, and a window stays open for days.
  */
 const REMOTE_CHATS_KEPT = 4
+const LOCAL_CHATS_KEPT = 10
+/**
+ * Streamed text is taken in at most this often: a CLI sends it in pieces of a few letters, hundreds a
+ * second with several agents, and each one ran every computed and component that follows the text.
+ */
+const DELTA_MS = 40
+
+/** An item as the chat holds it: followed itself while more of its text or output is to come. */
+function followed(item: ChatItem): ChatItem {
+  const grows = item.kind === 'tool' ? item.status === 'running' || item.status === 'pending' : (item.kind === 'assistant' || item.kind === 'thinking') && item.streaming
+  return grows ? shallowReactive(item) : item
+}
+
+/** Items as read from the device, as the chat holds them. */
+function listOf(items: ChatItem[]): ChatItem[] {
+  return shallowReactive(items.map(followed))
+}
 
 /**
  * Every session of a device (`scopedStore`: this one's, or another's it controls), the runtime of those
@@ -166,10 +188,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
       if (!chat.loaded) continue
       try {
         const detail = await api.sessions.open(id)
-        chat.items = detail.items
-        chat.index = new Map(detail.items.map((item, i) => [item.id, i]))
-        chat.older = detail.older ?? 0
-        runtimes.set(id, detail.runtime)
+        fill(id, chat, detail)
       } catch {
         chats.delete(id)
         if (activeId.value === id) activeId.value = null
@@ -177,7 +196,62 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     }
   }
 
+  /** What the device answered for a chat is all of it: text that came before the answer is in there. */
+  function fill(id: string, chat: SessionChat, detail: { items: ChatItem[]; older?: number; runtime: SessionRuntime }): void {
+    dropDeltas(id)
+    chat.items = listOf(detail.items)
+    chat.index = new Map(detail.items.map((item, i) => [item.id, i]))
+    chat.older = detail.older ?? 0
+    runtimes.set(id, detail.runtime)
+  }
+
+  /** Streamed text not taken in yet (`DELTA_MS`), in the order it came. */
+  let deltas: { sessionId: string; itemId: string; field: 'text' | 'output'; text: string }[] = []
+  let deltaTimer: ReturnType<typeof setTimeout> | undefined
+  let deltasAt = -Infinity
+
+  function takeDelta(event: Extract<SessionEvent, { type: 'delta' }>): void {
+    const last = deltas.at(-1)
+    if (last && last.itemId === event.itemId && last.sessionId === event.sessionId && last.field === event.field) last.text += event.text
+    else deltas.push({ sessionId: event.sessionId, itemId: event.itemId, field: event.field, text: event.text })
+    if (deltaTimer !== undefined) return
+    // The first piece shows at once, those right after it together.
+    const wait = DELTA_MS - (performance.now() - deltasAt)
+    if (wait <= 0) flushDeltas()
+    else deltaTimer = setTimeout(flushDeltas, wait)
+  }
+
+  function flushDeltas(): void {
+    clearTimeout(deltaTimer)
+    deltaTimer = undefined
+    if (!deltas.length) return
+    deltasAt = performance.now()
+    const list = deltas
+    deltas = []
+    for (const delta of list) {
+      const chat = chats.get(delta.sessionId)
+      const at = chat?.index.get(delta.itemId)
+      if (!chat?.loaded || at === undefined) continue
+      let item = chat.items[at]!
+      const text = delta.field === 'text'
+      if (text ? item.kind !== 'assistant' && item.kind !== 'thinking' : item.kind !== 'tool') continue
+      // It grows after all: followed from now on.
+      if (!isReactive(item)) chat.items[at] = item = shallowReactive(item)
+      if (item.kind === 'tool') item.output = (item.output ?? '') + delta.text
+      else if (item.kind === 'assistant' || item.kind === 'thinking') {
+        if (!item.text.trim() && delta.text.trim()) chat.textShown++
+        item.text += delta.text
+      }
+    }
+  }
+
+  function dropDeltas(id: string): void {
+    deltas = deltas.filter((delta) => delta.sessionId !== id)
+  }
+
   function onEvent(event: SessionEvent): void {
+    // What else happens to a chat happens after the text that came before it.
+    if (event.type !== 'delta') flushDeltas()
     if (event.type === 'runtime') {
       runtimes.set(event.sessionId, event.runtime)
       return
@@ -189,23 +263,15 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
         const at = chat.index.get(event.item.id)
         if (at === undefined) {
           chat.index.set(event.item.id, chat.items.length)
-          chat.items.push(event.item)
+          chat.items.push(followed(event.item))
         } else {
-          chat.items[at] = event.item
+          chat.items[at] = followed(event.item)
         }
         break
       }
-      case 'delta': {
-        const at = chat.index.get(event.itemId)
-        if (at === undefined) return
-        const item = chat.items[at]
-        if (event.field === 'text' && (item.kind === 'assistant' || item.kind === 'thinking')) {
-          if (!item.text.trim() && event.text.trim()) chat.textShown++
-          item.text += event.text
-        }
-        else if (event.field === 'output' && item.kind === 'tool') item.output = (item.output ?? '') + event.text
+      case 'delta':
+        takeDelta(event)
         break
-      }
       case 'truncated': {
         // `length` counts all of the chat's items, also the older ones not here.
         const keep = event.length - chat.older
@@ -224,24 +290,19 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     activeId.value = id
     const loaded = chats.get(id)
     if (loaded?.loaded) {
-      if (device) {
-        // The newest last: the ones looked at least go first (`keepFew`).
-        chats.delete(id)
-        chats.set(id, loaded)
-      }
+      // The newest last: the ones looked at least go first (`keepFew`).
+      chats.delete(id)
+      chats.set(id, loaded)
       // Opened before: its CLI may have gone on outside Nexa since; what came arrives as events.
       void sync(id).catch((error) => console.warn('[sessions] sync failed', error))
       return
     }
-    const chat: SessionChat = reactive({ items: [], index: new Map(), loaded: false, textShown: 0, older: 0, loadingOlder: false }) as SessionChat
+    const chat: SessionChat = shallowReactive({ items: listOf([]), index: new Map(), loaded: false, textShown: 0, older: 0, loadingOlder: false })
     chats.set(id, chat)
     keepFew()
     try {
       const detail = await api.sessions.open(id)
-      chat.items = detail.items
-      chat.index = new Map(detail.items.map((item, i) => [item.id, i]))
-      chat.older = detail.older ?? 0
-      runtimes.set(id, detail.runtime)
+      fill(id, chat, detail)
       chat.loaded = true
     } catch (error) {
       chats.delete(id)
@@ -262,8 +323,8 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
       const page = (await window.api.remote.invoke(device, SESSIONS_OLDER, [id, first.id])) as RemoteItems
       // Read anew meanwhile (`reload`), or the first one changed: what came doesn't fit before it.
       if (chats.get(id) !== chat || chat.items[0]?.id !== first.id) return
-      const items = [...page.items.filter((item) => !chat.index.has(item.id)), ...chat.items]
-      chat.items = items
+      const items = [...page.items.filter((item) => !chat.index.has(item.id)).map(followed), ...chat.items]
+      chat.items = shallowReactive(items)
       chat.index = new Map(items.map((item, i) => [item.id, i]))
       chat.older = page.older
     } finally {
@@ -271,11 +332,11 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
     }
   }
 
-  /** Of another device, only the chats looked at last stay loaded (`REMOTE_CHATS_KEPT`). */
+  /** Only the chats looked at last stay loaded (`REMOTE_CHATS_KEPT`, `LOCAL_CHATS_KEPT`). */
   function keepFew(): void {
-    if (!device) return
+    const kept = device ? REMOTE_CHATS_KEPT : LOCAL_CHATS_KEPT
     for (const id of [...chats.keys()]) {
-      if (chats.size <= REMOTE_CHATS_KEPT) return
+      if (chats.size <= kept) return
       if (id !== activeId.value) chats.delete(id)
     }
   }
