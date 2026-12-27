@@ -32,7 +32,13 @@ export class TranscriptStore {
     try {
       lines = await eachJsonLine(this.file(sessionId), (value) => {
         const item = value as ChatItem | null
-        if (item && typeof item.id === 'string') items.set(item.id, migrateItem(item))
+        if (!item || typeof item.id !== 'string') return
+        try {
+          items.set(item.id, migrateItem(item))
+        } catch (error) {
+          // One broken item costs itself, not the whole chat.
+          console.warn('[transcript] item skipped', error)
+        }
       })
     } catch {
       return []
