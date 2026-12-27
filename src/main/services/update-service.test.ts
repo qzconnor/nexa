@@ -68,7 +68,7 @@ vi.mock('electron', () => ({
   Notification: fakes.FakeNotification,
   net: { fetch: (url: string, init?: RequestInit) => fakes.fetch(url, init) },
 }))
-vi.mock('electron-updater', () => ({ autoUpdater: fakes.autoUpdater }))
+vi.mock('electron-updater', () => ({ default: { autoUpdater: fakes.autoUpdater } }))
 vi.mock('../lib/linux', () => ({ linuxPackage: () => fakes.linuxPackage() }))
 vi.mock('../window/main-window', () => ({
   openAppWindows: () => fakes.openAppWindows(),
@@ -91,10 +91,11 @@ function setPlatform(value: NodeJS.Platform): void {
 
 let service: UpdateService | null = null
 
-/** A service whose `init` ran, as at the start of the app. */
-function started(): UpdateService {
+/** A service whose `init` ran, as at the start of the app, with electron-updater loaded as by a check. */
+async function started(): Promise<UpdateService> {
   service = new UpdateService('nexa-test')
   service.init()
+  if (service.getState().status !== 'unsupported') await service.loadUpdater()
   return service
 }
 
@@ -133,7 +134,7 @@ afterEach(() => {
 describe('UpdateService support', () => {
   it('never checks in development, where the app is not packaged', async () => {
     fakes.app.isPackaged = false
-    const updates = started()
+    const updates = await started()
     expect(updates.getState()).toMatchObject({ status: 'unsupported', current: '1.0.0' })
     expect(fakes.listeners.size).toBe(0)
 
@@ -151,8 +152,8 @@ describe('UpdateService support', () => {
     }
   })
 
-  it('leaves downloading to the user and installs a downloaded update on quitting, except for deb and rpm', () => {
-    started()
+  it('leaves downloading to the user and installs a downloaded update on quitting, except for deb and rpm', async () => {
+    await started()
     expect(autoUpdater.autoDownload).toBe(false)
     expect(autoUpdater.autoInstallOnAppQuit).toBe(true)
     expect(autoUpdater.logger).toBeNull()
@@ -162,15 +163,24 @@ describe('UpdateService support', () => {
     for (const kind of ['appimage', 'deb', 'rpm'] as const) {
       fakes.linuxPackage.mockReturnValue(kind)
       service?.dispose()
-      started()
+      await started()
       expect(autoUpdater.autoInstallOnAppQuit, kind).toBe(expected[kind])
     }
   })
 })
 
 describe('UpdateService checks', () => {
+  it('loads electron-updater with the first check, not with the start', async () => {
+    service = new UpdateService('nexa-test')
+    service.init()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fakes.listeners.size).toBe(0)
+    await service.check()
+    expect(fakes.listeners.size).toBeGreaterThan(0)
+  })
+
   it('checks ten seconds after the start, then every four hours, and no more once disposed', async () => {
-    const updates = started()
+    const updates = await started()
     await vi.advanceTimersByTimeAsync(10_000 - 1)
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
@@ -186,8 +196,8 @@ describe('UpdateService checks', () => {
     expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(3)
   })
 
-  it('follows electron-updater from checking to an available update, its download and the finished download', () => {
-    const updates = started()
+  it('follows electron-updater from checking to an available update, its download and the finished download', async () => {
+    const updates = await started()
     const changes: UpdateState[] = []
     updates.on('changed', (state) => changes.push(structuredClone(state)))
 
@@ -215,7 +225,7 @@ describe('UpdateService checks', () => {
   })
 
   it('tells an update the user looked for from one the automatic check found', async () => {
-    const updates = started()
+    const updates = await started()
     await updates.check(true)
     emit('update-available', { version: '1.2.0' })
     expect(updates.getState()).toMatchObject({ status: 'available', next: '1.2.0', foundByUser: true })
@@ -235,8 +245,8 @@ describe('UpdateService checks', () => {
     expect(updates.getState()).toMatchObject({ status: 'up-to-date', foundByUser: false })
   })
 
-  it('is up to date when no newer version is offered, and forgets an offer from before', () => {
-    const updates = started()
+  it('is up to date when no newer version is offered, and forgets an offer from before', async () => {
+    const updates = await started()
     emit('update-available', { version: '1.2.0' })
     vi.setSystemTime(NOW + HOUR)
     emit('update-not-available', { version: '1.0.0' })
@@ -244,7 +254,7 @@ describe('UpdateService checks', () => {
   })
 
   it('does not check while a check or a download runs or an update waits to be installed', async () => {
-    const updates = started()
+    const updates = await started()
     for (const event of ['checking-for-update', 'download-progress', 'update-downloaded']) {
       emit(event, { version: '1.2.0', percent: 10 })
       await updates.check()
@@ -253,7 +263,7 @@ describe('UpdateService checks', () => {
   })
 
   it('checks again after an offer, an error or when up to date', async () => {
-    const updates = started()
+    const updates = await started()
     emit('update-available', { version: '1.2.0' })
     await updates.check()
     emit('error', new Error('offline'))
@@ -264,7 +274,7 @@ describe('UpdateService checks', () => {
   })
 
   it('shows a failed check as an error with only the first line of the message', async () => {
-    const updates = started()
+    const updates = await started()
     autoUpdater.checkForUpdates.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED\nHeaders: {…}\nlong dump'))
     await updates.check()
     expect(updates.getState()).toMatchObject({ status: 'error', error: 'net::ERR_INTERNET_DISCONNECTED', checkedAt: NOW })
@@ -274,8 +284,8 @@ describe('UpdateService checks', () => {
     expect(updates.getState().error).toBe('Auf GitHub ist noch keine Version veröffentlicht.')
   })
 
-  it('shows errors electron-updater reports by itself, and clears them with the next check', () => {
-    const updates = started()
+  it('shows errors electron-updater reports by itself, and clears them with the next check', async () => {
+    const updates = await started()
     emit('error', new Error('sha512 checksum mismatch\nexpected …'))
     expect(updates.getState()).toMatchObject({ status: 'error', error: 'sha512 checksum mismatch' })
     emit('error', 'plain text error')
@@ -288,7 +298,7 @@ describe('UpdateService checks', () => {
 
 describe('UpdateService download and install', () => {
   it('downloads only an offered update, from zero percent', async () => {
-    const updates = started()
+    const updates = await started()
     await updates.download()
     expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled()
 
@@ -305,7 +315,7 @@ describe('UpdateService download and install', () => {
   })
 
   it('does not download after a failed check that offered no version', async () => {
-    const updates = started()
+    const updates = await started()
     autoUpdater.checkForUpdates.mockRejectedValue(new Error('offline'))
     await updates.check()
     expect(updates.getState().status).toBe('error')
@@ -314,7 +324,7 @@ describe('UpdateService download and install', () => {
   })
 
   it('shows a failed download as an error, from which it can be downloaded again', async () => {
-    const updates = started()
+    const updates = await started()
     emit('update-available', { version: '1.2.0' })
     autoUpdater.downloadUpdate.mockRejectedValueOnce(new Error('ENOSPC: no space left on device\nstack'))
     await updates.download()
@@ -325,8 +335,8 @@ describe('UpdateService download and install', () => {
     expect(updates.getState().status).toBe('downloading')
   })
 
-  it('installs only a downloaded update, silently, and starts the new version afterwards', () => {
-    const updates = started()
+  it('installs only a downloaded update, silently, and starts the new version afterwards', async () => {
+    const updates = await started()
     emit('update-available', { version: '1.2.0' })
     updates.install()
     expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled()
@@ -338,8 +348,8 @@ describe('UpdateService download and install', () => {
     expect(updates.installing).toBe(true)
   })
 
-  it('keeps running when installing fails, e.g. without the password for the package manager', () => {
-    const updates = started()
+  it('keeps running when installing fails, e.g. without the password for the package manager', async () => {
+    const updates = await started()
     emit('update-downloaded', { version: '1.2.0' })
     updates.install()
     emit('error', new Error('pkexec: authentication dismissed'))
@@ -349,8 +359,8 @@ describe('UpdateService download and install', () => {
 })
 
 describe('UpdateService notification', () => {
-  it('notifies about a new version once while no app window has the focus', () => {
-    started()
+  it('notifies about a new version once while no app window has the focus', async () => {
+    await started()
     emit('update-available', { version: '1.2.0' })
     expect(FakeNotification.created).toHaveLength(1)
     expect(FakeNotification.created[0]!.options).toEqual({
@@ -366,8 +376,8 @@ describe('UpdateService notification', () => {
     expect(FakeNotification.created).toHaveLength(2)
   })
 
-  it('does not notify while an app window has the focus or the system has no notifications', () => {
-    started()
+  it('does not notify while an app window has the focus or the system has no notifications', async () => {
+    await started()
     fakes.focusedWindow.current = {}
     emit('update-available', { version: '1.2.0' })
     fakes.focusedWindow.current = null
@@ -376,8 +386,8 @@ describe('UpdateService notification', () => {
     expect(FakeNotification.created).toHaveLength(0)
   })
 
-  it('shows the updates in the first app window when the notification is clicked', () => {
-    const updates = started()
+  it('shows the updates in the first app window when the notification is clicked', async () => {
+    const updates = await started()
     const show = vi.fn()
     updates.on('show', show)
     emit('update-available', { version: '1.2.0' })
@@ -516,7 +526,7 @@ describe('UpdateService release notes', () => {
 
   it('loads the notes with the checks, not when they are asked for', async () => {
     github(apiReleases(12, 3))
-    const updates = started()
+    const updates = await started()
     expect(updates.releaseNotes()).toMatchObject({ notes: [], loadedAt: null, loading: false })
     expect(fakes.fetch).not.toHaveBeenCalled()
 
@@ -542,7 +552,7 @@ describe('UpdateService release notes', () => {
   it('loads the notes in development too, where the app never checks for updates', async () => {
     fakes.app.isPackaged = false
     github(apiReleases(12, 3))
-    const updates = started()
+    const updates = await started()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(versions(updates)).toHaveLength(3)
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
