@@ -235,14 +235,18 @@
     background: var(--surface);
     backdrop-filter: blur(24px) saturate(140%);
   }
-  /* Text a light runs across, while work is under way. */
+  /*
+   * Text a light runs across, while work is under way. In steps, 30 a second as here and in the rainbow
+   * below: each one is painted anew, and with every frame of the screen (144 on some) that kept a weak
+   * PC busy for as long as an agent works.
+   */
   .text-shimmer {
     --shimmer: var(--muted-foreground);
     --shimmer-light: var(--foreground);
     background: linear-gradient(90deg, var(--shimmer) 35%, var(--shimmer-light) 50%, var(--shimmer) 65%) 0 0 / 250% 100%;
     background-clip: text;
     color: transparent;
-    animation: text-shimmer 1.8s linear infinite;
+    animation: text-shimmer 1.8s steps(54) infinite;
   }
   /* In the theme's own colour: only for „Arbeitet …“, the one line that says the agent is at work. */
   .text-shimmer-accent {
@@ -272,7 +276,7 @@
         var(--syn-red)
       )
       0 0 / 200% 100%;
-    animation: effort-rainbow 3s linear infinite;
+    animation: effort-rainbow 3s steps(90) infinite;
   }
   .effort-rainbow-text {
     background-clip: text;
@@ -991,7 +995,7 @@
   background-clip: text;
   color: transparent;
   font-weight: 500;
-  animation: text-shimmer 1.3s linear infinite;
+  animation: text-shimmer 1.3s steps(39) infinite;
 }
 /* Images over the row's own background, so a selected row stays selected. */
 .file-tree-touch-row {
