@@ -52,7 +52,7 @@ export function formatAge(ms: number, now = Date.now()): string {
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`
   const seconds = ms / 1000
-  if (seconds < 60) return `${(seconds < 10 ? oneDecimal : noDecimal).format(seconds)} s`
+  if (seconds < 60) return `${(seconds < 10 ? oneDecimal() : noDecimal()).format(seconds)} s`
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes} Min. ${Math.floor(seconds % 60)} s`
   return `${Math.floor(minutes / 60)} Std. ${minutes % 60} Min.`
