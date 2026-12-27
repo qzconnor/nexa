@@ -33,6 +33,8 @@ import { isLaunchRequest, readLaunchRequest, resolveLaunch, type LaunchRequest }
 import type { AccountEnv } from './accounts/account-env'
 import { AccountService } from './accounts/account-service'
 import { APP_NAME, userDataFolder } from './lib/app-folder'
+import { setExecRunner } from './lib/exec'
+import { execInThread } from './lib/exec-thread'
 import { AUTOSTART_ARG, setLaunchAtLogin } from './lib/login-item'
 import { loadShellEnv } from './lib/shell-env'
 import { MCP_APP_SCHEME_PRIVILEGES, McpAppViews } from './mcp-apps/mcp-app-views'
@@ -116,6 +118,8 @@ if (!app.requestSingleInstanceLock(launchRequest ? { ...launchRequest } : undefi
 }
 
 async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<void>): Promise<void> {
+  // Programs run from a thread of their own: starting one would hold up every window's input.
+  setExecRunner(execInThread)
   await Promise.all([app.whenReady(), shellEnv])
   handleFileProtocol()
   mcpAppViews.handle()

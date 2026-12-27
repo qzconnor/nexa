@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
 import { cpus, networkInterfaces, type CpuInfo, type NetworkInterfaceInfo } from 'node:os'
 import type { DeviceKind } from '@shared/device-info'
+import { exec } from '../lib/exec'
 
 /**
  * What the operating system tells about this computer, for `device.info`: its kind, the traffic of its
@@ -11,12 +11,9 @@ import type { DeviceKind } from '@shared/device-info'
 
 const EXEC_TIMEOUT_MS = 5_000
 
-function run(file: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(file, args, { windowsHide: true, timeout: EXEC_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 1024 * 1024 }, (error, stdout) =>
-      resolve(error ? null : stdout),
-    )
-  })
+async function run(file: string, args: string[]): Promise<string | null> {
+  const { error, stdout } = await exec(file, args, { windowsHide: true, timeout: EXEC_TIMEOUT_MS, maxBuffer: 1024 * 1024 })
+  return error ? null : stdout
 }
 
 // --- Processor ---------------------------------------------------------------------------------------

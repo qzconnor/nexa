@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer'
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readdirSync, watch, type FSWatcher } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,6 +25,7 @@ import type {
 } from '@shared/files'
 import type { FileActivity } from './file-activity'
 import { decodeText, decodeUtf16, isUtf16 } from '../lib/text-encoding'
+import { exec } from '../lib/exec'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { filterGuard } from './git-filters'
 import { wslGitConfig } from './git-wsl'
@@ -1351,68 +1352,30 @@ function topPathspec(path: string): string {
 const GUARD = ['-c', 'core.fsmonitor=false']
 
 /** git's output, untouched (with `-z` a trim could cut a name); null when it failed or is missing. */
-function runGit(cwd: string, args: string[], env?: Record<string, string>): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      [...GUARD, ...wslGitConfig(cwd), ...args],
-      {
-        cwd,
-        windowsHide: true,
-        timeout: 15_000,
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        env: env && Object.keys(env).length > 0 ? { ...process.env, ...env } : undefined,
-      },
-      (error, stdout) => resolve(error ? null : stdout),
-    )
-  })
+async function runGit(cwd: string, args: string[], env?: Record<string, string>): Promise<string | null> {
+  const { error, stdout } = await exec('git', [...GUARD, ...wslGitConfig(cwd), ...args], gitOptions(cwd, env))
+  return error ? null : stdout
+}
+
+function gitOptions(cwd: string, env?: Record<string, string>) {
+  return { cwd, windowsHide: true, timeout: 15_000, maxBuffer: 64 * 1024 * 1024, env: env && Object.keys(env).length > 0 ? { ...process.env, ...env } : undefined }
 }
 
 /**
  * git's output as bytes; null when it failed (an exit code not in `ok`) or is missing. File contents
  * in a diff are in the file's own encoding, not UTF-8.
  */
-function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>, ok: number[] = [0]): Promise<Buffer | null> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      [...GUARD, ...wslGitConfig(cwd), ...args],
-      {
-        cwd,
-        windowsHide: true,
-        timeout: 15_000,
-        encoding: 'buffer',
-        maxBuffer: 64 * 1024 * 1024,
-        env: env && Object.keys(env).length > 0 ? { ...process.env, ...env } : undefined,
-      },
-      (error, stdout) => {
-        const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0
-        resolve(ok.includes(code) && !error?.killed ? stdout : null)
-      },
-    )
-  })
+async function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>, ok: number[] = [0]): Promise<Buffer | null> {
+  const { error, stdout } = await exec('git', [...GUARD, ...wslGitConfig(cwd), ...args], { ...gitOptions(cwd, env), encoding: 'buffer' })
+  const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0
+  return ok.includes(code) && !error?.killed ? stdout : null
 }
 
 /** git's output with files' contents read as `decodeText` reads them (Latin-1 lines without `�`). */
 /** Runs git with `input` on its standard input; whether it succeeded. */
-function runGitInput(cwd: string, args: string[], input: Buffer, env?: Record<string, string>): Promise<boolean> {
-  return new Promise((resolve) => {
-    const child = spawn('git', [...GUARD, ...wslGitConfig(cwd), ...args], { cwd, windowsHide: true, env: { ...process.env, ...env } })
-    const timer = setTimeout(() => child.kill(), 15_000)
-    child.stdout.resume()
-    child.stderr.resume()
-    child.on('error', () => {
-      clearTimeout(timer)
-      resolve(false)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve(code === 0)
-    })
-    child.stdin.on('error', () => undefined)
-    child.stdin.end(input)
-  })
+async function runGitInput(cwd: string, args: string[], input: Buffer, env?: Record<string, string>): Promise<boolean> {
+  const { error } = await exec('git', [...GUARD, ...wslGitConfig(cwd), ...args], { ...gitOptions(cwd, env), input })
+  return !error
 }
 
 async function runGitText(cwd: string, args: string[], env?: Record<string, string>): Promise<string | null> {

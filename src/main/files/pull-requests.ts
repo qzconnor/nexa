@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
 import { GH_PR_FIELDS, isGitHub, MAX_PULL_REQUESTS, parsePullRequests, type PullRequestList } from '@shared/pull-requests'
+import { exec } from '../lib/exec'
 
 /** What a call of the GitHub CLI gave: its output, or why not (`missing`: gh isn't installed). */
 export type GhResult = { ok: true; out: string } | { ok: false; missing: boolean; error: string }
@@ -22,20 +22,12 @@ const GH_ENV = {
   GCM_INTERACTIVE: 'never',
 }
 
-export const runGh: GhRunner = (cwd, args) =>
-  new Promise((resolve) => {
-    execFile(
-      'gh',
-      args,
-      { cwd, windowsHide: true, timeout: GH_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...GH_ENV } },
-      (error, stdout, stderr) => {
-        if (!error) return resolve({ ok: true, out: stdout })
-        const code = (error as NodeJS.ErrnoException).code
-        const text = (stderr || error.message).trim()
-        resolve({ ok: false, missing: code === 'ENOENT', error: error.killed ? 'GitHub antwortete nicht rechtzeitig.' : text })
-      },
-    )
-  })
+export const runGh: GhRunner = async (cwd, args) => {
+  const { error, stdout, stderr } = await exec('gh', args, { cwd, windowsHide: true, timeout: GH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ...GH_ENV } })
+  if (!error) return { ok: true, out: stdout }
+  const text = (stderr || error.message).trim()
+  return { ok: false, missing: error.code === 'ENOENT', error: error.killed ? 'GitHub antwortete nicht rechtzeitig.' : text }
+}
 
 /** Why gh refused, from what it printed. */
 export function ghFailure(result: Extract<GhResult, { ok: false }>): Extract<PullRequestList, { ok: false }> {

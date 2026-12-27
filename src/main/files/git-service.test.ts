@@ -614,6 +614,14 @@ describe('GitService.webUrl', () => {
     expect(await service.webUrl(path)).toBe('https://gitlab.com/group/app')
   })
 
+  it('follows a change of the remote', async () => {
+    const path = await repo()
+    git(path, 'remote', 'add', 'origin', 'git@github.com:owner/app.git')
+    expect(await service.webUrl(path)).toBe('https://github.com/owner/app')
+    git(path, 'remote', 'set-url', 'origin', 'git@github.com:owner/moved.git')
+    expect(await service.webUrl(path)).toBe('https://github.com/owner/moved')
+  })
+
   it('is null without a remote, outside a repository and for a local remote', async () => {
     const path = await repo()
     expect(await service.webUrl(path)).toBeNull()

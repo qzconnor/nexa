@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AccountIdentity } from '@shared/accounts'
+import { exec } from '../lib/exec'
 import { readJsonFile, updateJsonFile } from '../providers/cli-config'
 import type { AccountEnv } from './account-env'
 import {
@@ -143,9 +144,9 @@ function lookIntoKeyring(): Promise<boolean | null> {
   return new Promise((resolve) => {
     if (process.platform === 'win32') {
       // Only the entry's target is read; cmdkey never prints a password.
-      execFile('cmdkey', [`/list:${ANTIGRAVITY_KEYRING_TARGET}`], { windowsHide: true, timeout: 10_000 }, (_error, stdout) => {
+      void exec('cmdkey', [`/list:${ANTIGRAVITY_KEYRING_TARGET}`], { windowsHide: true, timeout: 10_000 }).then(({ stdout }) => {
         // Without an entry cmdkey may end with an error code; what it printed still tells.
-        resolve(stdout?.trim() ? keyringListsLogin(stdout) : null)
+        resolve(stdout.trim() ? keyringListsLogin(stdout) : null)
       })
     } else if (process.platform === 'darwin') {
       // Without -w or -g `security` prints the item's attributes only, so the keychain asks nothing.
