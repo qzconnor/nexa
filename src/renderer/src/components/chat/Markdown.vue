@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { handleMarkdownClick, loadFenceLanguages, useMarkdown, type MarkdownChats } from '@/composables/useMarkdown'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { handleMarkdownClick, loadFenceLanguages, useMarkdown, useMarkdownStream, type MarkdownChats } from '@/composables/useMarkdown'
 import { useOpenFile } from '@/composables/useOpenFile'
 import { sortOrder } from '@/lib/table-sort'
 import { cn } from '@/lib/utils'
@@ -14,15 +14,10 @@ import { cn } from '@/lib/utils'
 const props = defineProps<{ text: string; streaming?: boolean; breaks?: boolean; class?: string; chats?: MarkdownChats }>()
 const emit = defineEmits<{ chat: [id: string] }>()
 const { render } = useMarkdown(props.breaks ?? false)
-const { render: renderPlain } = useMarkdown(props.breaks ?? false, false)
 const openFile = useOpenFile()
 const version = ref(0)
 
-/**
- * While the text streams it is parsed at most this often and without highlighting, which comes once
- * it is complete: each parse takes the whole text, so rendering every delta grew with the square of
- * a long answer's length, and each render replaced the answer's DOM (a selection in it too).
- */
+/** While the text streams it is rendered at most this often: faster than anyone reads. */
 const STREAM_RENDER_MS = 80
 const streamed = ref(props.text)
 let renderedAt = 0
@@ -48,11 +43,49 @@ watch(
 )
 onBeforeUnmount(() => clearTimeout(timer))
 
-const html = computed(() => {
+/** Made with the first streamed text: most messages come complete. */
+let stream: ReturnType<typeof useMarkdownStream> | null = null
+/** The whole HTML, or that of each block of a text that streams, or did while it was here. */
+const html = computed<string | string[]>(() => {
   void version.value
-  const env = props.chats ? { chats: props.chats } : undefined
-  return props.streaming ? renderPlain(streamed.value, env) : render(props.text, env)
+  if (props.streaming) return (stream ??= useMarkdownStream(props.breaks ?? false)).update(streamed.value, props.chats)
+  if (stream) return stream.blocks(props.text, props.chats)
+  return render(props.text, props.chats ? { chats: props.chats } : undefined)
 })
+
+/**
+ * The HTML goes into the page past Vue, which would replace all of it for each few words that come:
+ * the blocks that stay the same stay, so the browser lays out only the end of a long answer, and a
+ * selection further up survives. What the page starts with is Vue's (`first`, never changed after).
+ */
+const root = useTemplateRef<HTMLElement>('root')
+const first = typeof html.value === 'string' ? html.value : ''
+let shown: { html: string; nodes: ChildNode[] }[] = []
+function show(next: string | string[]): void {
+  const el = root.value
+  if (!el) return
+  if (typeof next === 'string') {
+    shown = []
+    el.innerHTML = next
+    return
+  }
+  // Not in blocks so far (complete before, now it streams again).
+  if (!shown.length) el.replaceChildren()
+  let same = 0
+  while (same < shown.length && same < next.length && shown[same]!.html === next[same]) same++
+  for (const block of shown.splice(same)) for (const node of block.nodes) node.remove()
+  for (const html of next.slice(same)) {
+    const template = document.createElement('template')
+    template.innerHTML = html
+    const nodes = [...template.content.childNodes]
+    el.append(...nodes)
+    shown.push({ html, nodes })
+  }
+}
+onMounted(() => {
+  if (typeof html.value !== 'string') show(html.value)
+})
+watch(html, show, { flush: 'post' })
 
 let loading = false
 watch(
@@ -115,7 +148,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 /**
  * Sorts a table's rows by the column of `header`: up, down, back to the order of the answer. Right in
- * the page, as the table is the answer's HTML; a new render (the text grows) starts it unsorted.
+ * the page, as the table is the answer's HTML; rendered anew (it still grows) it starts unsorted.
  */
 function sortTable(header: HTMLTableCellElement): void {
   const body = header.closest('table')?.tBodies[0]
@@ -140,9 +173,10 @@ function sortTable(header: HTMLTableCellElement): void {
 
 <template>
   <div
+    ref="root"
     :class="cn('markdown selectable syntax', props.streaming && 'streaming-caret', props.class)"
     @click="onClick"
     @keydown="onKeydown"
-    v-html="html"
+    v-html="first"
   />
 </template>
