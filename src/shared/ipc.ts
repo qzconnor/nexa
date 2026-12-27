@@ -64,6 +64,8 @@ import type { WslDistroInfo } from './wsl'
 
 /** Request/response channels (ipcRenderer.invoke ↔ ipcMain.handle). */
 export const IpcInvoke = {
+  /** Answers once every other channel does (the page loads while main is still starting). */
+  appStarted: 'app:started',
   appInfo: 'app:info',
   appOpenExternal: 'app:open-external',
   appOpenPath: 'app:open-path',

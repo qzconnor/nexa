@@ -1,5 +1,6 @@
 import { ipcRenderer, webFrame } from 'electron'
 import { SpellcheckEvent, SpellcheckInvoke, type SpellcheckState } from '@shared/spellcheck'
+import type { ChannelInvoke } from '@shared/window-api'
 
 /**
  * The window's side of Nexa's spellchecker (shared/spellcheck.ts): Chromium asks which words of a text
@@ -53,7 +54,7 @@ function apply(next: SpellcheckState): void {
 }
 
 /** Starts the spellchecker of this window; the main window and every chat window have one. */
-export function setUpSpellcheck(): void {
+export function setUpSpellcheck(invoke: ChannelInvoke): void {
   ipcRenderer.on(SpellcheckEvent.changed, (_event, next: SpellcheckState) => apply(next))
-  void ipcRenderer.invoke(SpellcheckInvoke.state).then(apply, (error) => console.warn('[spellcheck] state not read', error))
+  void invoke<SpellcheckState>(SpellcheckInvoke.state).then(apply, (error) => console.warn('[spellcheck] state not read', error))
 }

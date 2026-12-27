@@ -14,6 +14,22 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 - **Renderer** hat keinen Node-Zugriff (Sandbox, contextIsolation). Bilder lokaler Dateien kommen über
   das Protokoll `nexa-file://image?path=…`, das nur Bildformate ausliefert.
 
+## Start
+
+Das Fenster entsteht als Erstes, gleich nach den Einstellungen: Sein Prozess startet und lädt die Seite,
+während Main die Services aufbaut (`bootstrap` in `main/index.ts`). Damit kein Aufruf auf einen Kanal trifft,
+den es noch nicht gibt, wartet im Preload jeder auf `app:started`; das antwortet, wenn alles steht. Scheitert
+der Start, scheitern die Aufrufe mit seinem Fehler, und das Fenster zeigt „Start fehlgeschlagen“.
+
+Was erst später gebraucht wird, hält das erste Bild nicht auf:
+
+- Prozesse (Suche nach den CLIs, Schlüsselbund von Antigravity, WSL) starten nach dem ersten Bild: Jeder
+  hält Main unter Windows 10 bis 20 ms auf. `electron-updater` lädt mit der ersten Suche nach Updates.
+- Der Chat (`ChatView`, ein Drittel des Codes) lädt 300 ms nach dem Start oder mit dem ersten Chat, die
+  Dialoge einer nach dem anderen, sobald das Fenster nichts zu tun hat, oder beim Öffnen (`useIdleDialogs`).
+  Ein Dialog muss deshalb auch richtig aufgehen, wenn seine Anfrage schon da ist (`watch` mit `immediate`).
+- Die Schrift der App fordert `main.ts` vor dem ersten Layout an, sonst läuft es zweimal.
+
 ## Main
 
 | Datei | Aufgabe |
@@ -946,7 +962,7 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
 - `App.vue`: Titelleiste, Sidebar, Inhalt als Panel (`main`, `bg-surface`, runde Ecke). Darüber die
   Dialoge: Einstellungen (`components/settings/SettingsDialog.vue`, `ui.settingsOpen`), Theme-Editor
   (`ui.themeEditorRequest`), Account-Formular (`accounts.formRequest`), Browser-Login
-  (`accounts.loginId`) und Rückfragen (`ui.confirm()`).
+  (`accounts.loginId`) und Rückfragen (`ui.confirm()`). Wann sie laden, steht unter „Start“.
 - **Skalierung** (`appearance.zoom`, Stufen in `shared/zoom.ts`): Main setzt sie als Zoom des Fensters
   (`webPreferences.zoomFactor` beim Start, danach `setWindowZoom` in `window/main-window.ts`). Mit ihr
   wachsen die Höhe des Window Controls Overlay (sonst säßen die Fensterknöpfe neben einer höheren
