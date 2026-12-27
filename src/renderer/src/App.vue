@@ -92,7 +92,7 @@ const dialogs = useIdleDialogs(
   ],
   ready,
 )
-const { theme } = useThemeSync()
+const { theme } = useThemeSync(ready)
 
 // Ctrl+, the settings, Ctrl+Shift+A/P the quick open, Ctrl+Tab and Ctrl+1–9 the chats (shared/shortcuts.ts).
 useShortcuts(ready)

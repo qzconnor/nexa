@@ -21,6 +21,12 @@ während Main die Services aufbaut (`bootstrap` in `main/index.ts`). Damit kein 
 den es noch nicht gibt, wartet im Preload jeder auf `app:started`; das antwortet, wenn alles steht. Scheitert
 der Start, scheitern die Aufrufe mit seinem Fehler, und das Fenster zeigt „Start fehlgeschlagen“.
 
+Bis die Daten da sind, zeigt `AppSkeleton` die Oberfläche: Logo, Symbole und Felder an ihrem Platz, Balken für
+die Texte, im Aussehen des letzten Starts (`lib/start-look.ts`). Es enthält absichtlich keinen Text: Der erste
+lässt den Browser Schriften laden, und das Fenster erscheint erst danach (auf einem langsamen PC rund 100 ms
+später). Aus demselben Grund ist es kein Abbild der letzten Oberfläche, das kostete noch mehr. Vor dem ersten
+Bild liegt in jedem Fall der Start des GPU-Prozesses, rund 170 ms auch bei einer leeren Seite.
+
 Was erst später gebraucht wird, hält das erste Bild nicht auf:
 
 - Prozesse (Suche nach den CLIs, Schlüsselbund von Antigravity, WSL) starten nach dem ersten Bild: Jeder
