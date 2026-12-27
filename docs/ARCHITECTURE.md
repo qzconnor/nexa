@@ -1221,12 +1221,22 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   dazugekommen sein. Das Mausrad zählt nicht, wenn eine Box darin es nimmt (ein Diff, ein Codeblock, eine
   Shell-Ausgabe, die noch nach oben kann). Der `ResizeObserver` misst den Inhalt mit Padding
   (`border-box`): Der Platz unter dem Verlauf wächst mit Eingabefeld und Leisten darüber.
-- **Lange Chats** (`MessageList`): Gezeigt werden die neuesten 40 Blöcke, beim Hochscrollen je 40 ältere
-  (ein `IntersectionObserver` am oberen Ende, 1200 px voraus), ohne dass der sichtbare Inhalt springt. Das
-  Fenster hängt am ältesten gezeigten Block, neue kommen dazu. Der Chat eines anderen Geräts kommt nur mit
+- **Lange Chats** (`MessageList`): Gezeigt werden die neuesten Blöcke, beim Hochscrollen kommen ältere dazu
+  (ein `IntersectionObserver` am oberen Ende, 1600 px voraus), ohne dass der sichtbare Inhalt springt: beim
+  Öffnen bis zu 16, dann bis zu 8 je Frame, bei langen Antworten weniger (`lib/message-pages.ts` zählt auch die
+  Zeichen). Das Fenster hängt am ältesten gezeigten Block, neue kommen dazu. Steht der Chat 10 s an seinem
+  Ende und reicht das Gezeigte weit darüber hinaus (über 60 Blöcke und 8000 px), beginnt es wieder bei der
+  neuesten Seite; nicht, solange darin ein Feld, markierter Text, der Fokus oder eine MCP-App steht. Was in
+  den Blöcken davor aufgeklappt war, ist dann wieder zu. Blöcke außerhalb der Ansicht layoutet und zeichnet
+  Chromium nicht (`.message-blocks`, `content-visibility: auto`); was ein Block über seinen Rand zeichnet,
+  darf höchstens 1,5rem hinausragen (`overflow-clip-margin`). Ein Sprung weit nach oben und „Alle laden“ in
+  der Suche rendern die Blöcke in Teilen je Frame (`renderFrom`). Der Chat eines anderen Geräts kommt nur mit
   seinen neuesten Items (`SessionChat.older` zählt die übrigen). Sind alle davon gezeigt, holt
-  `sessions.loadOlder` die davor beim Gerät (`sessions:older`, siehe PROTOCOLS.md). Unter dem Verlauf eines Agents bleibt der
-  Hauptchat versteckt stehen, zurück ist er so, wie er war.
+  `sessions.loadOlder` die davor beim Gerät (`sessions:older`, siehe PROTOCOLS.md). Unter dem Verlauf eines
+  Agents bleibt der Hauptchat versteckt stehen, zurück ist er so, wie er war.
+- **Suche im Chat** (`useDomFind`): Die Treffer sind `StaticRange`s, denn lebende `Range`s führt Chromium bei
+  jeder Änderung des DOM nach. Solange gesucht wird, sind alle Blöcke gelayoutet (`data-finding`), weil das
+  Messen der Treffer sonst jeden einzeln layouten würde.
 - **Updates** (`components/settings/SettingsUpdates.vue`, `components/updates/*`, `stores/updates.ts`): Zustand
   des Updaters, Herunterladen und Neustart (mit Rückfrage, wenn noch Antworten laufen), Versionshinweise der
   Releases mit den PR-Beschreibungen als „Details“. Die Seite fragt GitHub beim Öffnen nichts: Sie zeigt, was

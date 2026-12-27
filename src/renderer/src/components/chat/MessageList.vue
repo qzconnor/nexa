@@ -7,6 +7,7 @@ import RenderBlock from '@/components/render/RenderBlock.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { attempt } from '@/lib/errors'
 import { formatDay, sameDay } from '@/lib/format'
+import { FIRST_PAGE, NEXT_PAGE, pageStart } from '@/lib/message-pages'
 import { chatBlocks, type ChatBlock } from '@/lib/tools'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
@@ -39,9 +40,10 @@ const blocks = computed(() => {
 })
 // A long chat renders its newest blocks only and older ones as the user scrolls up: hundreds of
 // Markdown blocks with highlighted code take seconds to lay out, the last screens are what is read.
-const PAGE = 40
+// They come in small pages (lib/message-pages), one per frame until enough is there: a large one at
+// once made the scrolling stutter.
 /** How close (px) the top of what is shown may come before the next page is added. */
-const LOAD_AHEAD = 1200
+const LOAD_AHEAD = 1600
 
 function keyOf(block: ChatBlock): string {
   return block.type === 'item' ? block.item.id : block.id
@@ -53,7 +55,7 @@ const first = computed(() => {
   const list = blocks.value
   const at = anchor.value === null ? -1 : list.findIndex((b) => keyOf(b) === anchor.value)
   // Not placed yet, or gone (another chat, a rewind): the newest page.
-  return at >= 0 ? at : Math.max(0, list.length - PAGE)
+  return at >= 0 ? at : pageStart(list, list.length, FIRST_PAGE)
 })
 /**
  * The last `/clear` of the main thread: what is above it no CLI knows any more, so it stays folded
@@ -73,24 +75,29 @@ const earlierPrompts = computed(() =>
   blocks.value.slice(0, Math.max(0, clearedAt.value)).filter((b) => b.type === 'item' && b.item.kind === 'user').length,
 )
 
+const root = useTemplateRef<HTMLElement>('root')
+const top = useTemplateRef<HTMLElement>('top')
+let scroller: HTMLElement | null = null
+let observer: IntersectionObserver | null = null
+/** All blocks were asked for (`showAll`), so none are let go of. */
+let keepAll = false
+let trimTimer = 0
+
 watch(
   () => [props.sessionId, blocks.value.length] as const,
   ([id], before) => {
     if (id !== before?.[0]) {
       anchor.value = null
       earlierOpen.value = false
+      keepAll = false
     }
     const list = blocks.value
     if (anchor.value === null && list.length) anchor.value = keyOf(list[first.value]!)
     if (id !== before?.[0]) void nextTick(watchTop)
+    watchEnd()
   },
   { immediate: true },
 )
-
-const root = useTemplateRef<HTMLElement>('root')
-const top = useTemplateRef<HTMLElement>('top')
-let scroller: HTMLElement | null = null
-let observer: IntersectionObserver | null = null
 
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let node = el?.parentElement; node; node = node.parentElement) {
@@ -109,6 +116,41 @@ function watchTop(): void {
 /** Another device's chat with items before the ones here (main thread only: a subagent's are in its parent's turn). */
 const chat = computed(() => sessions.chats.get(props.sessionId))
 const olderThere = computed(() => (props.parentId ? 0 : (chat.value?.older ?? 0)))
+
+/** Renders a change above what the user is looking at, which stays where it is. */
+async function inPlace(change: () => void): Promise<void> {
+  const el = scroller
+  const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
+  change()
+  await nextTick()
+  if (el) el.scrollTop = el.scrollHeight - fromBottom
+}
+
+/** Blocks added per frame on the way to one far above: more as there are more, as each part costs a pass over all of them. */
+const STRIDE = 40
+const STRIDE_MAX = 160
+/**
+ * Renders the blocks from `target` on. A part per frame: a long chat's hundreds at once held the
+ * window up for seconds. False if another chat came meanwhile.
+ */
+async function renderFrom(target: ChatBlock): Promise<boolean> {
+  const id = props.sessionId
+  const key = keyOf(target)
+  adding = true
+  try {
+    for (;;) {
+      const at = blocks.value.findIndex((b) => keyOf(b) === key)
+      if (at < 0 || id !== props.sessionId || !root.value) return false
+      if (at < clearedAt.value && folded.value) await inPlace(() => (earlierOpen.value = true))
+      if (at >= first.value) return true
+      const stride = Math.min(STRIDE_MAX, Math.max(STRIDE, (blocks.value.length - first.value) >> 1))
+      await inPlace(() => (anchor.value = keyOf(blocks.value[Math.max(at, first.value - stride)]!)))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+  } finally {
+    adding = false
+  }
+}
 
 let adding = false
 /** Until when the page above waits: a jump to a prompt glides there, and laying out a page would make it stutter. */
@@ -130,17 +172,13 @@ async function showOlder(): Promise<void> {
   if (!first.value && !olderThere.value) return
   adding = true
   try {
-    const el = scroller
-    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
     if (!first.value) {
       await attempt(() => sessions.loadOlder(props.sessionId), 'Ältere Nachrichten ließen sich nicht holen')
       // The window stays at its oldest block, which now has the ones that came before it.
       await nextTick()
       if (!first.value) return
     }
-    anchor.value = keyOf(blocks.value[Math.max(0, first.value - PAGE)]!)
-    await nextTick()
-    if (el) el.scrollTop = el.scrollHeight - fromBottom
+    await inPlace(() => (anchor.value = keyOf(blocks.value[pageStart(blocks.value, first.value, NEXT_PAGE)]!)))
   } finally {
     adding = false
   }
@@ -160,9 +198,52 @@ onMounted(() => {
     },
   )
   watchTop()
+  scroller?.addEventListener('scroll', watchEnd, { passive: true })
 })
 
+/** How far (px) above the end the shown blocks reach before the oldest go, and how many they are at least. */
+const TRIM_HEIGHT = 8000
+const TRIM_BLOCKS = 60
+const TRIM_AFTER_MS = 10_000
+
+function atEnd(): boolean {
+  return !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
+}
+
+/**
+ * A chat grows while it is open, by what the agent does and by what the user scrolled up to, to tens of
+ * thousands of elements that cost memory and slow every change. Back at its end for a while, it
+ * goes on with its newest page; the others come again as the user scrolls up.
+ */
+function watchEnd(): void {
+  if (!scroller || blocks.value.length - start.value <= TRIM_BLOCKS || !atEnd()) {
+    window.clearTimeout(trimTimer)
+    trimTimer = 0
+  } else {
+    trimTimer ||= window.setTimeout(trim, TRIM_AFTER_MS)
+  }
+}
+
+function trim(): void {
+  trimTimer = 0
+  const el = root.value
+  if (!el?.checkVisibility() || adding || keepAll || !atEnd() || scroller!.scrollTop < TRIM_HEIGHT) return
+  // Something of the user's may be in there: a prompt being changed, an answer half written, marked text, an app; or a search counts its matches.
+  const selection = window.getSelection()
+  if (el.contains(document.activeElement) || (selection && !selection.isCollapsed && el.contains(selection.anchorNode))) return
+  if (el.querySelector('textarea, input, iframe') || el.closest('[data-finding]')) return
+  const list = blocks.value
+  const at = pageStart(list, list.length, FIRST_PAGE)
+  if (at <= start.value) return
+  void inPlace(() => {
+    anchor.value = keyOf(list[at]!)
+    earlierOpen.value = false
+  }).then(watchTop)
+}
+
 onBeforeUnmount(() => {
+  scroller?.removeEventListener('scroll', watchEnd)
+  window.clearTimeout(trimTimer)
   observer?.disconnect()
   window.clearTimeout(holdTimer)
 })
@@ -171,15 +252,16 @@ watch(olderThere, (count, before) => {
   if (count && !before) void nextTick(watchTop)
 })
 
-/** All blocks at once, for the search in the chat, also those above a `/clear`; what the user was looking at stays in view. */
+/** All blocks, for the search in the chat, also those above a `/clear`, until `release`; what the user was looking at stays in view. */
 async function showAll(): Promise<void> {
-  if (!start.value) return
-  const el = scroller
-  const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
-  earlierOpen.value = true
-  anchor.value = keyOf(blocks.value[0]!)
-  await nextTick()
-  if (el) el.scrollTop = el.scrollHeight - fromBottom
+  keepAll = true
+  if (start.value) await renderFrom(blocks.value[0]!)
+}
+
+/** The search is over: what it had rendered may go again. */
+function release(): void {
+  keepAll = false
+  watchEnd()
 }
 
 /**
@@ -187,12 +269,11 @@ async function showAll(): Promise<void> {
  * last page before it shows and older ones come as the user scrolls up.
  */
 async function toggleEarlier(): Promise<void> {
-  const el = scroller
-  const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
-  earlierOpen.value = !earlierOpen.value
-  if (earlierOpen.value && first.value > clearedAt.value - PAGE) anchor.value = keyOf(blocks.value[Math.max(0, clearedAt.value - PAGE)]!)
-  await nextTick()
-  if (el) el.scrollTop = el.scrollHeight - fromBottom
+  await inPlace(() => {
+    earlierOpen.value = !earlierOpen.value
+    const page = pageStart(blocks.value, clearedAt.value, FIRST_PAGE)
+    if (earlierOpen.value && first.value > page) anchor.value = keyOf(blocks.value[page]!)
+  })
   watchTop()
 }
 
@@ -213,12 +294,8 @@ async function reveal(itemId: string): Promise<HTMLElement | null> {
   if (at < 0) return null
   holdUntil = performance.now() + JUMP_HOLD_MS
   if (at < start.value) {
-    const el = scroller
-    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
-    if (folded.value && at < clearedAt.value) earlierOpen.value = true
-    if (at < first.value) anchor.value = keyOf(blocks.value[Math.max(0, at - REVEAL_AHEAD)]!)
-    await nextTick()
-    if (el) el.scrollTop = el.scrollHeight - fromBottom
+    if (!(await renderFrom(blocks.value[Math.max(0, at - REVEAL_AHEAD)]!))) return null
+    holdUntil = performance.now() + JUMP_HOLD_MS
     watchTop()
     // The new pages' first frames are long (layout, pictures): the glide starts once they are through.
     for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve))
@@ -227,7 +304,7 @@ async function reveal(itemId: string): Promise<HTMLElement | null> {
   return root.value?.querySelector<HTMLElement>(`[data-prompt="${CSS.escape(itemId)}"]`) ?? null
 }
 
-defineExpose({ hidden, showAll, reveal })
+defineExpose({ hidden, showAll, release, reveal })
 
 /** The newest browser card shows the page live; the others as it was when they ended. */
 const liveBrowser = computed(() => {
@@ -299,7 +376,7 @@ const providerChanges = computed(() => {
 
 <template>
   <!-- Its children are what the search in the chat reads, each as one text (useDomFind). -->
-  <div ref="root" class="flex flex-col" data-find-blocks>
+  <div ref="root" class="message-blocks flex flex-col" data-find-blocks>
     <div ref="top" />
     <button
       v-if="start > (folded ? clearedAt : 0) || (!folded && olderThere > 0)"
@@ -351,8 +428,8 @@ const providerChanges = computed(() => {
         <template v-else-if="block.item.kind === 'tool'">
           <RenderBlock v-if="block.item.render" :spec="block.item.render" />
           <UserShellBlock v-else-if="block.item.byUser" :tool="block.item" :session-id="sessionId" />
-          <!-- An MCP app's frame talks to its server on the device the chat runs on: another one's shows as a tool. -->
-          <McpAppBlock v-else-if="block.item.app" :tool="block.item" :session-id="sessionId" />
+          <!-- An MCP app's frame talks to its server on the device the chat runs on: another one's shows as a tool. Out of view it goes on running, laid out. -->
+          <McpAppBlock v-else-if="block.item.app" class="[content-visibility:visible]" :tool="block.item" :session-id="sessionId" />
           <ToolRow v-else :tool="block.item" />
         </template>
         <AgentCard v-else-if="block.item.kind === 'agent'" :item="block.item" />

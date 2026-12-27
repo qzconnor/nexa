@@ -751,6 +751,17 @@
     mask-repeat: no-repeat;
   }
   /*
+   * The blocks of a chat (MessageList) outside the view are neither laid out nor painted: while
+   * scrolling, the whole timeline was painted anew in every frame. They keep the size they had, those
+   * never shown count with a guess until they come near. What they paint past their edges (rings,
+   * shadows) would be cut off without the margin.
+   */
+  .message-blocks > * {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 8rem;
+    overflow-clip-margin: 1.5rem;
+  }
+  /*
    * Goes on the wrapper of something frosted that floats over the chat: puts an opaque copy of the
    * panel, in the wrapper's shape, under the chat's text. The window is see-through (Mica, Acrylic),
    * so the backdrop a backdrop-filter blurs has holes, and the sharp text would show through them.
