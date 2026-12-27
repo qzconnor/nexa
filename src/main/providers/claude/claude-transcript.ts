@@ -13,10 +13,10 @@ import { AGENT_TOOLS, ClaudeTasks, HIDDEN_TOOLS, TASK_TOOLS, changesFromResult, 
  * prompt follows the Claude Manager's conversation view (`readConversation` there).
  */
 
-type Json = Record<string, unknown>
+export type Json = Record<string, unknown>
 
 /** Lines never needed: `api-request` lines alone are most of a transcript's bytes. */
-const SKIP_PREFIXES = [
+export const SKIP_PREFIXES = [
   '{"type":"api-request',
   '{"type":"file-history',
   '{"type":"permission-mode"',
@@ -121,6 +121,13 @@ export interface TranscriptSummary {
 
 /** What a list of sessions needs of a transcript, without building its chat. */
 export function summarizeClaudeTranscript(text: string): TranscriptSummary {
+  const { entry, summary } = transcriptSummary()
+  eachEntry(text, entry)
+  return summary()
+}
+
+/** `summarizeClaudeTranscript` entry by entry, for a transcript read piece by piece. */
+export function transcriptSummary(): { entry: (e: Json) => void; summary: () => TranscriptSummary } {
   let cwd: string | null = null
   let relocated: string | null = null
   let customTitle: string | null = null
@@ -132,7 +139,7 @@ export function summarizeClaudeTranscript(text: string): TranscriptSummary {
   let updatedAt: number | null = null
   let prompts = 0
   const answers = new Set<string>()
-  eachEntry(text, (e) => {
+  const entry = (e: Json): void => {
     const ts = time(e.timestamp)
     if (ts !== null) {
       createdAt ??= ts
@@ -168,8 +175,11 @@ export function summarizeClaudeTranscript(text: string): TranscriptSummary {
         return
       }
     }
-  })
-  return { cwd: relocated ?? cwd, title: customTitle ?? aiTitle ?? summary, firstPrompt, lastPrompt, createdAt, updatedAt, messages: prompts + answers.size }
+  }
+  return {
+    entry,
+    summary: () => ({ cwd: relocated ?? cwd, title: customTitle ?? aiTitle ?? summary, firstPrompt, lastPrompt, createdAt, updatedAt, messages: prompts + answers.size }),
+  }
 }
 
 /** A subagent's own transcript (`<id>/subagents/agent-*.jsonl`) and the call that started it. */
@@ -177,6 +187,9 @@ export interface SubagentTranscript {
   toolUseId: string
   text: string
 }
+
+/** A transcript read piece by piece: gives its entries to `onEntry`, those on the skip list left out. */
+export type EntrySource = (onEntry: (entry: Json) => void) => Promise<void>
 
 interface Turn {
   startedAt: number
@@ -481,7 +494,7 @@ class ChatBuilder {
 }
 
 /** The time of a transcript's first entry, to read subagents in the order they began (nested ones after theirs). */
-function startOf(text: string): number {
+export function startOf(text: string): number {
   const match = /"timestamp":"([^"]+)"/.exec(text.slice(0, 20_000))
   return (match && time(match[1])) ?? Number.MAX_SAFE_INTEGER
 }
@@ -501,6 +514,19 @@ export function claudeTranscriptItems(text: string, subagents: readonly Subagent
   for (const agent of ordered) {
     if (chat.get(agent.toolUseId)?.kind !== 'agent') continue
     eachEntry(agent.text, (e) => chat.entry(e, agent.toolUseId))
+  }
+  chat.settle()
+  return chat.items
+}
+
+/** `claudeTranscriptItems` of a whole transcript that is read piece by piece; the subagents in the order they began (`startOf`). */
+export async function readTranscriptItems(main: EntrySource, subagents: readonly { toolUseId: string; entries: EntrySource }[]): Promise<ChatItem[]> {
+  const chat = new ChatBuilder()
+  await main((e) => chat.entry(e, null))
+  chat.closeTurn()
+  for (const agent of subagents) {
+    if (chat.get(agent.toolUseId)?.kind !== 'agent') continue
+    await agent.entries((e) => chat.entry(e, agent.toolUseId))
   }
   chat.settle()
   return chat.items

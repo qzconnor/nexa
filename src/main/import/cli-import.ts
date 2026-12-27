@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import type { Account } from '@shared/accounts'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { folderKey } from '@shared/folders'
@@ -10,12 +9,11 @@ import type { AccountService } from '../accounts/account-service'
 import { pool } from '../lib/pool'
 import { TypedEmitter } from '../lib/typed-emitter'
 import type { CliSessionInfo } from '../providers/provider'
-import { summarizeClaudeTranscript } from '../providers/claude/claude-transcript'
 import type { ProjectService } from '../services/project-service'
 import type { ProviderService } from '../services/provider-service'
 import type { SessionService } from '../services/session-service'
 import { desktopMeta, readDesktopSessions, scratchFolder, type DesktopSession } from './claude-desktop'
-import { findTranscript, listTranscripts } from './claude-sessions'
+import { findTranscript, listTranscripts, readTranscriptSummary } from './claude-sessions'
 import { importedSessionMeta, isDirectory, planGroups, type CliSession, type PlacedGroup } from './import-plan'
 
 /** The project the sessions in Claude Desktop's own folders (`scratch-workspaces`) come into together. */
@@ -124,8 +122,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
     }
     this.emit('progress', { done, total })
     await pool(todo, 3, async (file) => {
-      const text = await readFile(file.file, 'utf8').catch(() => null)
-      const summary = text === null ? null : summarizeClaudeTranscript(text)
+      const summary = await readTranscriptSummary(file.file)
       if (summary && summary.messages > 0 && summary.cwd) found.push(this.withDesktop({ provider: 'claude', ...file, summary }, desktop))
       else skipped++
       tick()
@@ -208,8 +205,7 @@ export class CliSessionImport extends TypedEmitter<{ progress: [ImportProgress] 
     for (const { account, configDir } of this.accountsOf('claude')) {
       const file = await findTranscript(configDir, id)
       if (!file || (found && found.mtimeMs >= file.mtimeMs)) continue
-      const text = await readFile(file.file, 'utf8').catch(() => null)
-      const summary = text === null ? null : summarizeClaudeTranscript(text)
+      const summary = await readTranscriptSummary(file.file)
       if (summary && summary.messages > 0 && summary.cwd) found = { provider: 'claude', ...file, accountId: account.id, summary }
     }
     return found

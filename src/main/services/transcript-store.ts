@@ -1,7 +1,8 @@
-import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { appendFile, mkdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ChatItem } from '@shared/chat'
 import { writeTextAtomic } from '../lib/json-file'
+import { eachJsonLine } from '../lib/json-lines'
 import { migrateItem } from './provider-migration'
 
 /**
@@ -12,6 +13,8 @@ import { migrateItem } from './provider-migration'
 export class TranscriptStore {
   private readonly dir: string
   private readonly queues = new Map<string, Promise<void>>()
+  /** Counts the writes asked for, of all chats. */
+  private writes = 0
 
   constructor(dataDir: string) {
     this.dir = join(dataDir, 'sessions')
@@ -23,26 +26,20 @@ export class TranscriptStore {
 
   /** `compact`: a file with many old states is rewritten without them; only for the one that owns the chat. */
   async load(sessionId: string, { compact = true } = {}): Promise<ChatItem[]> {
-    let text: string
+    const items = new Map<string, ChatItem>()
+    const writes = this.writes
+    let lines: number
     try {
-      text = await readFile(this.file(sessionId), 'utf8')
+      lines = await eachJsonLine(this.file(sessionId), (value) => {
+        const item = value as ChatItem | null
+        if (item && typeof item.id === 'string') items.set(item.id, migrateItem(item))
+      })
     } catch {
       return []
     }
-    const items = new Map<string, ChatItem>()
-    let lines = 0
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue
-      lines++
-      try {
-        const item = JSON.parse(line) as ChatItem
-        if (item && typeof item.id === 'string') items.set(item.id, migrateItem(item))
-      } catch {
-        // A line cut off by a crash.
-      }
-    }
     const result = [...items.values()].map((item) => settle(item))
-    if (compact && lines > result.length * 3 + 20) void this.rewrite(sessionId, result)
+    // Something written while the file was read may not be in `result`: the next load compacts it.
+    if (compact && lines > result.length * 3 + 20 && writes === this.writes && !this.queues.has(sessionId)) void this.rewrite(sessionId, result)
     return result
   }
 
@@ -76,6 +73,7 @@ export class TranscriptStore {
   }
 
   private enqueue(sessionId: string, task: () => Promise<void>): Promise<void> {
+    this.writes++
     const next = (this.queues.get(sessionId) ?? Promise.resolve()).catch(() => undefined).then(task)
     this.queues.set(sessionId, next)
     void next.catch((error) => console.error('[transcript] write failed', error)).finally(() => {
