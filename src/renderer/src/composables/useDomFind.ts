@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { findSpans, locate } from '@/lib/search'
+import { findSpans, locator } from '@/lib/search'
 
 /** The names the style sheet colors (`::highlight(find-match)` and `find-current` in main.css). */
 const MATCH = 'find-match'
@@ -14,17 +14,51 @@ const SKIPPED = '[data-find-skip], [aria-hidden=true], style, script'
  * elements inside it, so a word split by formatting is found too. Marked through the CSS Custom
  * Highlight API: the DOM stays as Vue rendered it. Marked again whenever it changes (an answer that
  * streams, a call opened, older messages shown).
+ *
+ * The matches are static ranges: the browser moves live ones along with every node that comes or goes,
+ * so a thousand of them held up each change of the chat for seconds.
  */
 export function useDomFind(root: () => HTMLElement | null | undefined, blocks: string) {
   const query = ref('')
-  const ranges = shallowRef<Range[]>([])
+  const ranges = shallowRef<StaticRange[]>([])
   /** 1-based; 0 without a current match. */
   const active = ref(0)
 
-  function collect(): Range[] {
+  /** The one live range, to measure a match with. */
+  const probe = document.createRange()
+  function measure(range: StaticRange): Range {
+    // Its text may have become shorter since; the matches come anew with the next frame.
+    const inside = (node: Node, offset: number): number => Math.min(offset, node.nodeValue?.length ?? 0)
+    probe.setStart(range.startContainer, inside(range.startContainer, range.startOffset))
+    probe.setEnd(range.endContainer, inside(range.endContainer, range.endOffset))
+    return probe
+  }
+
+  /**
+   * Blocks out of view aren't laid out (`.message-blocks`), and measuring matches in them would lay each
+   * out by itself, over and over: while there is a search all of them are. What the user was looking at
+   * stays in view as those above get their real heights.
+   */
+  let laidOut: HTMLElement | null = null
+  function layOut(el: HTMLElement | null): void {
+    if (el === laidOut) return
+    // Closing the search takes `root` away first.
+    const content = el ?? laidOut
+    const box = viewport(content)
+    const top = box?.getBoundingClientRect().top ?? 0
+    const seen = box && [...(content?.querySelectorAll<HTMLElement>(blocks) ?? [])].find((part) => part.getBoundingClientRect().bottom > top)
+    const before = seen?.getBoundingClientRect().top ?? 0
+    laidOut?.removeAttribute('data-finding')
+    el?.setAttribute('data-finding', '')
+    laidOut = el
+    if (box && seen) box.scrollTop += seen.getBoundingClientRect().top - before
+  }
+
+  function collect(): StaticRange[] {
     const el = root()
     if (!el || !query.value) return []
-    const found: Range[] = []
+    layOut(el)
+    const found: StaticRange[] = []
     for (const part of el.querySelectorAll<HTMLElement>(blocks)) {
       // A thread kept in the background (`v-show`) isn't read.
       if (!part.checkVisibility()) continue
@@ -34,14 +68,13 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
       })
       for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text)
       const text = nodes.map((node) => node.data).join('')
+      const at = locator(nodes)
       for (const [start, end] of findSpans(text, query.value)) {
-        const range = document.createRange()
-        const from = locate(nodes, start, false)
-        const to = locate(nodes, end, true)
-        range.setStart(from.node, from.offset)
-        range.setEnd(to.node, to.offset)
+        const from = at(start, false)
+        const to = at(end, true)
+        const range = new StaticRange({ startContainer: from.node, startOffset: from.offset, endContainer: to.node, endOffset: to.offset })
         // Text that takes no room (a part folded away) can't be shown.
-        if (range.getClientRects().length) found.push(range)
+        if (measure(range).getClientRects().length) found.push(range)
       }
     }
     return found
@@ -61,8 +94,8 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
   }
 
   /** The scrolling box around the content. */
-  function viewport(): HTMLElement | null {
-    let el = root()?.parentElement ?? null
+  function viewport(content = root()): HTMLElement | null {
+    let el = content?.parentElement ?? null
     while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement
     return el
   }
@@ -72,7 +105,7 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
     const range = ranges.value[active.value - 1]
     const box = viewport()
     if (!range || !box) return
-    const rect = range.getBoundingClientRect()
+    const rect = measure(range).getBoundingClientRect()
     const view = box.getBoundingClientRect()
     const margin = Math.min(64, view.height / 4)
     if (rect.top >= view.top + margin && rect.bottom <= view.bottom - margin) return
@@ -85,7 +118,7 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
     const box = viewport()
     if (total === 0 || !box) return total
     const top = box.getBoundingClientRect().top
-    const index = ranges.value.findIndex((range) => range.getBoundingClientRect().bottom >= top)
+    const index = ranges.value.findIndex((range) => measure(range).getBoundingClientRect().bottom >= top)
     return index === -1 ? total : index + 1
   }
 
@@ -112,6 +145,21 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
     ranges.value = []
     active.value = 0
     paint()
+    layOut(null)
+    // Holds on to no part of a chat that is gone.
+    probe.selectNodeContents(document)
+    probe.collapse()
+  }
+
+  /** Before many blocks come in for a search: each part is laid out as it comes, not all at the search. */
+  function prepare(): void {
+    layOut(root() ?? null)
+  }
+
+  /** Whether `a` starts at `b` or after it; not when what `b` stood in is gone. */
+  function startsFrom(a: StaticRange, b: StaticRange): boolean {
+    if (a.startContainer === b.startContainer) return a.startOffset >= b.startOffset
+    return b.startContainer.isConnected && !!(b.startContainer.compareDocumentPosition(a.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)
   }
 
   // The content changes: the matches again, the current one kept by its place.
@@ -122,7 +170,7 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
       frame = 0
       const before = ranges.value[active.value - 1]
       const next = collect()
-      const at = before ? next.findIndex((r) => r.compareBoundaryPoints(Range.START_TO_START, before) >= 0) : -1
+      const at = before ? next.findIndex((r) => startsFrom(r, before)) : -1
       ranges.value = next
       active.value = next.length === 0 ? 0 : at === -1 ? Math.min(active.value, next.length) || 1 : at + 1
       paint()
@@ -147,6 +195,7 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
   onBeforeUnmount(() => {
     observer.disconnect()
     cancelAnimationFrame(frame)
+    layOut(null)
     CSS.highlights.delete(MATCH)
     CSS.highlights.delete(CURRENT)
   })
@@ -154,5 +203,5 @@ export function useDomFind(root: () => HTMLElement | null | undefined, blocks: s
   /** For the find bar: which match is the current one, of how many; null before a search. */
   const matches = computed(() => (query.value ? { active: active.value, total: ranges.value.length } : null))
 
-  return { query, matches, search, step, clear }
+  return { query, matches, search, step, clear, prepare }
 }

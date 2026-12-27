@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Notification, net } from 'electron'
-import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater'
+import type { AppUpdater, ProgressInfo, UpdateInfo } from 'electron-updater'
 import { splitNoteItems } from '@shared/release-notes'
 import type { ReleaseNote, ReleaseNotes, ReleaseReference, UpdateState } from '@shared/updates'
 import { compareVersions } from '@shared/version'
@@ -86,6 +86,8 @@ export class UpdateService extends TypedEmitter<Events> {
   private fetchingMore: Promise<void> | null = null
   private timers: NodeJS.Timeout[] = []
   private installingUpdate = false
+  private loadingUpdater: Promise<AppUpdater> | null = null
+  private updater: AppUpdater | null = null
 
   /** `notesFile`: where the newest page of the release notes is kept across starts (none in tests). */
   constructor(
@@ -115,7 +117,23 @@ export class UpdateService extends TypedEmitter<Events> {
       setTimeout(() => void this.check(), FIRST_CHECK_DELAY_MS),
       setInterval(() => void this.check(), CHECK_INTERVAL_MS),
     )
-    if (!canUpdate()) return
+  }
+
+  /**
+   * electron-updater, loaded with the first check: its ~100 files took a third of the time the main
+   * process needs to load, and nothing asks for it before.
+   */
+  loadUpdater(): Promise<AppUpdater> {
+    // The getter `autoUpdater` of the CommonJS package is only on `default` (Node finds no named export for it).
+    this.loadingUpdater ??= (import('electron-updater') as Promise<unknown>).then((module) => {
+      const { autoUpdater } = (module as { default: typeof import('electron-updater') }).default
+      this.setUp(autoUpdater)
+      return (this.updater = autoUpdater)
+    })
+    return this.loadingUpdater
+  }
+
+  private setUp(autoUpdater: AppUpdater): void {
     // Downloading is the user's choice; a downloaded update is also installed when quitting, except
     // for deb and rpm: the package manager asks for the password, which shouldn't come up on quitting.
     autoUpdater.autoDownload = false
@@ -154,7 +172,7 @@ export class UpdateService extends TypedEmitter<Events> {
     if (!['unsupported', 'checking', 'downloading', 'downloaded'].includes(this.state.status)) {
       this.userCheck = byUser
       try {
-        await autoUpdater.checkForUpdates()
+        await (await this.loadUpdater()).checkForUpdates()
       } catch (error) {
         this.setState({ status: 'error', error: describeError(error), checkedAt: Date.now() })
       }
@@ -166,7 +184,7 @@ export class UpdateService extends TypedEmitter<Events> {
     if (!this.state.next || !['available', 'error'].includes(this.state.status)) return
     this.setState({ status: 'downloading', progress: 0, error: null })
     try {
-      await autoUpdater.downloadUpdate()
+      await (await this.loadUpdater()).downloadUpdate()
     } catch (error) {
       this.setState({ status: 'error', error: describeError(error) })
     }
@@ -178,9 +196,9 @@ export class UpdateService extends TypedEmitter<Events> {
    * starts the app again by itself. The window asks about running chats before.
    */
   install(): void {
-    if (this.state.status !== 'downloaded') return
+    if (this.state.status !== 'downloaded' || !this.updater) return
     this.installingUpdate = true
-    autoUpdater.quitAndInstall(true, true)
+    this.updater.quitAndInstall(true, true)
   }
 
   /** The release notes loaded so far, newest first; asks GitHub nothing. */

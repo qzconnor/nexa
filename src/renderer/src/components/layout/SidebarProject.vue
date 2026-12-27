@@ -16,25 +16,23 @@ import {
   SquareTerminalIcon,
   Trash2Icon,
 } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { inFolder } from '@shared/folders'
 import { moveBlock } from '@shared/project-tree'
 import { isSectionRoot, layoutOf, moveProject, sectionIdOf } from '@shared/sections'
 import { startCommandLabel } from '@shared/start-commands'
 import type { SessionMeta, StartCommand } from '@shared/types'
+import MenuAt from '@/components/common/MenuAt.vue'
 import { Button } from '@/components/ui/button'
 import {
-  ContextMenu,
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
-  ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { report } from '@/composables/useChatRemoval'
-import { useClaudeManager } from '@/composables/useClaudeManager'
+import { claudeManagerInstalled } from '@/composables/useClaudeManager'
 import { useSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { worktreeNote } from '@/lib/chat-cleanup'
@@ -63,7 +61,6 @@ const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const startCommands = useStartCommandsStore()
-const claudeManager = useClaudeManager()
 const drag = useSessionDrag()
 /** A project of another device: what works on this device's folders, dialogs and commands isn't offered. */
 const device = useDevice()
@@ -71,6 +68,8 @@ const device = useDevice()
 const LIMIT = 8
 const showAll = ref(false)
 const project = computed(() => props.entry.project)
+/** Where the right-click was; from then on the row has its menu. */
+const menuAt = shallowRef<{ x: number; y: number } | null>(null)
 const fold = useSidebarFold()
 const open = computed(() => props.bare || fold.isOpen('project', project.value.id, !project.value.collapsed))
 const toggle = () =>
@@ -160,10 +159,11 @@ function moveTo(sectionId: string): void {
 }
 
 async function toSection(): Promise<void> {
+  const claudeManager = await claudeManagerInstalled()
   if (
     !(await ui.confirm({
       title: `„${project.value.name}“ zum Trenner machen?`,
-      description: `Der Ordner wird ein Trenner${claudeManager.installed.value ? ' wie die Workspaces im Claude Manager' : ''}: Seine Unterordner mit Chats werden Projekte darunter, die Chats im Ordner selbst stehen direkt unter dem Trenner. Jeder Chat arbeitet weiter im selben Ordner.`,
+      description: `Der Ordner wird ein Trenner${claudeManager ? ' wie die Workspaces im Claude Manager' : ''}: Seine Unterordner mit Chats werden Projekte darunter, die Chats im Ordner selbst stehen direkt unter dem Trenner. Jeder Chat arbeitet weiter im selben Ordner.`,
       confirmText: 'Zum Trenner machen',
     }))
   )
@@ -181,79 +181,81 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
     :data-list-group="bare ? undefined : ''"
     :class="cn('flex flex-col rounded-lg', !bare && drag?.isTarget(project.id) && 'bg-primary/10 ring-1 ring-primary/50')"
   >
-    <ContextMenu v-if="!bare">
-      <ContextMenuTrigger as-child>
-        <div data-drag-row class="group/project flex items-center rounded-lg hover:bg-sidebar-accent/60" :draggable="draggable">
-          <button
-            type="button"
-            data-list-row
-            :aria-expanded="open"
-            class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem]"
-            :title="project.path"
-            @click="toggle"
-          >
-            <ChevronRightIcon :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')" />
-            <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0 text-muted-foreground" />
-            <span class="truncate font-medium">{{ project.name }}</span>
-            <SquareTerminalIcon v-if="runningText" v-tooltip="`Startbefehle: ${runningText}`" class="size-3 shrink-0 text-(--tool-run)" />
-            <SidebarGroupState v-if="!open" :chats="foldedChats" class="ml-auto" />
-          </button>
-          <!-- The number of chats, and on hover in its place the button for a new one. -->
-          <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
-            <span v-if="count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
-              {{ count }}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              class="absolute inset-0 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100"
-              :aria-label="`Neuer Chat in ${project.name}`"
-              @click="newChat()"
-            >
-              <PlusIcon />
-            </Button>
-          </span>
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent class="w-60">
-        <ContextMenuItem @select="newChat()"><PlusIcon /> Neuer Chat</ContextMenuItem>
-        <template v-if="!device">
-          <ContextMenuItem @select="newChatInFolder"><FolderInputIcon /> Neuer Chat in Unterordner …</ContextMenuItem>
-          <ContextMenuItem @select="ui.worktreeRequest = { projectId: project.id, folder: project.path }">
-            <FolderGit2Icon /> Neuer Chat in Worktree …
+    <div
+      v-if="!bare"
+      data-drag-row
+      class="group/project pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      :draggable="draggable"
+      @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
+    >
+      <button
+        type="button"
+        data-list-row
+        :aria-expanded="open"
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem]"
+        :title="project.path"
+        @click="toggle"
+      >
+        <ChevronRightIcon :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')" />
+        <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0 text-muted-foreground" />
+        <span class="truncate font-medium">{{ project.name }}</span>
+        <SquareTerminalIcon v-if="runningText" v-tooltip="`Startbefehle: ${runningText}`" class="size-3 shrink-0 text-(--tool-run)" />
+        <SidebarGroupState v-if="!open" :chats="foldedChats" class="ml-auto" />
+      </button>
+      <!-- The number of chats, and on hover in its place the button for a new one. -->
+      <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
+        <span v-if="count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
+          {{ count }}
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          class="absolute inset-0 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100"
+          :aria-label="`Neuer Chat in ${project.name}`"
+          @click="newChat()"
+        >
+          <PlusIcon />
+        </Button>
+      </span>
+    </div>
+    <MenuAt v-if="menuAt && !bare" :at="menuAt" class="w-60">
+      <ContextMenuItem @select="newChat()"><PlusIcon /> Neuer Chat</ContextMenuItem>
+      <template v-if="!device">
+        <ContextMenuItem @select="newChatInFolder"><FolderInputIcon /> Neuer Chat in Unterordner …</ContextMenuItem>
+        <ContextMenuItem @select="ui.worktreeRequest = { projectId: project.id, folder: project.path }">
+          <FolderGit2Icon /> Neuer Chat in Worktree …
+        </ContextMenuItem>
+        <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
+      </template>
+      <ContextMenuItem @select="rename"><PencilIcon /> Umbenennen</ContextMenuItem>
+      <ContextMenuItem v-if="!device" @select="ui.promptTarget = { kind: 'project', id: project.id }"><ScrollTextIcon /> Prompt …</ContextMenuItem>
+      <ContextMenuSub v-if="commands.length && !device">
+        <ContextMenuSubTrigger><SquareTerminalIcon /> Startbefehle</ContextMenuSubTrigger>
+        <ContextMenuSubContent class="w-56">
+          <ContextMenuItem v-for="c in commands" :key="c.id" @select="toggleCommand(c)">
+            <template v-if="startCommands.isRunning(project.id, c.id)">
+              <CircleStopIcon /> <span class="truncate">„{{ startCommandLabel(c) }}“ beenden</span>
+            </template>
+            <template v-else>
+              <PlayIcon /> <span class="truncate">„{{ startCommandLabel(c) }}“ starten</span>
+            </template>
           </ContextMenuItem>
-          <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
-        </template>
-        <ContextMenuItem @select="rename"><PencilIcon /> Umbenennen</ContextMenuItem>
-        <ContextMenuItem v-if="!device" @select="ui.promptTarget = { kind: 'project', id: project.id }"><ScrollTextIcon /> Prompt …</ContextMenuItem>
-        <ContextMenuSub v-if="commands.length && !device">
-          <ContextMenuSubTrigger><SquareTerminalIcon /> Startbefehle</ContextMenuSubTrigger>
-          <ContextMenuSubContent class="w-56">
-            <ContextMenuItem v-for="c in commands" :key="c.id" @select="toggleCommand(c)">
-              <template v-if="startCommands.isRunning(project.id, c.id)">
-                <CircleStopIcon /> <span class="truncate">„{{ startCommandLabel(c) }}“ beenden</span>
-              </template>
-              <template v-else>
-                <PlayIcon /> <span class="truncate">„{{ startCommandLabel(c) }}“ starten</span>
-              </template>
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem @select="ui.startCommandsProject = project.id"><PencilIcon /> Bearbeiten …</ContextMenuItem>
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-        <ContextMenuItem v-else-if="!device" @select="ui.startCommandsProject = project.id"><SquareTerminalIcon /> Startbefehle …</ContextMenuItem>
-        <ContextMenuSub v-if="otherSections.length">
-          <ContextMenuSubTrigger><ArrowRightIcon /> Verschieben nach</ContextMenuSubTrigger>
-          <ContextMenuSubContent class="w-48">
-            <ContextMenuItem v-for="section in otherSections" :key="section.id" @select="moveTo(section.id)">{{ section.name }}</ContextMenuItem>
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-        <ContextMenuItem v-if="canBecomeSection && !device" @select="toSection"><FolderTreeIcon /> Zum Trenner machen …</ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem v-if="!device" @select="ui.cleanupProject = project.id"><BrushCleaningIcon /> Chats aufräumen …</ContextMenuItem>
-        <ContextMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Aus Nexa entfernen</ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
+          <ContextMenuSeparator />
+          <ContextMenuItem @select="ui.startCommandsProject = project.id"><PencilIcon /> Bearbeiten …</ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuItem v-else-if="!device" @select="ui.startCommandsProject = project.id"><SquareTerminalIcon /> Startbefehle …</ContextMenuItem>
+      <ContextMenuSub v-if="otherSections.length">
+        <ContextMenuSubTrigger><ArrowRightIcon /> Verschieben nach</ContextMenuSubTrigger>
+        <ContextMenuSubContent class="w-48">
+          <ContextMenuItem v-for="section in otherSections" :key="section.id" @select="moveTo(section.id)">{{ section.name }}</ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+      <ContextMenuItem v-if="canBecomeSection && !device" @select="toSection"><FolderTreeIcon /> Zum Trenner machen …</ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem v-if="!device" @select="ui.cleanupProject = project.id"><BrushCleaningIcon /> Chats aufräumen …</ContextMenuItem>
+      <ContextMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Aus Nexa entfernen</ContextMenuItem>
+    </MenuAt>
 
     <div v-if="open" :class="cn('flex flex-col gap-px', !bare && 'pl-5')">
       <SidebarFolder v-for="folder in entry.tree.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="LIMIT" />

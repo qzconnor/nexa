@@ -17,7 +17,7 @@ import {
 import { useChatActions } from '@/composables/useChatActions'
 import { useClock } from '@/composables/useClock'
 import { useListKeys } from '@/composables/useListKeys'
-import { chatCounts } from '@/lib/chat-state'
+import { liveCount } from '@/lib/chat-state'
 import { chatKey } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
 import { useShownDeviceStore } from '@/stores/device'
@@ -83,25 +83,20 @@ const FILTERS: { value: SidebarFilter; label: string }[] = [
 /** This device and every other one whose chats are loaded below. */
 const loadedDevices = computed(() => [null, ...devices.devices.filter((d) => d.state === 'ready').map((d) => d.id)])
 
-/**
- * On the switch, what each side shows: the chats in the projects (not archived, as the tree has them,
- * with the tag picked beside it) and how many of them run, of every device loaded here.
- */
-const counts = computed<Record<SidebarFilter, number>>(() => {
-  const total = { all: 0, live: 0 }
+/** By device, the chats in its projects: not archived, as the tree has them, with the tag picked beside the switch. */
+const listed = computed(() => {
   const tag = ui.sidebarTag
-  for (const id of loadedDevices.value) {
-    const projectIds = new Set(useProjectsStore(id).projects.map((p) => p.id))
-    const chats = useSessionsStore(id)
-    const { all, live } = chatCounts(
-      chats.metas.filter((m) => !m.archived && projectIds.has(m.projectId) && (tag === null || hasTag(m.tags, tag))),
-      chats.runtime,
-    )
-    total.all += all
-    total.live += live
-  }
-  return total
+  return loadedDevices.value.map((device) => {
+    const projectIds = new Set(useProjectsStore(device).projects.map((p) => p.id))
+    const chats = useSessionsStore(device).metas.filter((m) => !m.archived && projectIds.has(m.projectId) && (tag === null || hasTag(m.tags, tag)))
+    return { device, ids: new Set(chats.map((m) => m.id)) }
+  })
 })
+/** On the switch, what each side shows: all of them, and how many of them run. */
+const counts = computed<Record<SidebarFilter, number>>(() => ({
+  all: listed.value.reduce((sum, { ids }) => sum + ids.size, 0),
+  live: listed.value.reduce((sum, { device, ids }) => sum + liveCount(ids, useSessionsStore(device).runtimes), 0),
+}))
 
 /** The tags of the chats in the projects, of every device loaded here, to filter by one. */
 const tags = computed(() => allTags(loadedDevices.value.flatMap((id) => useSessionsStore(id).metas.filter((m) => !m.archived))))

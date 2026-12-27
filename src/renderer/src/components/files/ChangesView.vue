@@ -13,9 +13,12 @@ interface Entry {
   digits: number
   /**
    * The diff of the whole file, so its changes are highlighted in their file (a line in a Vue file's
-   * script is TypeScript). For a file shown the first time it comes after them, so they show at once.
+   * script is TypeScript). It comes after them, once the file is in sight, so they show at once and
+   * the files not looked at cost no second call of git.
    */
   whole: readonly DiffLine[] | null
+  /** `whole` is still to be read. */
+  wantsWhole: boolean
   /** The highlighted lines, and how many languages were loaded when they were made. */
   html: (string | null)[] | null
   htmlFor: number
@@ -55,6 +58,7 @@ import {
 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowReactive, watch } from 'vue'
+import { MAX_DIFF_GROUP } from '@shared/files-ipc'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -221,39 +225,107 @@ const NO_LINES: ParsedDiff = { lines: [], added: 0, removed: 0 }
 
 const entries = shallowReactive(new Map<string, Entry>(restored?.entries))
 const queue = new Set<string>()
+/** Files in sight whose whole diff is to be read (`wantsWhole`), before any other file's. */
+const wholeQueue = new Set<string>()
+const readingWhole = new Set<string>()
+/** Files a group had no answer for (`files.diffs`), or whose whole diff is to come with the changes: asked one by one. */
+const alone = new Set<string>()
+/** The files in view: they come before the others. */
+let inSight: string[] = []
+/** Of a file asked for again before its answer came, only the last answer counts. */
+const asks = new Map<string, number>()
 let running = 0
-/** Diffs asked for at once. */
+/** Calls at once. */
 const CONCURRENCY = 4
+/** The files of the first call, about what a view shows; the others wait for it, so on a slow computer they don't hold it up. */
+const FIRST_GROUP = 10
+/** Another device may run a Nexa that answers for single files only. */
+let grouped = true
+/** Drawing many files must not hold up the window longer than this at once (ms). */
+const SLICE_MS = 12
+
+/** Takes up to `count` files from `from`, those in sight first. */
+function take(from: Set<string>, count: number): string[] {
+  const taken = inSight.filter((path) => from.has(path)).slice(0, count)
+  for (const path of taken) from.delete(path)
+  for (const path of from) {
+    if (taken.length >= count) break
+    from.delete(path)
+    taken.push(path)
+  }
+  return taken
+}
+
+/** The next call: whole diffs, then the changes, of files in sight before others. */
+function next(): Promise<void> | null {
+  if (wholeQueue.size > 0) return loadWhole(take(wholeQueue, 1)[0]!)
+  const single = alone.size > 0 && (queue.size === 0 || inSight.some((path) => alone.has(path)))
+  if (single) return load(take(alone, 1)[0]!)
+  if (queue.size === 0) return null
+  const first = grouped && entries.size === 0
+  if (first && running > 0) return null
+  const paths = take(queue, first ? FIRST_GROUP : grouped ? MAX_DIFF_GROUP : 1)
+  return paths.length > 1 ? loadGroup(paths) : load(paths[0]!)
+}
 
 function pump(): void {
-  while (running < CONCURRENCY && queue.size > 0) {
-    const path = queue.values().next().value!
-    queue.delete(path)
+  while (running < CONCURRENCY) {
+    const call = next()
+    if (!call) return
     running++
-    void load(path).finally(() => {
+    void call.finally(() => {
       running--
       pump()
     })
   }
 }
 
-async function load(path: string): Promise<void> {
+/** Asks for a file: gives whether its answer is no longer wanted (another folder or base meanwhile, not shown, asked again). */
+function ask(path: string): () => boolean {
   const root = props.root
   const base = diffBase.value
-  /** Asked for another folder or base meanwhile, or the file is no longer shown. */
-  const gone = () => root !== props.root || base !== diffBase.value || !paths.value.includes(path)
+  const number = (asks.get(path) ?? 0) + 1
+  asks.set(path, number)
+  return () => root !== props.root || base !== diffBase.value || asks.get(path) !== number || !paths.value.includes(path)
+}
+
+/** Many files with one call: git starts once for all of them, which takes most of the time. */
+async function loadGroup(group: string[]): Promise<void> {
+  const files = group.map((path) => ({ path, gone: ask(path) }))
+  const diffs = await api.files.diffs(props.root, group, diffBase.value).catch(() => {
+    grouped = false
+    return null
+  })
+  let since = performance.now()
+  for (const [i, { path, gone }] of files.entries()) {
+    if (performance.now() - since > SLICE_MS) {
+      await new Promise((resolve) => setTimeout(resolve))
+      since = performance.now()
+    }
+    if (gone()) continue
+    const diff = diffs?.[i]
+    if (!diff) alone.add(path)
+    else await load(path, diff, gone)
+  }
+}
+
+async function load(path: string, known?: FileDiff, gone = ask(path)): Promise<void> {
+  const root = props.root
+  const base = diffBase.value
   try {
-    const diff = await api.files.diff(root, path, false, base)
+    const diff = known ?? (await api.files.diff(root, path, false, base))
     if (gone()) return
     const mode = diffMode(diff, decorations.value.file(path)?.status)
     const hash = diffHash(diff)
     const before = entries.get(path)
     // Unchanged: nothing is drawn or highlighted again.
     if (before?.hash === hash && before.mode === mode) return
+    // Its whole diff is to be read as well (below), which would hold up the rest of its group.
+    if (known && before?.whole) return void alone.add(path)
     const parsed = diffLines(diff, mode)
     const inFile = mode === 'diff' && !!diff.patch && !diff.tooLarge && !!languageOf(path)
-    // A file on show already waits for the whole one, so its lines don't flash up without colours.
-    const whole = inFile && before ? await wholeOf(root, path, base) : null
+    // A file highlighted in its whole already waits for the new one, so its colours don't flash.
+    const whole = inFile && before?.whole ? await wholeOf(root, path, base) : null
     if (gone()) return
     entries.set(path, {
       diff: Object.freeze(diff),
@@ -264,21 +336,33 @@ async function load(path: string): Promise<void> {
       columns: diffColumns(parsed.lines),
       digits: numberDigits(parsed.lines),
       whole,
+      wantsWhole: inFile && !before?.whole,
       html: null,
       htmlFor: -1,
       offsets: null,
       wrapWidth: 0,
     })
-    if (!inFile || before) return
-    // A new one shows at once, highlighted hunk by hunk, and again in its file once that is there.
-    const later = await wholeOf(root, path, base)
-    const entry = entries.get(path)
-    if (later && !gone() && entry?.hash === hash) entries.set(path, { ...entry, whole: later, html: null, htmlFor: -1 })
   } catch (error) {
     if (gone()) return
     const message = errorMessage(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-    entries.set(path, { diff: null, error: message, mode: null, parsed: NO_LINES, hash: null, columns: 0, digits: 1, whole: null, html: null, htmlFor: -1, offsets: null, wrapWidth: 0 })
+    entries.set(path, { diff: null, error: message, mode: null, parsed: NO_LINES, hash: null, columns: 0, digits: 1, whole: null, wantsWhole: false, html: null, htmlFor: -1, offsets: null, wrapWidth: 0 })
   }
+}
+
+/** Highlighted hunk by hunk until now, a file in sight is highlighted again in its whole. */
+async function loadWhole(path: string): Promise<void> {
+  const root = props.root
+  const base = diffBase.value
+  const hash = entries.get(path)?.hash
+  if (!hash) return
+  readingWhole.add(path)
+  const whole = await wholeOf(root, path, base)
+  readingWhole.delete(path)
+  const entry = entries.get(path)
+  if (root !== props.root || base !== diffBase.value || !entry?.wantsWhole) return
+  // Changed meanwhile: its new entry asks itself (the watcher on what is in sight).
+  if (entry.hash !== hash) return void entries.set(path, { ...entry })
+  entries.set(path, { ...entry, whole, wantsWhole: false, ...(whole && { html: null, htmlFor: -1 }) })
 }
 
 /** The diff of the whole file for its highlighting; null without (the changes are highlighted hunk by hunk). */
@@ -297,6 +381,9 @@ watch(
     if (before && (root !== before[0] || base !== before[1])) {
       entries.clear()
       queue.clear()
+      alone.clear()
+      wholeQueue.clear()
+      readingWhole.clear()
     }
     // Other changes: from the top, none folded by hand.
     if (before && root === before[0] && base !== before[1]) {
@@ -305,7 +392,7 @@ watch(
     }
     const now = new Set(paths.value)
     for (const path of entries.keys()) if (!now.has(path)) entries.delete(path)
-    for (const path of queue) if (!now.has(path)) queue.delete(path)
+    for (const from of [queue, alone]) for (const path of from) if (!now.has(path)) from.delete(path)
     for (const path of paths.value) if (!entries.has(path)) queue.add(path)
     pump()
   },
@@ -362,6 +449,8 @@ onBeforeUnmount(() => {
   if (reloadTimer) clearTimeout(reloadTimer)
   for (const unpin of pins.values()) unpin()
   queue.clear()
+  alone.clear()
+  wholeQueue.clear()
 })
 
 // ── Highlighting ──
@@ -676,6 +765,18 @@ const stuck = computed(() => {
   const block = layout.value.blocks.find((b) => !b.collapsed && b.top < top && b.end > top)
   return block ? { block, offset: Math.min(0, block.end - top - HEAD) } : null
 })
+
+// The files in sight, in their whole.
+watch(
+  () => visible.value.blocks,
+  (blocks) => {
+    inSight = blocks.map(({ path }) => path)
+    wholeQueue.clear()
+    for (const { path, entry, collapsed } of blocks) if (entry?.wantsWhole && !collapsed && !readingWhole.has(path)) wholeQueue.add(path)
+    if (wholeQueue.size > 0) pump()
+  },
+  { immediate: true },
+)
 
 // ── Totals ──
 

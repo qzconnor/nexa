@@ -1,7 +1,8 @@
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join, posix } from 'node:path'
 import { DEFAULT_MOUNT_ROOT, wslUncPath, type WslDistroInfo, type WslPaths } from '@shared/wsl'
+import { exec } from '../lib/exec'
 
 /**
  * WSL on Windows: the distributions, what Nexa needs to know of one to start a CLI in it, and the
@@ -184,13 +185,9 @@ let distroList: { at: number; list: Promise<WslDistroInfo[]> } | null = null
 export function listWslDistros(): Promise<WslDistroInfo[]> {
   if (process.platform !== 'win32') return Promise.resolve([])
   if (distroList && Date.now() - distroList.at < LIST_TTL_MS) return distroList.list
-  const list = new Promise<string>((resolve) => {
-    execFile(wslExe(), ['-l', '-v'], { windowsHide: true, timeout: 10_000, encoding: 'utf8', env: { ...process.env, ...WSL_OWN_ENV } }, (error, stdout) =>
-      resolve(error ? '' : stdout),
-    )
-  }).then((out) =>
+  const list = exec(wslExe(), ['-l', '-v'], { windowsHide: true, timeout: 10_000, env: { ...process.env, ...WSL_OWN_ENV } }).then(({ error, stdout }) =>
     Promise.all(
-      parseDistroList(out).map(async (distro) => {
+      parseDistroList(error ? '' : stdout).map(async (distro) => {
         // Only the ones that run are asked: starting every distribution would take seconds each.
         const info = knownWslDistro(distro.name)
         return { ...distro, home: info ? wslUncPath(distro.name, info.home) : null }

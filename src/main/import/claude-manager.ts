@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -13,15 +12,16 @@ import { parseThemeFile } from '@shared/themes/file'
 import { isPlainObject } from '@shared/utils'
 import type { AccountService } from '../accounts/account-service'
 import { defaultClaudeConfigDir, defaultCodexHome } from '../accounts/cli-files'
+import { exec } from '../lib/exec'
 import { pool } from '../lib/pool'
 import { TypedEmitter } from '../lib/typed-emitter'
-import { summarizeClaudeTranscript, type TranscriptSummary } from '../providers/claude/claude-transcript'
+import type { TranscriptSummary } from '../providers/claude/claude-transcript'
 import { readFolderPrompt, writeFolderPrompt } from '../services/folder-prompts'
 import type { ProjectService } from '../services/project-service'
 import { projectToSection } from '../services/project-sections'
 import type { SessionService } from '../services/session-service'
 import type { ThemeService } from '../services/theme-service'
-import { listTranscripts, type TranscriptFile } from './claude-sessions'
+import { listTranscripts, readTranscriptSummary, type TranscriptFile } from './claude-sessions'
 import { planExtras, type CmTheme, type PlannedExtra } from './cm-extras'
 import { importedSessionMeta, isDirectory, planGroups, projectFolder, sessionTitle, type PlacedGroup } from './import-plan'
 
@@ -93,12 +93,9 @@ export async function claudeManagerInstalled(platform: NodeJS.Platform = process
   return false
 }
 
-function regQuery(key: string): Promise<string> {
-  return new Promise((resolve) => {
-    execFile('reg', ['query', key, '/s', '/v', 'DisplayName'], { windowsHide: true, timeout: 5000, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
-      resolve(error ? '' : stdout),
-    )
-  })
+async function regQuery(key: string): Promise<string> {
+  const { error, stdout } = await exec('reg', ['query', key, '/s', '/v', 'DisplayName'], { windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024 })
+  return error ? '' : stdout
 }
 
 async function readJson(file: string): Promise<unknown> {
@@ -277,8 +274,7 @@ export class ClaudeManagerImport extends TypedEmitter<{ progress: [ImportProgres
     let skipped = 0
     this.emit('progress', { done, total: todo.length })
     await pool(todo, 3, async (file) => {
-      const text = await readFile(file.file, 'utf8').catch(() => null)
-      const summary = text === null ? null : summarizeClaudeTranscript(text)
+      const summary = await readTranscriptSummary(file.file)
       if (summary && summary.messages > 0 && summary.cwd) found.push({ ...file, summary })
       else skipped++
       done++

@@ -4,7 +4,7 @@ import type { ChatItem, SessionEvent } from '@shared/chat'
 import { IpcEvent, IpcInvoke } from '@shared/ipc'
 import { SESSIONS_OLDER, type RemoteBroadcast } from '@shared/remote'
 import type { SessionMeta } from '@shared/types'
-import { nextTick } from 'vue'
+import { nextTick, watch } from 'vue'
 import { useAppStore } from './app'
 
 vi.mock('./devices', () => ({ useDevicesStore: () => ({ devices: [], can: () => true }) }))
@@ -19,6 +19,8 @@ const idle = { status: 'idle', connected: false } as const
 
 /** Events of other devices, as Remote Control hands them to the window. */
 let remoteEvents: (instance: string, events: RemoteBroadcast[]) => void = () => {}
+/** An event of this device's chats. */
+let localEvent: (event: SessionEvent) => void = () => {}
 
 const api = {
   remote: {
@@ -34,8 +36,12 @@ const api = {
     runtimes: vi.fn(async () => ({})),
     open: vi.fn(async (id: string) => ({ meta: meta(id), items: [user('u1')], runtime: idle })),
     seen: vi.fn(async (_id: string) => {}),
+    sync: vi.fn(async (_id: string) => 0),
     onChanged: () => () => {},
-    onEvent: () => () => {},
+    onEvent: (cb: (event: SessionEvent) => void) => {
+      localEvent = cb
+      return () => {}
+    },
   },
 }
 
@@ -200,5 +206,108 @@ describe('a long chat of another device', () => {
     expect(sessions.chats.get('s1')).toMatchObject({ older: 0 })
     await sessions.loadOlder('s1')
     expect(api.remote.invoke).not.toHaveBeenCalled()
+  })
+})
+
+describe('text that streams', () => {
+  const answer = (text: string, streaming = true): ChatItem => ({ kind: 'assistant', id: 'a1', ts: 1, provider: 'claude', text, streaming }) as ChatItem
+  const delta = (text: string, itemId = 'a1', field: 'text' | 'output' = 'text') => localEvent({ type: 'delta', sessionId: 's1', itemId, field, text })
+
+  async function streaming() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    const { useSessionsStore } = await import('./sessions')
+    const sessions = useSessionsStore(null)
+    await sessions.load()
+    await sessions.open('s1')
+    const chat = sessions.chats.get('s1')!
+    const text = () => (chat.items.find((i) => i.id === 'a1') as { text: string } | undefined)?.text
+    return { sessions, chat, text }
+  }
+  afterEach(() => void vi.useRealTimers())
+
+  it('shows its first piece at once and those right after it together', async () => {
+    const { chat, text } = await streaming()
+    localEvent({ type: 'item', sessionId: 's1', item: answer('') })
+    const seen: (string | undefined)[] = []
+    const stop = watch(text, (now) => seen.push(now), { flush: 'sync' })
+    delta('Ei')
+    expect(text()).toBe('Ei')
+    delta('n ')
+    delta('Satz')
+    expect(text()).toBe('Ei')
+    vi.advanceTimersByTime(100)
+    expect(text()).toBe('Ein Satz')
+    // Followed by Vue, each time once; the first words counted once.
+    expect(seen).toEqual(['Ei', 'Ein Satz'])
+    expect(chat.textShown).toBe(1)
+    stop()
+  })
+
+  it('comes before whatever else happens to the chat', async () => {
+    const { chat, text } = await streaming()
+    localEvent({ type: 'item', sessionId: 's1', item: answer('') })
+    delta('a')
+    delta('b')
+    localEvent({ type: 'runtime', sessionId: 's1', runtime: idle })
+    expect(text()).toBe('ab')
+    delta('c')
+    localEvent({ type: 'item', sessionId: 's1', item: answer('abc!', false) })
+    vi.advanceTimersByTime(100)
+    expect(text()).toBe('abc!')
+    delta('weg')
+    localEvent({ type: 'truncated', sessionId: 's1', length: 1 })
+    vi.advanceTimersByTime(100)
+    expect(chat.items.map((i) => i.id)).toEqual(['u1'])
+  })
+
+  it('is not added again to a chat read anew, whose items have it', async () => {
+    const { sessions, chat, text } = await streaming()
+    localEvent({ type: 'item', sessionId: 's1', item: answer('') })
+    delta('a')
+    api.sessions.open.mockImplementationOnce(async (id: string) => {
+      delta('b')
+      return { meta: meta(id), items: [user('u1'), answer('ab')], runtime: idle } as never
+    })
+    await sessions.reload()
+    vi.advanceTimersByTime(100)
+    expect(text()).toBe('ab')
+    // It goes on: followed also when it came with the chat.
+    const seen: (string | undefined)[] = []
+    const stop = watch(text, (now) => seen.push(now), { flush: 'sync' })
+    delta('c')
+    vi.advanceTimersByTime(100)
+    expect(seen).toEqual(['abc'])
+    stop()
+    expect(chat.items).toHaveLength(2)
+  })
+
+  it('reaches the output of a tool that came as done', async () => {
+    const { chat } = await streaming()
+    localEvent({ type: 'item', sessionId: 's1', item: { kind: 'tool', id: 't1', ts: 1, startedAt: 1, tool: 'bash', title: 'Bash', status: 'done' } as never })
+    const output = () => (chat.items.find((i) => i.id === 't1') as { output?: string }).output
+    const seen: (string | undefined)[] = []
+    const stop = watch(output, (now) => seen.push(now), { flush: 'sync' })
+    delta('eins', 't1', 'output')
+    vi.advanceTimersByTime(100)
+    delta('zwei', 't1', 'output')
+    vi.advanceTimersByTime(100)
+    expect(seen.at(-1)).toBe('einszwei')
+    stop()
+  })
+})
+
+describe('chats looked at one after the other', () => {
+  it('stay loaded up to a number, the ones not looked at for longest go', async () => {
+    const { useSessionsStore } = await import('./sessions')
+    const sessions = useSessionsStore(null)
+    const ids = Array.from({ length: 12 }, (_, i) => `c${i}`)
+    api.sessions.list.mockResolvedValueOnce(ids.map((id) => meta(id)))
+    await sessions.load()
+    for (const id of ids.slice(0, 10)) await sessions.open(id)
+    // Looked at again: it stays, the next oldest goes in its place.
+    await sessions.open('c0')
+    await sessions.open('c10')
+    await sessions.open('c11')
+    expect([...sessions.chats.keys()]).toEqual(['c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c0', 'c10', 'c11'])
   })
 })

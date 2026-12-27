@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, extname, join } from 'node:path'
 import { wslLocation } from '@shared/wsl'
+import { exec } from '../lib/exec'
 import { withoutAppImageEnv } from '../lib/linux'
 import { wslCli, wslLaunch, type CliLaunch } from '../wsl/wsl'
 import { cachedForFile, keepForFile, stampOf } from './cli-cache'
@@ -149,9 +149,7 @@ export class CliBinary {
     } catch {
       return Promise.resolve(null)
     }
-    return new Promise((resolve) => {
-      execFile(cmd.file, cmd.args, { timeout, windowsHide: true, env }, (error, stdout) => resolve(error ? null : stdout))
-    })
+    return exec(cmd.file, cmd.args, { timeout, windowsHide: true, env }).then(({ error, stdout }) => (error ? null : stdout))
   }
 
   /**
@@ -168,19 +166,16 @@ export class CliBinary {
     )
   }
 
-  private execute(cmd: CliLaunch, options: { timeout?: number; input?: string }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-    return new Promise((resolve) => {
-      const child = execFile(
-        cmd.file,
-        cmd.args,
-        { cwd: cmd.cwd, timeout: options.timeout ?? 30_000, windowsHide: true, env: cmd.env, maxBuffer: 16 * 1024 * 1024 },
-        (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }),
-      )
-      if (options.input === undefined) return
-      // A CLI that doesn't read its input mustn't fail the call by closing the pipe early.
-      child.stdin?.on('error', () => undefined)
-      child.stdin?.end(options.input)
+  private async execute(cmd: CliLaunch, options: { timeout?: number; input?: string }): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+    const { error, stdout, stderr } = await exec(cmd.file, cmd.args, {
+      cwd: cmd.cwd,
+      timeout: options.timeout ?? 30_000,
+      windowsHide: true,
+      env: cmd.env,
+      maxBuffer: 16 * 1024 * 1024,
+      input: options.input,
     })
+    return { ok: !error, stdout, stderr }
   }
 
   /** Asked once per file of the CLI (cli-cache.ts): starting it can hold up the main process. */

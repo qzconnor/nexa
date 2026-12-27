@@ -19,6 +19,7 @@ import {
 } from '@shared/accounts'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { PROVIDERS } from '@shared/providers'
+import { isPlainObject } from '@shared/utils'
 import { readJsonGuarded, readJsonSync, writeJsonAtomic } from '../lib/json-file'
 import { decryptSecret, encryptSecret } from '../lib/secrets'
 import { TypedEmitter } from '../lib/typed-emitter'
@@ -88,6 +89,8 @@ export class AccountService extends TypedEmitter<Events> {
   /** Decrypted tokens and API keys by account id; only ever in memory. */
   private readonly secrets = new Map<string, string>()
   private snapshot: Account[] = []
+  /** Who is signed in by each `.claude.json`, while the file is as it was (`readUnchanged`). */
+  private readonly configs = new Map<string, { stamp: string; account: unknown }>()
   private fingerprint = ''
   private pollTimer: NodeJS.Timeout | null = null
 
@@ -301,7 +304,7 @@ export class AccountService extends TypedEmitter<Events> {
     const paths = this.claudePaths(id)
     // Claude Code keeps no time of its own with the tokens; the file's tells when they were saved.
     const savedAt = modifiedAt(paths.credentialsFile)
-    return readClaudeLogin(readJsonSync<unknown>(paths.credentialsFile), readJsonSync<unknown>(paths.globalConfigFile), Date.now(), savedAt)
+    return readClaudeLogin(readJsonSync<unknown>(paths.credentialsFile), this.readUnchanged(paths.globalConfigFile), Date.now(), savedAt)
   }
 
   /** Who is signed in in a config folder Nexa has no account for (yet), as the CLI would run with it. */
@@ -311,6 +314,29 @@ export class AccountService extends TypedEmitter<Events> {
     if (provider === 'antigravity') return antigravityIdentity(configDir)
     const paths = claudePaths(configDir, true)
     return readClaudeLogin(readJsonSync<unknown>(paths.credentialsFile), readJsonSync<unknown>(paths.globalConfigFile)).identity
+  }
+
+  /**
+   * `~/.claude.json`, parsed again only once it changed: it holds the history of every project (hundreds
+   * of KB and more), and each Claude account's is looked at every `POLL_MS`.
+   */
+  private readUnchanged(file: string): unknown {
+    let stamp: string | null = null
+    try {
+      const { mtimeMs, size } = statSync(file)
+      stamp = `${mtimeMs}:${size}`
+    } catch {
+      // Not there (any more).
+    }
+    const known = this.configs.get(file)
+    if (stamp && known?.stamp === stamp) return known.account
+    const config = readJsonSync<unknown>(file)
+    // Only who is signed in: the rest would stay in memory for nothing.
+    const account = isPlainObject(config) ? { oauthAccount: config.oauthAccount } : config
+    // One that couldn't be read (being written) is read again next time.
+    if (stamp && config !== null) this.configs.set(file, { stamp, account })
+    else this.configs.delete(file)
+    return account
   }
 
   private configDir(account: StoredAccount): string {

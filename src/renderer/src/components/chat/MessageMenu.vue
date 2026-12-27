@@ -2,8 +2,9 @@
 import { CopyIcon, LinkIcon, SquareDashedTextIcon, TextQuoteIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import type { ProviderId } from '@shared/chat'
+import LazyContextMenu from '@/components/common/LazyContextMenu.vue'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { quoteMarkdown, readRightClick, wordsLabel } from '@/lib/chat-menu'
 import { attempt } from '@/lib/errors'
 import { useComposerStore } from '@/stores/composer'
@@ -55,17 +56,12 @@ function quote(): void {
   const before = composer.liveDraft(props.sessionId)?.text ? '\n\n' : ''
   composer.insert(props.sessionId, before + quoteMarkdown(selection.value || props.text))
 }
-
-/** Where the focus was before the right-click is rarely where it should go: editing and quoting move it themselves. */
-const keepFocus = (event: Event) => event.preventDefault()
 </script>
 
 <template>
-  <ContextMenu>
-    <ContextMenuTrigger as-child :disabled="disabled" @contextmenu="capture">
-      <slot />
-    </ContextMenuTrigger>
-    <ContextMenuContent class="w-max max-w-[min(28rem,90vw)] min-w-60" @close-auto-focus="keepFocus">
+  <LazyContextMenu :disabled="disabled" content-class="w-max max-w-[min(28rem,90vw)] min-w-60" @rightclick="capture">
+    <slot />
+    <template #menu>
       <ChatMenuHeader :ts="ts">
         <ProviderIcon :provider="provider" class="size-3.5 shrink-0 opacity-70" />
         <span class="truncate">{{ subject }} · {{ size }}</span>
@@ -82,6 +78,6 @@ const keepFocus = (event: Event) => event.preventDefault()
         <slot name="actions" />
       </template>
       <PathMenuItems :sources="pathSources" />
-    </ContextMenuContent>
-  </ContextMenu>
+    </template>
+  </LazyContextMenu>
 </template>

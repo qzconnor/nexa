@@ -1,5 +1,4 @@
 import type { SessionRuntime } from '@shared/chat'
-import type { SessionMeta } from '@shared/types'
 
 /** What a chat shows at a glance: its CLI works, waits for the user, finished while elsewhere, or failed. */
 export type ChatState = 'running' | 'waiting' | 'unread' | 'error' | null
@@ -14,17 +13,13 @@ export function isLive(runtime: SessionRuntime): boolean {
 }
 
 /**
- * How many chats there are and how many of them run, for the sidebar's switch „Alle“/„Aktiv“: each
- * segment says how many chats the projects show with it.
+ * How many chats there are of `chats` (their ids) run, for the sidebar's switch „Alle“/„Aktiv“. Counted from the few
+ * runtimes there are: whenever one of them changes this counts again, with hundreds of chats around.
  */
-export function chatCounts(chats: Iterable<SessionMeta>, runtime: (id: string) => SessionRuntime): { all: number; live: number } {
-  let all = 0
+export function liveCount(chats: ReadonlySet<string>, runtimes: Iterable<readonly [string, SessionRuntime]>): number {
   let live = 0
-  for (const chat of chats) {
-    all++
-    if (isLive(runtime(chat.id))) live++
-  }
-  return { all, live }
+  for (const [id, runtime] of runtimes) if (isLive(runtime) && chats.has(id)) live++
+  return live
 }
 
 /** What the chats of a folded project, folder or separator show as one. */

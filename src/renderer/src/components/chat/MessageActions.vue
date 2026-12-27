@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { CheckIcon, CopyIcon, EllipsisIcon, TextQuoteIcon } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { quoteMarkdown } from '@/lib/chat-menu'
+import { cn } from '@/lib/utils'
 import { useComposerStore } from '@/stores/composer'
 
 /**
@@ -19,6 +20,9 @@ const props = defineProps<{
   more?: boolean
 }>()
 defineSlots<{ default?(): unknown }>()
+
+/** `<Button>`'s look on plain buttons: three beside every message, each of them two components otherwise. */
+const BUTTON = cn(buttonVariants({ variant: 'ghost', size: 'icon-xs' }))
 
 const composer = useComposerStore()
 const copied = ref(false)
@@ -48,16 +52,16 @@ function openMenu(event: MouseEvent): void {
 
 <template>
   <span class="flex items-center gap-0.5 text-muted-foreground">
-    <Button v-if="text.trim()" variant="ghost" size="icon-xs" :aria-label="label" v-tooltip="copied ? 'Kopiert' : label" @click="copy">
+    <button v-if="text.trim()" type="button" data-slot="button" :class="BUTTON" :aria-label="label" v-tooltip="copied ? 'Kopiert' : label" @click="copy">
       <CheckIcon v-if="copied" />
       <CopyIcon v-else />
-    </Button>
-    <Button v-if="quoteInto && text.trim()" variant="ghost" size="icon-xs" aria-label="Zitieren" v-tooltip="'Ins Eingabefeld zitieren'" @click="quote">
+    </button>
+    <button v-if="quoteInto && text.trim()" type="button" data-slot="button" :class="BUTTON" aria-label="Zitieren" v-tooltip="'Ins Eingabefeld zitieren'" @click="quote">
       <TextQuoteIcon />
-    </Button>
+    </button>
     <slot />
-    <Button v-if="more" variant="ghost" size="icon-xs" aria-label="Weitere Aktionen" aria-haspopup="menu" v-tooltip="'Weitere Aktionen'" @click="openMenu">
+    <button v-if="more" type="button" data-slot="button" :class="BUTTON" aria-label="Weitere Aktionen" aria-haspopup="menu" v-tooltip="'Weitere Aktionen'" @click="openMenu">
       <EllipsisIcon />
-    </Button>
+    </button>
   </span>
 </template>

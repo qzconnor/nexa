@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { CalendarClockIcon, MonitorIcon, PinIcon, SquareArrowOutUpRightIcon, TagIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import type { SessionMeta } from '@shared/types'
 import AccountDot from '@/components/accounts/AccountDot.vue'
 import ChatMenuItems from '@/components/chat/ChatMenuItems.vue'
+import MenuAt from '@/components/common/MenuAt.vue'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatActions } from '@/composables/useChatActions'
 import { useSessionDrag } from '@/composables/useSessionDrag'
@@ -60,7 +60,14 @@ const background = computed(() => {
 })
 
 const chat = useChatActions()
-const state = () => chat.state(props.meta.id)
+const drag = useSessionDrag()
+/** Where the right-click was; from then on the row has its menu. */
+const menuAt = shallowRef<{ x: number; y: number } | null>(null)
+// As computeds, so that of hundreds of rows only those render again whose own chat, state or age changed.
+const state = computed(() => chat.state(props.meta.id))
+const active = computed(() => sessions.activeId === props.meta.id && ui.view === 'chat')
+const age = computed(() => formatAge(props.meta.updatedAt, props.now))
+const dragged = computed(() => drag?.dragging.value === props.meta.id)
 const open = () => chat.open(props.meta.id)
 
 /** The same actions as „Mehr“ in the chat's header, but for those that need the chat on screen. */
@@ -77,8 +84,6 @@ const menu = computed(() =>
   }),
 )
 
-const drag = useSessionDrag()
-
 function startDrag(event: DragEvent): void {
   if (!drag || !event.dataTransfer) return
   drag.dragging.value = props.meta.id
@@ -94,74 +99,71 @@ function endDrag(): void {
 </script>
 
 <template>
-  <ContextMenu>
-    <ContextMenuTrigger as-child>
-      <!-- While its CLI works, the chat stays where it is: it can't be dragged then. -->
-      <!-- A row for the arrow keys (useListKeys); its place counts for Ctrl+1–9 (useShortcuts). -->
-      <button
-        type="button"
-        data-list-row
-        data-chat-row
-        :data-session-id="meta.id"
-        :data-chat-key="chatKey(device, meta.id)"
-        :aria-current="sessions.activeId === meta.id && ui.view === 'chat' ? 'page' : undefined"
-        :draggable="sortable || (!!drag && !chat.working(meta.id))"
-        :class="
-          cn(
-            'group/session flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[0.85rem] transition-colors hover:bg-sidebar-accent/60',
-            sessions.activeId === meta.id && ui.view === 'chat' && 'bg-sidebar-accent font-medium',
-            drag?.dragging.value === meta.id && 'opacity-50',
-          )
-        "
-        @click="open"
-        @dragstart="startDrag"
-        @dragend="endDrag"
-      >
-        <!-- The account's color sits on the logo as a badge: the titles stay in line with the chats of one account. -->
-        <span v-tooltip="account ? `Account: ${account.name}` : undefined" class="relative flex size-3.5 shrink-0 items-center justify-center">
-          <Spinner v-if="state() === 'running'" class="size-3 text-primary" />
-          <span v-else-if="state() === 'waiting'" class="pulse-ring size-2 rounded-full bg-warning" />
-          <span v-else-if="state() === 'unread'" class="size-2 rounded-full bg-primary" />
-          <span v-else-if="state() === 'error'" class="size-2 rounded-full bg-destructive" />
-          <ProviderIcon v-else :provider="meta.provider" class="size-3 opacity-60" />
-          <AccountDot v-if="account" :color="account.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
-        </span>
-        <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
-        <MonitorIcon
-          v-if="deviceName"
-          v-tooltip="`Auf ${deviceName}`"
-          :aria-label="`Auf ${deviceName}`"
-          class="size-3 shrink-0 text-muted-foreground"
-        />
-        <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] text-muted-foreground/80" :title="placeTitle">{{ place }}</span>
-        <!-- Up there under „Angeheftet“ the pin would say it twice. -->
-        <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
-        <span v-if="background" v-tooltip="background" :aria-label="background" class="flex size-3 shrink-0 items-center justify-center">
-          <Spinner class="size-2.5 text-muted-foreground" />
-        </span>
-        <TagIcon
-          v-if="meta.tags?.length"
-          v-tooltip="meta.tags.join(', ')"
-          :aria-label="`Schlagwörter: ${meta.tags.join(', ')}`"
-          class="size-3 shrink-0 text-muted-foreground"
-        />
-        <CalendarClockIcon
-          v-if="meta.scheduledTask"
-          v-tooltip="`Geplante Aufgabe: ${meta.scheduledTask.name}`"
-          aria-label="Von einer geplanten Aufgabe"
-          class="size-3 shrink-0 text-muted-foreground"
-        />
-        <SquareArrowOutUpRightIcon
-          v-if="ownWindow"
-          v-tooltip="'In eigenem Fenster: Klicken holt es nach vorn'"
-          aria-label="In eigenem Fenster"
-          class="size-3 shrink-0 text-muted-foreground"
-        />
-        <span class="shrink-0 text-[0.7rem] text-muted-foreground tabular-nums">{{ formatAge(meta.updatedAt, now) }}</span>
-      </button>
-    </ContextMenuTrigger>
-    <ContextMenuContent class="w-56">
-      <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="(action) => chat.runMenu(meta, action)" />
-    </ContextMenuContent>
-  </ContextMenu>
+  <!-- While its CLI works, the chat stays where it is: it can't be dragged then. -->
+  <!-- A row for the arrow keys (useListKeys); its place counts for Ctrl+1–9 (useShortcuts). -->
+  <button
+    type="button"
+    data-list-row
+    data-chat-row
+    :data-session-id="meta.id"
+    :data-chat-key="chatKey(device, meta.id)"
+    :aria-current="active ? 'page' : undefined"
+    :draggable="sortable || (!!drag && !(state === 'running' || state === 'waiting'))"
+    :class="
+      cn(
+        'group/session pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[0.85rem] transition-colors hover:bg-sidebar-accent/60',
+        active && 'bg-sidebar-accent font-medium',
+        dragged && 'opacity-50',
+      )
+    "
+    @click="open"
+    @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
+    @dragstart="startDrag"
+    @dragend="endDrag"
+  >
+    <!-- The account's color sits on the logo as a badge: the titles stay in line with the chats of one account. -->
+    <span v-tooltip="account ? `Account: ${account.name}` : undefined" class="relative flex size-3.5 shrink-0 items-center justify-center">
+      <Spinner v-if="state === 'running'" class="size-3 text-primary" />
+      <span v-else-if="state === 'waiting'" class="pulse-ring size-2 rounded-full bg-warning" />
+      <span v-else-if="state === 'unread'" class="size-2 rounded-full bg-primary" />
+      <span v-else-if="state === 'error'" class="size-2 rounded-full bg-destructive" />
+      <ProviderIcon v-else :provider="meta.provider" class="size-3 opacity-60" />
+      <AccountDot v-if="account" :color="account.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
+    </span>
+    <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
+    <MonitorIcon
+      v-if="deviceName"
+      v-tooltip="`Auf ${deviceName}`"
+      :aria-label="`Auf ${deviceName}`"
+      class="size-3 shrink-0 text-muted-foreground"
+    />
+    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] text-muted-foreground/80" :title="placeTitle">{{ place }}</span>
+    <!-- Up there under „Angeheftet“ the pin would say it twice. -->
+    <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
+    <span v-if="background" v-tooltip="background" :aria-label="background" class="flex size-3 shrink-0 items-center justify-center">
+      <Spinner class="size-2.5 text-muted-foreground" />
+    </span>
+    <TagIcon
+      v-if="meta.tags?.length"
+      v-tooltip="meta.tags.join(', ')"
+      :aria-label="`Schlagwörter: ${meta.tags.join(', ')}`"
+      class="size-3 shrink-0 text-muted-foreground"
+    />
+    <CalendarClockIcon
+      v-if="meta.scheduledTask"
+      v-tooltip="`Geplante Aufgabe: ${meta.scheduledTask.name}`"
+      aria-label="Von einer geplanten Aufgabe"
+      class="size-3 shrink-0 text-muted-foreground"
+    />
+    <SquareArrowOutUpRightIcon
+      v-if="ownWindow"
+      v-tooltip="'In eigenem Fenster: Klicken holt es nach vorn'"
+      aria-label="In eigenem Fenster"
+      class="size-3 shrink-0 text-muted-foreground"
+    />
+    <span class="shrink-0 text-[0.7rem] text-muted-foreground tabular-nums">{{ age }}</span>
+  </button>
+  <MenuAt v-if="menuAt" :at="menuAt" class="w-56">
+    <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="(action) => chat.runMenu(meta, action)" />
+  </MenuAt>
 </template>

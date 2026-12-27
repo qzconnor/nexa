@@ -2,7 +2,18 @@ import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { ChatItem } from '@shared/chat'
 import { isPlainObject } from '@shared/utils'
-import { claudeTranscriptItems, transcriptSince, type SubagentTranscript } from '../providers/claude/claude-transcript'
+import { eachJsonLine } from '../lib/json-lines'
+import {
+  claudeTranscriptItems,
+  readTranscriptItems,
+  SKIP_PREFIXES,
+  startOf,
+  transcriptSince,
+  transcriptSummary,
+  type EntrySource,
+  type SubagentTranscript,
+  type TranscriptSummary,
+} from '../providers/claude/claude-transcript'
 
 /** A Claude Code transcript in a config folder (`projects/<key>/<id>.jsonl`). */
 export interface TranscriptFile {
@@ -49,13 +60,36 @@ export async function findTranscript(configDir: string, id: string): Promise<Tra
   return found
 }
 
+/** A transcript's entries, read piece by piece: one can run to hundreds of megabytes. */
+const entriesOf =
+  (file: string): EntrySource =>
+  async (onEntry) => {
+    await eachJsonLine(file, (value) => isPlainObject(value) && onEntry(value), SKIP_PREFIXES)
+  }
+
+/** What a list of sessions needs of a transcript; null when it can't be read. */
+export async function readTranscriptSummary(file: string): Promise<TranscriptSummary | null> {
+  const { entry, summary } = transcriptSummary()
+  try {
+    await entriesOf(file)(entry)
+  } catch {
+    return null
+  }
+  return summary()
+}
+
 /**
  * The chat of a Claude Code transcript, its subagents' work included: Claude Code keeps each one's
  * transcript in `<id>/subagents/agent-*.jsonl` beside it, with the call that started it in `.meta.json`.
  */
 export async function readClaudeChat(file: string): Promise<ChatItem[]> {
-  const text = await readFile(file, 'utf8')
-  return claudeTranscriptItems(text, await readSubagents(file))
+  const agents: { toolUseId: string; start: number; entries: EntrySource }[] = []
+  for (const agent of await subagentFiles(file)) {
+    const start = await headOf(agent.file).then(startOf, () => null)
+    // One that can't be read is left out, as is the rest of one that breaks off.
+    if (start !== null) agents.push({ toolUseId: agent.toolUseId, start, entries: (onEntry) => entriesOf(agent.file)(onEntry).catch(() => undefined) })
+  }
+  return readTranscriptItems(entriesOf(file), agents.sort((a, b) => a.start - b.start))
 }
 
 /**
@@ -94,11 +128,32 @@ export async function readTranscriptSince(file: string, since: number, tailBytes
   }
 }
 
+/** Enough of a transcript's beginning to find when it began (`startOf`). */
+async function headOf(file: string): Promise<string> {
+  const handle = await open(file, 'r')
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(80_000), 0, 80_000, 0)
+    return buffer.toString('utf8', 0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
+/** The transcripts of the subagents that were written to after `since`, whole. */
+async function readSubagents(file: string, since: number): Promise<SubagentTranscript[]> {
+  const subagents: SubagentTranscript[] = []
+  for (const agent of await subagentFiles(file, since)) {
+    const text = await readFile(agent.file, 'utf8').catch(() => null)
+    if (text) subagents.push({ toolUseId: agent.toolUseId, text })
+  }
+  return subagents
+}
+
 /** The subagents' transcripts beside a session's; with `since`, only those written to after it. */
-async function readSubagents(file: string, since?: number): Promise<SubagentTranscript[]> {
+async function subagentFiles(file: string, since?: number): Promise<{ toolUseId: string; file: string }[]> {
   const dir = join(dirname(file), basename(file, '.jsonl'), 'subagents')
   const names = await readdir(dir).catch(() => [] as string[])
-  const subagents: SubagentTranscript[] = []
+  const subagents: { toolUseId: string; file: string }[] = []
   for (const name of names) {
     if (!name.endsWith('.jsonl')) continue
     if (since !== undefined) {
@@ -109,9 +164,7 @@ async function readSubagents(file: string, since?: number): Promise<SubagentTran
       .then((raw) => JSON.parse(raw) as unknown)
       .catch(() => null)
     const toolUseId = isPlainObject(meta) && typeof meta.toolUseId === 'string' ? meta.toolUseId : null
-    if (!toolUseId) continue
-    const agent = await readFile(join(dir, name), 'utf8').catch(() => null)
-    if (agent) subagents.push({ toolUseId, text: agent })
+    if (toolUseId) subagents.push({ toolUseId, file: join(dir, name) })
   }
   return subagents
 }

@@ -92,11 +92,11 @@ describe('grouping and series', () => {
     expect(cells[0]![12]).toBe(1)
   })
 
-  it('adds the sources of the records up, without hidden categories', () => {
+  it('adds the sources of the records up', () => {
     const a = record({ sources: { [sourceKey(['tools', 'Browser', 'Snapshot'])]: 500, [sourceKey(['messages', 'KI-Antworten'])]: 100 } })
     const b = record({ sources: { [sourceKey(['tools', 'Browser', 'Snapshot'])]: 300 } })
     expect(sourceEntries([a, b])).toContainEqual({ path: ['tools', 'Browser', 'Snapshot'], tokens: 800, basis: 'estimated' })
-    expect(sourceEntries([a, b], ['tools'])).toHaveLength(1)
+    expect(sourceEntries([a, b])).toHaveLength(2)
   })
 })
 

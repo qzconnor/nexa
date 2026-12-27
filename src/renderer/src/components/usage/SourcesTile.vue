@@ -30,7 +30,8 @@ const focus = ref<string[]>([])
 
 const all = computed(() => buildSourceTree(sourceEntries(store.records)))
 const allTotal = computed(() => all.value.reduce((sum, n) => sum + n.tokens, 0))
-const shown = computed(() => buildSourceTree(sourceEntries(store.records, hidden.value)))
+// The categories are the tree's first level: without some of them, the rest is as in the whole tree.
+const shown = computed(() => (hidden.value.length ? all.value.filter((n) => !hidden.value.includes(n.id)) : all.value))
 
 const nodes = computed<SourceNode[]>(() => {
   let list: SourceNode[] = shown.value

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linkedFile, useMarkdown } from './useMarkdown'
+import { linkedFile, useMarkdown, useMarkdownStream } from './useMarkdown'
 
 describe('useMarkdown links', () => {
   const { render } = useMarkdown()
@@ -73,5 +73,46 @@ describe('linkedFile', () => {
 
   it('keeps a path whose escapes are broken as written', () => {
     expect(linkedFile('file:///C:/a%E0.md')).toBe('C:/a%E0.md')
+  })
+})
+
+describe('useMarkdownStream', () => {
+  const DOC = [
+    '# Titel',
+    'Ein Absatz mit **fett**, `code` und\neiner zweiten Zeile.',
+    '- eins\n- zwei\n\n  mit Absatz\n- drei',
+    '1. a\n\n2. b\n\n   ```zz\n   x\n\n   y\n   ```\n\n10. c',
+    'Setext\n---',
+    '> Zitat\nfaul weiter\n\n> noch eins',
+    '```zz\nconst a = 1\n\n# kein Titel\n```',
+    'Text davor\n| A | B |\n|---|---|\n| 1 | 2 |',
+    '    eingerückt\n\n    weiter',
+    '***',
+    '[ref]: https://example.com\n\nEin [Link][ref] und https://nexa.example/x.',
+    '* anders\n* weiter',
+    '~~~\noffen',
+  ].join('\n\n')
+
+  it.each([
+    ['\\n', DOC],
+    ['\\r\\n', DOC.replace(/\n/g, '\r\n')],
+  ])('gives at every point what rendering the whole text gives (%s)', (_name, doc) => {
+    const { render } = useMarkdown(false, false)
+    const { update } = useMarkdownStream()
+    for (let end = 0; end <= doc.length; end++) {
+      const text = doc.slice(0, end)
+      expect(update(text).join('')).toBe(render(text))
+    }
+    expect(useMarkdownStream().blocks(doc).join('')).toBe(render(doc))
+  })
+
+  it('keeps the blocks that are through, and starts over for another text', () => {
+    const { update } = useMarkdownStream()
+    const before = update('eins\n\nzwei\n\ndrei\n\nvier')
+    const after = update('eins\n\nzwei\n\ndrei\n\nvier und mehr\n\nfünf')
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3))
+    expect(after).toHaveLength(5)
+    expect(update('anders')).toEqual(['<p>anders</p>\n'])
+    expect(update('')).toEqual([])
   })
 })

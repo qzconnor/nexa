@@ -146,6 +146,7 @@ export function deviceApi(invoke: ChannelInvoke, subscribe: ChannelSubscribe): D
       watch: (trees) => invoke(FilesInvoke.watch, trees),
       onChanged: (cb) => subscribe(FilesEvent.changed, cb),
       diff: (root, path, full, base) => invoke(FilesInvoke.diff, root, path, full, base ?? null),
+      diffs: (root, paths, base) => invoke(FilesInvoke.diffs, root, paths, base ?? null),
       reviewBase: (root) => invoke(FilesInvoke.reviewBase, root),
       create: (root, path, dir) => invoke(FilesInvoke.create, root, path, dir),
       rename: (root, from, to) => invoke(FilesInvoke.rename, root, from, to),

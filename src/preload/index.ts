@@ -27,7 +27,18 @@ function subscribe<Args extends unknown[]>(channel: string, cb: (...args: Args) 
   }
 }
 
-const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>
+/*
+ * The main window's page loads while main still starts its services, so a call waits until they answer.
+ * Should the start fail, every call fails with its error, and the page shows it.
+ */
+let started = false
+const starting = ipcRenderer.invoke(IpcInvoke.appStarted).then(() => {
+  started = true
+})
+starting.catch(() => undefined)
+
+const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
+  started ? ipcRenderer.invoke(channel, ...args) : starting.then(() => ipcRenderer.invoke(channel, ...args))
 
 // The full namespace below has more of `git` (and of `mcpApps`) than another device answers.
 const { git: deviceGit, mcpApps: _mcpApps, ...device } = deviceApi(invoke, subscribe)
@@ -276,4 +287,11 @@ const api: NexaApi = {
 }
 
 contextBridge.exposeInMainWorld('api', api)
-setUpSpellcheck()
+setUpSpellcheck(invoke)
+// The first access waits until the browser process has opened the storage (~15 ms): here the page's
+// scripts load meanwhile, in the first store it held up the start.
+try {
+  void localStorage.length
+} catch {
+  // Storage off: the stores do without it too.
+}

@@ -126,7 +126,8 @@ function pickAccount(id: string): void {
  * there are distributions and on this device's own start page. It follows the project picked.
  */
 const distros = ref<WslDistroInfo[]>([])
-if (!device) void window.api.app.wslDistros().then((list) => (distros.value = list), () => undefined)
+// Asking starts a program in main: not while the window is still coming up.
+if (!device) requestIdleCallback(() => void window.api.app.wslDistros().then((list) => (distros.value = list), () => undefined), { timeout: 1000 })
 const environments = computed(() => !device && distros.value.length > 0)
 const envOf = (path: string): string | null => wslLocation(path)?.distro.toLowerCase() ?? null
 // Nothing picked yet: the default project of the settings, else the first in the sidebar.

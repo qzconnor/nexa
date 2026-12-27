@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { searchTerms } from '@shared/utils'
-import { containsTerms, findSpans, highlightParts, matchSpans, searchText, type TextPart } from './search'
+import { containsTerms, findSpans, highlightParts, locate, locator, matchSpans, searchText, type TextPart } from './search'
 
 describe('searchText', () => {
   it('joins the present fields in lower case', () => {
@@ -153,5 +153,18 @@ describe('findSpans', () => {
   it('finds nothing for nothing', () => {
     expect(findSpans('Text', '')).toEqual([])
     expect(findSpans('', 'x')).toEqual([])
+  })
+})
+
+describe('locator', () => {
+  it('finds every place as locate does', () => {
+    const nodes = ['ab', '', 'cde', 'f', ''].map((data) => ({ data }) as Text)
+    for (let start = 0; start < 6; start++) {
+      const next = locator(nodes)
+      for (let at = start; at < 6; at++) {
+        expect(next(at, false)).toEqual(locate(nodes, at, false))
+        expect(next(at + 1, true)).toEqual(locate(nodes, at + 1, true))
+      }
+    }
   })
 })

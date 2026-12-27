@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ChevronRightIcon, FolderGit2Icon, FolderIcon, FolderOpenIcon, PlusIcon } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { Project } from '@shared/types'
+import MenuAt from '@/components/common/MenuAt.vue'
 import { Button } from '@/components/ui/button'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenuItem } from '@/components/ui/context-menu'
 import { useSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { attempt } from '@/lib/errors'
@@ -23,6 +24,8 @@ const drag = useSessionDrag()
 /** A folder of another device: Explorer and the worktree dialog work on this device's folders. */
 const device = useDevice()
 
+/** Where the right-click was; from then on the row has its menu. */
+const menuAt = shallowRef<{ x: number; y: number } | null>(null)
 const fold = useSidebarFold()
 const open = computed(() => fold.isOpen('folder', props.node.id, ui.openFolders.has(props.node.id)))
 const toggle = () => fold.toggle('folder', props.node.id, () => ui.toggleFolder(props.node.id))
@@ -52,46 +55,45 @@ async function newChat(): Promise<void> {
 <template>
   <!-- A chat dropped on the folder or what is in it works in this folder (see Sidebar). -->
   <div :data-drop-folder="node.path" data-list-group :class="cn('flex flex-col gap-px rounded-lg', drag?.isTarget(project.id, node.path) && 'bg-primary/10 ring-1 ring-primary/50')">
-    <ContextMenu>
-      <ContextMenuTrigger as-child>
-        <div class="group/folder flex items-center rounded-lg hover:bg-sidebar-accent/60">
-          <button
-            type="button"
-            data-list-row
-            class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
-            :title="node.worktree ? `Worktree · ${node.path}` : node.path"
-            :aria-expanded="open"
-            @click="toggle"
-          >
-            <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
-            <component :is="node.worktree ? FolderGit2Icon : open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
-            <span class="truncate">{{ node.name }}</span>
-            <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
-              <SidebarGroupState v-if="!open" :chats="chatsIn(node)" />
-              <span class="text-[0.7rem] tabular-nums group-hover/folder:hidden">{{ node.count }}</span>
-            </span>
-          </button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            class="mr-1 hidden group-hover/folder:inline-flex focus-visible:inline-flex"
-            :aria-label="`Neuer Chat in ${node.name}`"
-            @click="newChat"
-          >
-            <PlusIcon />
-          </Button>
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent class="w-56">
-        <ContextMenuItem @select="newChat"><PlusIcon /> Neuer Chat hier</ContextMenuItem>
-        <template v-if="!device">
-          <ContextMenuItem @select="ui.worktreeRequest = { projectId: project.id, folder: node.path }">
-            <FolderGit2Icon /> Neuer Chat in Worktree …
-          </ContextMenuItem>
-          <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
-        </template>
-      </ContextMenuContent>
-    </ContextMenu>
+    <div
+      class="group/folder pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
+    >
+      <button
+        type="button"
+        data-list-row
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
+        :title="node.worktree ? `Worktree · ${node.path}` : node.path"
+        :aria-expanded="open"
+        @click="toggle"
+      >
+        <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
+        <component :is="node.worktree ? FolderGit2Icon : open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
+        <span class="truncate">{{ node.name }}</span>
+        <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
+          <SidebarGroupState v-if="!open" :chats="chatsIn(node)" />
+          <span class="text-[0.7rem] tabular-nums group-hover/folder:hidden">{{ node.count }}</span>
+        </span>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        class="mr-1 hidden group-hover/folder:inline-flex focus-visible:inline-flex"
+        :aria-label="`Neuer Chat in ${node.name}`"
+        @click="newChat"
+      >
+        <PlusIcon />
+      </Button>
+    </div>
+    <MenuAt v-if="menuAt" :at="menuAt" class="w-56">
+      <ContextMenuItem @select="newChat"><PlusIcon /> Neuer Chat hier</ContextMenuItem>
+      <template v-if="!device">
+        <ContextMenuItem @select="ui.worktreeRequest = { projectId: project.id, folder: node.path }">
+          <FolderGit2Icon /> Neuer Chat in Worktree …
+        </ContextMenuItem>
+        <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
+      </template>
+    </MenuAt>
 
     <div v-if="open" class="flex flex-col gap-px pl-4">
       <SidebarFolder v-for="folder in node.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="limit" />

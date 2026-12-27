@@ -14,12 +14,35 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 - **Renderer** hat keinen Node-Zugriff (Sandbox, contextIsolation). Bilder lokaler Dateien kommen über
   das Protokoll `nexa-file://image?path=…`, das nur Bildformate ausliefert.
 
+## Start
+
+Das Fenster entsteht als Erstes, gleich nach den Einstellungen: Sein Prozess startet und lädt die Seite,
+während Main die Services aufbaut (`bootstrap` in `main/index.ts`). Damit kein Aufruf auf einen Kanal trifft,
+den es noch nicht gibt, wartet im Preload jeder auf `app:started`; das antwortet, wenn alles steht. Scheitert
+der Start, scheitern die Aufrufe mit seinem Fehler, und das Fenster zeigt „Start fehlgeschlagen“.
+
+Bis die Daten da sind, zeigt `AppSkeleton` die Oberfläche: Logo, Symbole und Felder an ihrem Platz, Balken für
+die Texte, im Aussehen des letzten Starts (`lib/start-look.ts`). Es enthält absichtlich keinen Text: Der erste
+lässt den Browser Schriften laden, und das Fenster erscheint erst danach (auf einem langsamen PC rund 100 ms
+später). Aus demselben Grund ist es kein Abbild der letzten Oberfläche, das kostete noch mehr. Vor dem ersten
+Bild liegt in jedem Fall der Start des GPU-Prozesses, rund 170 ms auch bei einer leeren Seite.
+
+Was erst später gebraucht wird, hält das erste Bild nicht auf:
+
+- Prozesse (Suche nach den CLIs, Schlüsselbund von Antigravity, WSL) starten nach dem ersten Bild: Jeder
+  hält Main unter Windows 10 bis 20 ms auf. `electron-updater` lädt mit der ersten Suche nach Updates.
+- Der Chat (`ChatView`, ein Drittel des Codes) lädt 300 ms nach dem Start oder mit dem ersten Chat, die
+  Dialoge einer nach dem anderen, sobald das Fenster nichts zu tun hat, oder beim Öffnen (`useIdleDialogs`).
+  Ein Dialog muss deshalb auch richtig aufgehen, wenn seine Anfrage schon da ist (`watch` mit `immediate`).
+- Die Schrift der App fordert `main.ts` vor dem ersten Layout an, sonst läuft es zweimal.
+
 ## Main
 
 | Datei | Aufgabe |
 | --- | --- |
 | `index.ts` | Start, Single-Instance, `nx`-Weiterleitung, Verdrahtung der Services |
 | `ipc.ts` | Alle IPC-Kanäle, Event-Weiterleitung an die Fenster |
+| `event-outbox.ts` | Bündelt den gestreamten Text der Chats je Bild (16 ms) zu einer Nachricht je Item; alles andere geht sofort, nach dem Text davor |
 | `launch.ts` | Liest `--nx=<base64>` und die `nx`-Argumente, entscheidet, welcher Chat sich öffnet (`resolveLaunch`) |
 | `command-integration.ts` | Befehl `nx` an- und abmelden und sein Zustand, über `nx.exe --nx-register`/`--nx-unregister`/`--nx-status` |
 | `services/settings-service.ts` | `settings.json`, Defaults aus `shared/defaults.ts` |
@@ -70,6 +93,8 @@ Renderer (Vue)  ──IPC──>  Main (Electron)  ──stdio JSON──>  clau
 | `services/session-service.ts` | Sessions: Metadaten, Items, Runs starten/stoppen und ohne Prompt neu starten (`restart`: übernimmt Werkzeuge und Prompts, die eine CLI nur beim Start liest), Wechsel der CLI, Statistik |
 | `services/session-search.ts` | Suche in den Prompts und Antworten der Chats (für die Schnellsuche), Ausschnitt um den Treffer |
 | `services/transcript-store.ts` | Verlauf je Session als JSONL |
+| `lib/json-lines.ts` | Liest eine JSONL-Datei stückweise (256 KB) und lässt dazwischen anderes dran: Transkripte haben bis zu hunderte MB, und solange der Main-Prozess eins am Stück liest, stehen die Eingaben aller Fenster |
+| `lib/exec.ts`, `lib/exec-thread.ts`, `lib/exec-worker.ts` | Programme, die einmal laufen und antworten (git, `agy -p /usage`, `reg` …), aus einem eigenen Thread: Windows hält den Thread an, der einen Prozess startet (git etwa 10 ms, `agy.exe` 0,3 s). Neue Aufrufe dieser Art nehmen `exec()` statt `execFile`; die CLIs der Chats startet weiter `providers/jsonl-process.ts` |
 | `services/instructions.ts` | Systemprompt-Zusatz, Übergabe-Kontext beim CLI-Wechsel, `<nexa-shell>` mit den `!`-Befehlen des Nutzers, `<nexa-chat-refs>` mit den IDs der `#`-Verweise |
 | `services/user-shells.ts` | Befehle aus dem Shell-Modus (`!`): welche Shell (`shellLaunch`: PowerShell 7/5.1 mit dem Befehl über stdin, weil `-EncodedCommand` Fehler als CLIXML schreibt; Git Bash, cmd; sonst `$SHELL`), Prozess je Befehl im Ordner des Chats, Ausgabe, Beenden samt Kindprozessen; Zeilen, die nicht UTF-8 sind (Windows-Konsolenprogramme ohne Konsole), liest es in der OEM-Codepage des Systems (`codePageDecoder` in `lib/text-encoding.ts`) |
 | `providers/provider.ts` | Schnittstellen `AgentProvider`, `AgentRun`, `RunSink` |
@@ -150,7 +175,9 @@ Alles, was im Chat steht, ist ein `ChatItem` (`src/shared/chat.ts`):
   „Kontext wird zusammengefasst …“.
 
 Provider liefern Items über `RunSink.item()` (neu oder ersetzt) und `RunSink.delta()` (Text anhängen). Der
-`SessionService` speichert, nummeriert und sendet sie als `SessionEvent` an die Fenster.
+`SessionService` speichert, nummeriert und sendet sie als `SessionEvent` an die Fenster. Den Text aus
+`delta()` bündelt `event-outbox.ts` je Bild; `broadcast()` und jede Antwort auf einen Aufruf schicken
+vorher los, was noch wartet, so dass die Reihenfolge bleibt und `sessions:open` keinen Text doppelt bringt.
 
 ## Projekte und Unterordner
 
@@ -941,7 +968,7 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
 - `App.vue`: Titelleiste, Sidebar, Inhalt als Panel (`main`, `bg-surface`, runde Ecke). Darüber die
   Dialoge: Einstellungen (`components/settings/SettingsDialog.vue`, `ui.settingsOpen`), Theme-Editor
   (`ui.themeEditorRequest`), Account-Formular (`accounts.formRequest`), Browser-Login
-  (`accounts.loginId`) und Rückfragen (`ui.confirm()`).
+  (`accounts.loginId`) und Rückfragen (`ui.confirm()`). Wann sie laden, steht unter „Start“.
 - **Skalierung** (`appearance.zoom`, Stufen in `shared/zoom.ts`): Main setzt sie als Zoom des Fensters
   (`webPreferences.zoomFactor` beim Start, danach `setWindowZoom` in `window/main-window.ts`). Mit ihr
   wachsen die Höhe des Window Controls Overlay (sonst säßen die Fensterknöpfe neben einer höheren
@@ -981,7 +1008,8 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Chats auch über ihre Schlagwörter.
 - **Artefakte** (`views/ArtifactsView.vue`, `ui.view = 'artifacts'`, Eintrag unter „Posteingang“): Claudes
   Artefakte des gewählten Accounts als Karten mit Vorschaubild, Suche und Filtern (`lib/artifacts.ts`).
-  `stores/artifacts.ts` hält Listen und Bilder, solange die App läuft, und fragt
+  `stores/artifacts.ts` hält Listen und Bilder, solange die App läuft (die Listen auch für den nächsten
+  Start, `nexa.artifacts` im `localStorage`: sie zeigen sich, bis claude.ai geantwortet hat), und fragt
   `SessionService.artifactChats` nach dem Chat jedes Artefakts (liest jeden gespeicherten Chat einmal, bis
   er sich ändert). Ein Klick öffnet den Chat und das Artefakt in dessen Browser-Panel (ein Tab, der es
   schon zeigt, wird wiederverwendet), ohne Chat im Standardbrowser. Das Menü einer Karte benennt eigene
@@ -993,6 +1021,10 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   (`ScheduledTaskDialog`, `scheduled.dialog`) hat unter den Anweisungen CLI, Account, Freigaben und Modell
   wie der Composer, dazu Projekt, Zeitplan mit Vorschau des nächsten Laufs, erweiterte Einstellungen und
   die letzten Läufe. `stores/scheduled.ts` hält die Liste aktuell (`event:scheduled-changed`).
+- **Seitenleiste bei vielen Chats**: Main schickt bei jeder Änderung die ganze Chat-Liste. `keepSame`
+  (`lib/kept-identity.ts`) behält die Einträge, die gleich geblieben sind, `projectEntries`
+  (`lib/session-tree.ts`) den Baum jedes Projekts ohne Änderung: Neu gezeichnet wird nur, woran sich etwas
+  geändert hat. Das Kontextmenü einer Zeile entsteht erst mit dem ersten Rechtsklick (`MenuAt`).
 - **Andere Geräte** (Remote Control, nur mit gekoppeltem Server): In der Seitenleiste stehen unter den
   eigenen Projekten die bestätigten anderen Geräte (`SidebarDevice`), jedes mit seinen Projekten und Chats
   in derselben `SidebarTree` wie dieses, mit Anheften, Umbenennen, Verschieben und Ordnen. Ihr Chat und
@@ -1069,6 +1101,15 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Diffs bleiben also stehen. Die Auswahl (`FontPicker`) listet die installierten Schriften aus Main.
 - `stores/sessions.ts`: Metadaten aller Sessions, geöffnete Chats (`chats`), Laufzustand. Events, die
   ankommen, während eine Session lädt, stecken schon im Snapshot und werden ignoriert.
+  Die Items sind roh, nur die Liste meldet Änderungen; reaktiv ist ein Item allein, solange es noch wächst
+  (`followed`). Wer ein Item ändert, ersetzt es also in der Liste. Gestreamter Text kommt höchstens alle
+  40 ms an (`DELTA_MS`), vor jedem anderen Event des Chats. Geladen bleiben die zuletzt angesehenen Chats
+  (10 dieses Geräts, 4 je anderem).
+- `Markdown.vue` rendert einen Text, der streamt, blockweise (`useMarkdownStream`): Nur das Ende wird neu
+  geparst und im DOM ersetzt, fertige Blöcke bleiben stehen.
+- Rechtsklick-Menüs an Nachrichten und Schritten sind `common/LazyContextMenu.vue`: Das Menü entsteht erst
+  beim ersten Rechtsklick. `DiffView` des Chats beginnt mit den Zeilen, die in seinen Kasten passen; der Rest
+  kommt nahe am Bildschirm oder im Leerlauf (für die Suche im Chat).
 - `lib/tools.ts`: `chatBlocks()` gruppiert Items zu Blöcken (Werkzeuggruppen, Agents, Rückfragen). Die PWA
   von nexa-server übernimmt die Datei Byte für Byte: Importe nur aus `@shared/…`, `@lucide/vue` und
   `vue`, keine neuen `--tool-*`-Farben ohne Bescheid (`main/server-link/pwa-copies.test.ts`). Ebenso die
@@ -1078,7 +1119,14 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   erscheinen.
 - **Dateien und Aktivität** (`components/files/*`, aus dem Claude Manager): `FileTreePanel` links im Chat,
   `DiffView`/`ChangesView` über dem ganzen Verlauf samt Eingabefeld (das nur unsichtbar wird, sein Entwurf
-  bleibt). Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
+  bleibt). Beide zeichnen nur, was in Sicht ist, wie der Baum (`useRowWindow`). `ChangesView` liest zu jeder
+  Datei die Änderungen, die ganze Datei (für die Farben im Zusammenhang) erst, wenn sie in Sicht kommt.
+  Die Änderungen kommen in Gruppen (`files:diffs`, bis zu `MAX_DIFF_GROUP` Dateien mit einem `git diff`),
+  Dateien in Sicht zuerst: `splitPatches` (`files/diff-group.ts`) teilt die Ausgabe je Datei auf und gibt nur
+  heraus, was eindeutig ist. Für alles andere (Bilder, Binärdateien, Umbenanntes, Konflikte, eigene
+  Präfixe in der Git-Konfiguration, zu viel auf einmal) antwortet main mit null, und die Ansicht fragt die
+  Datei einzeln (`files:diff`), ebenso alle, wenn ein anderes Gerät den Kanal noch nicht kennt.
+  Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
   kommt (Erwähnung aus dem Baum, Review-Kommentare), schließt die Ansicht ebenfalls. Die Auswahl im Baum
   folgt der gezeigten Datei und geht mit ihr. Offen ist das Panel je Chat wie das Terminal
   (`stores/file-panels.ts`, über Neustarts in localStorage, beim Speichern frisch gelesen, weil auch das
@@ -1184,12 +1232,22 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   dazugekommen sein. Das Mausrad zählt nicht, wenn eine Box darin es nimmt (ein Diff, ein Codeblock, eine
   Shell-Ausgabe, die noch nach oben kann). Der `ResizeObserver` misst den Inhalt mit Padding
   (`border-box`): Der Platz unter dem Verlauf wächst mit Eingabefeld und Leisten darüber.
-- **Lange Chats** (`MessageList`): Gezeigt werden die neuesten 40 Blöcke, beim Hochscrollen je 40 ältere
-  (ein `IntersectionObserver` am oberen Ende, 1200 px voraus), ohne dass der sichtbare Inhalt springt. Das
-  Fenster hängt am ältesten gezeigten Block, neue kommen dazu. Der Chat eines anderen Geräts kommt nur mit
+- **Lange Chats** (`MessageList`): Gezeigt werden die neuesten Blöcke, beim Hochscrollen kommen ältere dazu
+  (ein `IntersectionObserver` am oberen Ende, 1600 px voraus), ohne dass der sichtbare Inhalt springt: beim
+  Öffnen bis zu 16, dann bis zu 8 je Frame, bei langen Antworten weniger (`lib/message-pages.ts` zählt auch die
+  Zeichen). Das Fenster hängt am ältesten gezeigten Block, neue kommen dazu. Steht der Chat 10 s an seinem
+  Ende und reicht das Gezeigte weit darüber hinaus (über 60 Blöcke und 8000 px), beginnt es wieder bei der
+  neuesten Seite; nicht, solange darin ein Feld, markierter Text, der Fokus oder eine MCP-App steht. Was in
+  den Blöcken davor aufgeklappt war, ist dann wieder zu. Blöcke außerhalb der Ansicht layoutet und zeichnet
+  Chromium nicht (`.message-blocks`, `content-visibility: auto`); was ein Block über seinen Rand zeichnet,
+  darf höchstens 1,5rem hinausragen (`overflow-clip-margin`). Ein Sprung weit nach oben und „Alle laden“ in
+  der Suche rendern die Blöcke in Teilen je Frame (`renderFrom`). Der Chat eines anderen Geräts kommt nur mit
   seinen neuesten Items (`SessionChat.older` zählt die übrigen). Sind alle davon gezeigt, holt
-  `sessions.loadOlder` die davor beim Gerät (`sessions:older`, siehe PROTOCOLS.md). Unter dem Verlauf eines Agents bleibt der
-  Hauptchat versteckt stehen, zurück ist er so, wie er war.
+  `sessions.loadOlder` die davor beim Gerät (`sessions:older`, siehe PROTOCOLS.md). Unter dem Verlauf eines
+  Agents bleibt der Hauptchat versteckt stehen, zurück ist er so, wie er war.
+- **Suche im Chat** (`useDomFind`): Die Treffer sind `StaticRange`s, denn lebende `Range`s führt Chromium bei
+  jeder Änderung des DOM nach. Solange gesucht wird, sind alle Blöcke gelayoutet (`data-finding`), weil das
+  Messen der Treffer sonst jeden einzeln layouten würde.
 - **Updates** (`components/settings/SettingsUpdates.vue`, `components/updates/*`, `stores/updates.ts`): Zustand
   des Updaters, Herunterladen und Neustart (mit Rückfrage, wenn noch Antworten laufen), Versionshinweise der
   Releases mit den PR-Beschreibungen als „Details“. Die Seite fragt GitHub beim Öffnen nichts: Sie zeigt, was

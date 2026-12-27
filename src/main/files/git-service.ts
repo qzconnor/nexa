@@ -1,11 +1,12 @@
-import { execFile } from 'node:child_process'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, dirname, join, posix, resolve } from 'node:path'
 import type { AddedWorktree, GitBranch, GitBranchEntry, GitBranchList, WorktreeBaseChoice, WorktreeCheck, WorktreeOptions } from '@shared/files'
 import { folderKey, inFolder } from '@shared/folders'
 import { randomWorktreeName, worktreeBranch, worktreeFolder, worktreeNameError } from '@shared/worktree'
 import { isWslPath, toLinuxPath, toWindowsPath, wslLocation } from '@shared/wsl'
+import { exec, type ExecFailure } from '../lib/exec'
 import { TypedEmitter } from '../lib/typed-emitter'
 import { wslDistro, wslLaunch, wslPathsOf } from '../wsl/wsl'
 import { filterGuard } from './git-filters'
@@ -48,12 +49,18 @@ const FIRST_FETCH_TIMEOUT_MS = 20_000
  * failed, the fetch leaves the branch git has (Claude Code's fetch never asks either).
  */
 const NO_PROMPT = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }
+/** How long a repository's web page holds at most: git may read its remote from files `remoteStamp` doesn't look at. */
+const WEB_URL_TTL_MS = 5 * 60_000
 /** Lists of every file in a folder such as `node_modules` are long. */
 const LIST_BUFFER = 256 * 1024 * 1024
 
 export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: GitBranch | null] }> {
   /** Only hits are kept: a folder can still become a repository later. */
   private readonly gitDirs = new Map<string, string>()
+  /** Folders git is asked about now: branch, main checkout and watching want to know at the same time. */
+  private readonly locating = new Map<string, Promise<string | null>>()
+  /** The web page of each folder's repository, while what git reads for it is as it was (`stamp`). */
+  private readonly webUrls = new Map<string, { stamp: string; at: number; url: Promise<string | null> }>()
   /** By git directory: tabs in the same repository share one watcher. */
   private readonly watched = new Map<string, Watched>()
   /** Counts the calls of `watch`; an older one that finishes late changes nothing. */
@@ -319,8 +326,19 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
    * or for a remote that has no web page (a local path, for example).
    */
   async webUrl(cwd: string): Promise<string | null> {
-    const remote = await runGit(cwd, ['ls-remote', '--get-url'])
-    return remote.ok ? repoWebUrl(remote.out) : null
+    // The window asks for each folder it shows whenever it gets the focus.
+    const gitDir = await this.gitDir(cwd)
+    if (!gitDir) return null
+    const stamp = await remoteStamp(gitDir)
+    const known = this.webUrls.get(cwd)
+    if (stamp && known?.stamp === stamp && Date.now() - known.at < WEB_URL_TTL_MS) return known.url
+    const url = runGit(cwd, ['ls-remote', '--get-url']).then((remote) => {
+      // Too slow or missing, not „no remote“: asked again next time.
+      if (!remote.ok && this.webUrls.get(cwd)?.url === url) this.webUrls.delete(cwd)
+      return remote.ok ? repoWebUrl(remote.out) : null
+    })
+    if (stamp) this.webUrls.set(cwd, { stamp, at: Date.now(), url })
+    return url
   }
 
   /** The branches of the repository `cwd` lies in, newest first; null without git or outside a repository. */
@@ -343,20 +361,22 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
     return web ? branchWebUrl(web, upstream.out.slice(slash + 1)) : this.webUrl(cwd)
   }
 
-  private async gitDir(cwd: string): Promise<string | null> {
+  private gitDir(cwd: string): Promise<string | null> {
     const known = this.gitDirs.get(cwd)
-    if (known) return known
-    const gitDir = await new Promise<string | null>((resolve) => {
-      execFile(
-        'git',
-        [...wslGitConfig(cwd), 'rev-parse', '--absolute-git-dir'],
-        { cwd, windowsHide: true, timeout: 5000, encoding: 'utf8' },
-        // Also fails if git is missing (ENOENT) or the folder doesn't exist.
-        (error, stdout) => resolve(error ? null : stdout.trim() || null),
-      )
-    })
-    if (gitDir) this.gitDirs.set(cwd, gitDir)
-    return gitDir
+    if (known) return Promise.resolve(known)
+    let locating = this.locating.get(cwd)
+    if (!locating) {
+      locating = runGit(cwd, ['rev-parse', '--absolute-git-dir'])
+        .then((found) => {
+          // Also fails if git is missing (ENOENT) or the folder doesn't exist.
+          const gitDir = found.ok ? found.out || null : null
+          if (gitDir) this.gitDirs.set(cwd, gitDir)
+          return gitDir
+        })
+        .finally(() => this.locating.delete(cwd))
+      this.locating.set(cwd, locating)
+    }
+    return locating
   }
 
   private startWatching(gitDir: string, cwds: Set<string>): void {
@@ -458,6 +478,20 @@ export class GitService extends TypedEmitter<{ changed: [cwd: string, branch: Gi
   }
 }
 
+/**
+ * When the files last changed that say which remote a checkout has: the repository's config, HEAD (the
+ * branch may track another one) and the user's config. Null when the repository's can't be read.
+ */
+async function remoteStamp(gitDir: string): Promise<string | null> {
+  const common = await readFile(join(gitDir, 'commondir'), 'utf8').then((text) => resolve(gitDir, text.trim()), () => gitDir)
+  const times = await Promise.all(
+    [join(common, 'config'), join(gitDir, 'HEAD'), join(gitDir, 'config.worktree'), join(homedir(), '.gitconfig'), join(homedir(), '.config', 'git', 'config')].map((file) =>
+      stat(file).then((s) => `${s.mtimeMs}:${s.size}`, () => ''),
+    ),
+  )
+  return times[0] && times[1] ? times.join('|') : null
+}
+
 /** The branch of a repository with reftable refs, from git; a detached HEAD by its commit. */
 async function reftableBranch(gitDir: string): Promise<GitBranch | null> {
   const branch = await runGit(gitDir, [`--git-dir=${gitDir}`, 'symbolic-ref', '--quiet', '--short', 'HEAD'])
@@ -477,19 +511,17 @@ interface GitOptions {
   maxBuffer?: number
 }
 
-function runGit(cwd: string, args: string[], options: GitOptions = {}): Promise<GitResult> {
+async function runGit(cwd: string, args: string[], options: GitOptions = {}): Promise<GitResult> {
   const env = options.env && Object.keys(options.env).length > 0 ? { ...process.env, ...options.env } : undefined
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      [...wslGitConfig(cwd), ...args],
-      { cwd, windowsHide: true, timeout: options.timeout ?? 5000, encoding: 'utf8', env, ...(options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}) },
-      (error, stdout, stderr) => {
-        if (error) resolve({ ok: false, missing: (error as NodeJS.ErrnoException).code === 'ENOENT' && existsSync(cwd), error: gitError(error, stderr) })
-        else resolve({ ok: true, out: options.raw ? stdout : stdout.trim() })
-      },
-    )
+  const { error, stdout, stderr } = await exec('git', [...wslGitConfig(cwd), ...args], {
+    cwd,
+    windowsHide: true,
+    timeout: options.timeout ?? 5000,
+    env,
+    ...(options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}),
   })
+  if (error) return { ok: false, missing: error.code === 'ENOENT' && existsSync(cwd), error: gitError(error, stderr) }
+  return { ok: true, out: options.raw ? stdout : stdout.trim() }
 }
 
 /**
@@ -510,18 +542,10 @@ async function runWorktreeGit(cwd: string, args: string[], options: GitOptions =
   } catch (error) {
     return { ok: false, missing: false, error: error instanceof Error ? error.message : String(error) }
   }
-  return new Promise((resolve) => {
-    execFile(
-      launch.file,
-      launch.args,
-      // wsl.exe takes a moment of its own to start.
-      { cwd: launch.cwd, env: launch.env, windowsHide: true, timeout: Math.max(options.timeout ?? 0, 15_000), encoding: 'utf8' },
-      (error, stdout, stderr) => {
-        if (error) resolve({ ok: false, missing: false, error: gitError(error, stderr) })
-        else resolve({ ok: true, out: options.raw ? stdout : stdout.trim() })
-      },
-    )
-  })
+  // wsl.exe takes a moment of its own to start.
+  const { error, stdout, stderr } = await exec(launch.file, launch.args, { cwd: launch.cwd, env: launch.env, windowsHide: true, timeout: Math.max(options.timeout ?? 0, 15_000) })
+  if (error) return { ok: false, missing: false, error: gitError(error, stderr) }
+  return { ok: true, out: options.raw ? stdout : stdout.trim() }
 }
 
 /**
@@ -596,7 +620,7 @@ async function worktreeIncludes(root: string): Promise<string[] | null> {
 }
 
 /** git's complaint without `fatal:` and `error:`; the process's when git said nothing. */
-function gitError(error: Error & { killed?: boolean }, stderr: string): string {
+function gitError(error: ExecFailure, stderr: string): string {
   if (error.killed) return 'Git brauchte zu lange und wurde abgebrochen.'
   const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
   const said = lines.filter((line) => /^(?:fatal|error):/i.test(line)).map((line) => line.replace(/^(?:fatal|error):\s*/i, ''))

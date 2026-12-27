@@ -132,6 +132,8 @@ watch(
     error.value = null
     submitted.value = false
   },
+  // Asked for while the dialog's chunk was still loading.
+  { immediate: true },
 )
 
 function onProvider(value: ProviderId): void {

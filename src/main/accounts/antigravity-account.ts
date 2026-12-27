@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AccountIdentity } from '@shared/accounts'
+import { exec } from '../lib/exec'
 import { readJsonFile, updateJsonFile } from '../providers/cli-config'
 import type { AccountEnv } from './account-env'
 import {
@@ -113,7 +114,11 @@ export function antigravityIdentity(dir: string): AccountIdentity {
 /** How long a look into the keyring holds: the accounts are read every 15 seconds. */
 const FRESH_MS = 30_000
 
+/** The first look waits until the window is up: starting a process holds up main for ~20 ms on Windows. */
+const FIRST_LOOK_MS = 2000
+
 let known: { loggedIn: boolean | null; at: number } | null = null
+let firstLook: NodeJS.Timeout | null = null
 let looking: Promise<boolean | null> | null = null
 
 /**
@@ -122,7 +127,8 @@ let looking: Promise<boolean | null> | null = null
  * account list never waits for the keyring.
  */
 export function antigravityKeyring(now = Date.now()): boolean | null {
-  if (!known || now - known.at > FRESH_MS) void refreshAntigravityKeyring()
+  if (!known) firstLook ??= setTimeout(() => void (known ?? refreshAntigravityKeyring()), FIRST_LOOK_MS).unref()
+  else if (now - known.at > FRESH_MS) void refreshAntigravityKeyring()
   return known?.loggedIn ?? null
 }
 
@@ -143,9 +149,9 @@ function lookIntoKeyring(): Promise<boolean | null> {
   return new Promise((resolve) => {
     if (process.platform === 'win32') {
       // Only the entry's target is read; cmdkey never prints a password.
-      execFile('cmdkey', [`/list:${ANTIGRAVITY_KEYRING_TARGET}`], { windowsHide: true, timeout: 10_000 }, (_error, stdout) => {
+      void exec('cmdkey', [`/list:${ANTIGRAVITY_KEYRING_TARGET}`], { windowsHide: true, timeout: 10_000 }).then(({ stdout }) => {
         // Without an entry cmdkey may end with an error code; what it printed still tells.
-        resolve(stdout?.trim() ? keyringListsLogin(stdout) : null)
+        resolve(stdout.trim() ? keyringListsLogin(stdout) : null)
       })
     } else if (process.platform === 'darwin') {
       // Without -w or -g `security` prints the item's attributes only, so the keychain asks nothing.

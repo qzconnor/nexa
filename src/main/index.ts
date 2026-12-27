@@ -33,6 +33,8 @@ import { isLaunchRequest, readLaunchRequest, resolveLaunch, type LaunchRequest }
 import type { AccountEnv } from './accounts/account-env'
 import { AccountService } from './accounts/account-service'
 import { APP_NAME, userDataFolder } from './lib/app-folder'
+import { setExecRunner } from './lib/exec'
+import { execInThread } from './lib/exec-thread'
 import { AUTOSTART_ARG, setLaunchAtLogin } from './lib/login-item'
 import { loadShellEnv } from './lib/shell-env'
 import { MCP_APP_SCHEME_PRIVILEGES, McpAppViews } from './mcp-apps/mcp-app-views'
@@ -112,16 +114,38 @@ if (!app.requestSingleInstanceLock(launchRequest ? { ...launchRequest } : undefi
   app.quit()
 } else {
   // Linux: the PATH & co. of the user's shell, read while Electron starts up (see shell-env.ts).
-  void bootstrap(launchRequest, loadShellEnv())
+  // A failure shows in the window, which is up already („Start fehlgeschlagen“): its calls get the error.
+  const started: Promise<void> = bootstrap(launchRequest, loadShellEnv(), () => started)
+  started.catch((error: unknown) => console.error('[start] failed', error))
 }
 
-async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<void>): Promise<void> {
+/** `started`: this very start, for the page that loads meanwhile (`IpcInvoke.appStarted`). */
+async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<void>, started: () => Promise<void>): Promise<void> {
+  // Programs run from a thread of their own: starting one would hold up every window's input.
+  setExecRunner(execInThread)
   await Promise.all([app.whenReady(), shellEnv])
   handleFileProtocol()
   mcpAppViews.handle()
   const userDataDir = app.getPath('userData')
 
   const settings = new SettingsService(userDataDir)
+  // Dark/light of the native backdrop as the theme's, before the window shows; the window says so again
+  // once it has the theme (a theme of the user's own is only known there).
+  nativeTheme.themeSource = findTheme(settings.get().appearance.theme).mode
+  /*
+   * The window comes before the services: its process starts and loads the page while they do, and the
+   * page's calls wait for them (preload). `openWindow` below makes it the main window. Started by the
+   * system at login, it stays hidden until it is opened, with the icon in the notification area.
+   */
+  handle(IpcInvoke.appStarted, started)
+  const firstWindow = createMainWindow(settings.get(), userDataDir, {
+    hidden: process.argv.includes(AUTOSTART_ARG) && settings.get().general.runInTray,
+  })
+  /** The first frame is on screen (or doesn't come): what starts processes would only have held it up. */
+  const painted = new Promise<void>((resolve) => {
+    firstWindow.once('ready-to-show', () => setTimeout(resolve, 200))
+    setTimeout(resolve, 5000)
+  })
   const themes = new ThemeService(userDataDir)
   themes.init()
   // The accounts first: every CLI starts with the folder and login of one.
@@ -209,7 +233,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   })
   registerBrowserIpc(browserTabs, browserControl, sessionExists)
 
-  let mainWindow: BrowserWindow | null = null
+  let mainWindow: BrowserWindow | null = firstWindow
   const liveMainWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
   /** Tells a window something once it can listen. */
   const sendWhenLoaded = (win: BrowserWindow, channel: string, ...args: unknown[]) => {
@@ -548,7 +572,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
   powerMonitor.on('unlock-screen', () => remote.resume())
 
   // Which CLIs are installed and logged in, then their usage; the window shows it once known.
-  const detected = providers.detect()
+  const detected = painted.then(() => providers.detect())
   void detected.then(() => providers.refreshUsage())
   // A run missed while Nexa was off needs its CLI found first.
   void detected.catch(() => undefined).finally(() => scheduled.start())
@@ -583,7 +607,10 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
         sessionId = meta.id
       }
       show(sessionId)
-      if (plan.prompt) await sessions.send(sessionId, { text: plan.prompt })
+      if (!plan.prompt) return
+      // Right after the start the CLI may not be found yet.
+      await detected
+      await sessions.send(sessionId, { text: plan.prompt })
     } catch (error) {
       dialogs.tell({ title: '„nx“ konnte keinen Chat öffnen', description: error instanceof Error ? error.message : String(error), warning: true })
     }
@@ -718,8 +745,8 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     })
   }
 
-  const openWindow = ({ hidden = false } = {}): BrowserWindow => {
-    const win = createMainWindow(settings.get(), userDataDir, { hidden })
+  /** Makes `win` the main window: the first one is there already, later ones are new. */
+  const openWindow = (win = createMainWindow(settings.get(), userDataDir)): BrowserWindow => {
     setUpWindow(win)
     win.on('close', (event) => {
       if (quitting || updates.installing) return
@@ -744,10 +771,6 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     return win
   }
 
-  // Dark/light of the native backdrop as the theme's, before the window shows; the window says so again
-  // once it has the theme (a theme of the user's own is only known there).
-  nativeTheme.themeSource = findTheme(settings.get().appearance.theme).mode
-
   tray.set(settings.get().general.runInTray)
   // A start switched off in the Task Manager (or the desktop's autostart settings) stays off.
   setLaunchAtLogin(settings.get().general.launchAtLogin, true)
@@ -763,9 +786,14 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     }
   })
 
-  // Started by the system at login: with the icon the window stays hidden until it is opened.
-  const firstWindow = openWindow({ hidden: process.argv.includes(AUTOSTART_ARG) && tray.visible })
-  if (launchRequest) firstWindow.webContents.once('did-finish-load', () => void openFromCommandLine(launchRequest))
+  // Closed before the services were up, nothing kept it: the app goes as well.
+  if (firstWindow.isDestroyed()) return app.quit()
+  openWindow(firstWindow)
+  if (launchRequest) {
+    // Meanwhile the page may have loaded.
+    if (firstWindow.webContents.isLoading()) firstWindow.webContents.once('did-finish-load', () => void openFromCommandLine(launchRequest))
+    else void openFromCommandLine(launchRequest)
+  }
   // The chats' own windows of the last run come with the main window, not before (a hidden start). A
   // maximized one shows at once.
   if (firstWindow.isVisible()) chatWindows.restore(sessionExists)

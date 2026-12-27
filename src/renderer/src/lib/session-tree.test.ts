@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionMeta } from '@shared/types'
-import { chatsIn, foldersOf, movePinned, orderPinned, pinnedChats, projectTree } from './session-tree'
+import type { Project, SessionMeta } from '@shared/types'
+import { chatsIn, foldersOf, movePinned, orderPinned, pinnedChats, projectEntries, projectTree, type CachedEntry } from './session-tree'
 
 const meta = (id: string, updatedAt: number, cwd?: string, pinned?: boolean): SessionMeta => ({
   id,
@@ -56,6 +56,34 @@ describe('projectTree', () => {
       ['.claude', false, 'F:\\Code\\app\\.claude'],
     ])
     expect(tree.folders[0]!.folders.map((f) => [f.name, f.worktree])).toEqual([['src', false]])
+  })
+})
+
+describe('projectEntries', () => {
+  const project = (id: string) => ({ id, name: id, path: `F:\\${id}` }) as Project
+  const chat = (id: string, projectId: string, archived = false) => ({ ...meta(id, 1), projectId, archived })
+
+  it('gives every project its chats, without archived ones and those not to show', () => {
+    const chats = [chat('a', 'p'), chat('b', 'q'), chat('c', 'p'), chat('d', 'p', true), chat('e', 'gone')]
+    const all = projectEntries([project('p'), project('q'), project('r')], chats, null, new Map())
+    expect(all.map((e) => [e.project.id, e.count])).toEqual([['p', 2], ['q', 1], ['r', 0]])
+    expect(projectEntries([project('p')], chats, (m) => m.id === 'c', new Map())[0]!.tree.sessions.map((m) => m.id)).toEqual(['c'])
+  })
+
+  it('answers with the same entry while nothing in the project changed', () => {
+    const cache = new Map<string, CachedEntry>()
+    const projects = [project('p'), project('q')]
+    const chats = [chat('a', 'p'), chat('b', 'q')]
+    const first = projectEntries(projects, chats, null, cache)
+    const second = projectEntries(projects, [chats[0]!, { ...chats[1]!, title: 'neu' }], null, cache)
+    expect(second[0]).toBe(first[0])
+    expect(second[1]).not.toBe(first[1])
+    expect(second[1]!.tree.sessions[0]!.title).toBe('neu')
+    // Its folder moved: the tree is another one.
+    projects[0]!.path = 'F:\\anders'
+    expect(projectEntries(projects, chats, null, cache)[0]).not.toBe(first[0])
+    projectEntries([projects[1]!], chats, null, cache)
+    expect([...cache.keys()]).toEqual(['q'])
   })
 })
 

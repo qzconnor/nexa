@@ -235,14 +235,18 @@
     background: var(--surface);
     backdrop-filter: blur(24px) saturate(140%);
   }
-  /* Text a light runs across, while work is under way. */
+  /*
+   * Text a light runs across, while work is under way. In steps, 30 a second as here and in the rainbow
+   * below: each one is painted anew, and with every frame of the screen (144 on some) that kept a weak
+   * PC busy for as long as an agent works.
+   */
   .text-shimmer {
     --shimmer: var(--muted-foreground);
     --shimmer-light: var(--foreground);
     background: linear-gradient(90deg, var(--shimmer) 35%, var(--shimmer-light) 50%, var(--shimmer) 65%) 0 0 / 250% 100%;
     background-clip: text;
     color: transparent;
-    animation: text-shimmer 1.8s linear infinite;
+    animation: text-shimmer 1.8s steps(54) infinite;
   }
   /* In the theme's own colour: only for „Arbeitet …“, the one line that says the agent is at work. */
   .text-shimmer-accent {
@@ -272,7 +276,7 @@
         var(--syn-red)
       )
       0 0 / 200% 100%;
-    animation: effort-rainbow 3s linear infinite;
+    animation: effort-rainbow 3s steps(90) infinite;
   }
   .effort-rainbow-text {
     background-clip: text;
@@ -747,6 +751,21 @@
     mask-repeat: no-repeat;
   }
   /*
+   * The blocks of a chat (MessageList) outside the view are neither laid out nor painted: while
+   * scrolling, the whole timeline was painted anew in every frame. They keep the size they had, those
+   * never shown count with a guess until they come near. What they paint past their edges (rings,
+   * shadows) would be cut off without the margin.
+   */
+  .message-blocks > * {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 8rem;
+    overflow-clip-margin: 1.5rem;
+  }
+  /* While a search runs in the chat, which measures all of them (useDomFind). */
+  [data-finding] .message-blocks > * {
+    content-visibility: visible;
+  }
+  /*
    * Goes on the wrapper of something frosted that floats over the chat: puts an opaque copy of the
    * panel, in the wrapper's shape, under the chat's text. The window is see-through (Mica, Acrylic),
    * so the backdrop a backdrop-filter blurs has holes, and the sharp text would show through them.
@@ -991,7 +1010,7 @@
   background-clip: text;
   color: transparent;
   font-weight: 500;
-  animation: text-shimmer 1.3s linear infinite;
+  animation: text-shimmer 1.3s steps(39) infinite;
 }
 /* Images over the row's own background, so a selected row stays selected. */
 .file-tree-touch-row {

@@ -2,7 +2,6 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import type { AppDialogRequest } from '@shared/types'
 import BrowserLayer from '@/components/browser/BrowserLayer.vue'
-import ChatView from '@/components/chat/ChatView.vue'
 import AppTooltip from '@/components/common/AppTooltip.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EditMenu from '@/components/common/EditMenu.vue'
@@ -17,6 +16,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAgentNotifications } from '@/composables/useAgentNotifications'
 import { useChatActions } from '@/composables/useChatActions'
+import { useIdleDialogs } from '@/composables/useIdleDialogs'
 import { useShortcuts } from '@/composables/useShortcuts'
 import { useThemeSync } from '@/composables/useThemeSync'
 import { isChatWindow, ownChat } from '@/lib/chat-window'
@@ -39,22 +39,16 @@ import { useUpdatesStore } from '@/stores/updates'
 import HomeView from '@/views/HomeView.vue'
 
 /*
- * Dialogs and pages that aren't on screen at the start come as chunks of their own: the start loads
- * and parses less, and each comes right after the window is up.
+ * The chat, with everything it shows (a third of the code the window has at the start): the start page
+ * comes up without it, so it loads right after the first frames (`WARM_UP_MS`), or when a chat opens.
  */
-const AccountFormDialog = defineAsyncComponent(() => import('@/components/accounts/AccountFormDialog.vue'))
-const AccountLoginDialog = defineAsyncComponent(() => import('@/components/accounts/AccountLoginDialog.vue'))
-const ChatCleanupDialog = defineAsyncComponent(() => import('@/components/layout/ChatCleanupDialog.vue'))
-const ChatTagsDialog = defineAsyncComponent(() => import('@/components/layout/ChatTagsDialog.vue'))
-const FolderPromptDialog = defineAsyncComponent(() => import('@/components/layout/FolderPromptDialog.vue'))
-const StartCommandsDialog = defineAsyncComponent(() => import('@/components/layout/StartCommandsDialog.vue'))
-const WorktreeDialog = defineAsyncComponent(() => import('@/components/layout/WorktreeDialog.vue'))
-const SettingsDialog = defineAsyncComponent(() => import('@/components/settings/SettingsDialog.vue'))
-const SettingsImportDialog = defineAsyncComponent(() => import('@/components/settings/SettingsImportDialog.vue'))
-const ThemeEditorDialog = defineAsyncComponent(() => import('@/components/themes/ThemeEditorDialog.vue'))
+const loadChatView = () => import('@/components/chat/ChatView.vue')
+const ChatView = defineAsyncComponent(loadChatView)
+if (ownChat) void loadChatView().catch(() => undefined)
+
+/* Pages that aren't on screen at the start come as chunks of their own, once they are opened. */
 const ArtifactsView = defineAsyncComponent(() => import('@/views/ArtifactsView.vue'))
 const InboxView = defineAsyncComponent(() => import('@/views/InboxView.vue'))
-const ScheduledTaskDialog = defineAsyncComponent(() => import('@/components/scheduled/ScheduledTaskDialog.vue'))
 const ScheduledView = defineAsyncComponent(() => import('@/views/ScheduledView.vue'))
 const UsageView = defineAsyncComponent(() => import('@/views/UsageView.vue'))
 const SetupView = defineAsyncComponent(() => import('@/views/SetupView.vue'))
@@ -76,9 +70,29 @@ const shownSessions = computed(() => useSessionsStore(shown.device))
 /** Under the title bar, where no button of the chat sits (`--titlebar-height`, main.css). */
 const TOAST_OFFSET = { top: 'calc(var(--titlebar-height) + 0.75rem)', right: '1rem' }
 
+/** After the window is up, before anyone has clicked: what the first chat needs, its code font too. */
+const WARM_UP_MS = 300
+
 const ready = ref(false)
 const fatal = ref<string | null>(null)
-const { theme } = useThemeSync()
+/** Not on screen at the start either: chunks that come when the window has time, or when one opens. */
+const dialogs = useIdleDialogs(
+  [
+    { component: defineAsyncComponent(() => import('@/components/settings/SettingsDialog.vue')), wanted: () => ui.settingsOpen },
+    { component: defineAsyncComponent(() => import('@/components/themes/ThemeEditorDialog.vue')), wanted: () => ui.themeEditorRequest !== null },
+    { component: defineAsyncComponent(() => import('@/components/accounts/AccountFormDialog.vue')), wanted: () => accounts.formRequest !== null },
+    { component: defineAsyncComponent(() => import('@/components/accounts/AccountLoginDialog.vue')), wanted: () => accounts.loginId !== null },
+    { component: defineAsyncComponent(() => import('@/components/layout/FolderPromptDialog.vue')), wanted: () => ui.promptTarget !== null },
+    { component: defineAsyncComponent(() => import('@/components/layout/StartCommandsDialog.vue')), wanted: () => ui.startCommandsProject !== null },
+    { component: defineAsyncComponent(() => import('@/components/layout/ChatCleanupDialog.vue')), wanted: () => ui.cleanupProject !== undefined },
+    { component: defineAsyncComponent(() => import('@/components/layout/ChatTagsDialog.vue')), wanted: () => ui.tagsRequest !== null },
+    { component: defineAsyncComponent(() => import('@/components/layout/WorktreeDialog.vue')), wanted: () => ui.worktreeRequest !== null },
+    { component: defineAsyncComponent(() => import('@/components/settings/SettingsImportDialog.vue')), wanted: () => ui.settingsImport !== null },
+    ...(isChatWindow ? [] : [{ component: defineAsyncComponent(() => import('@/components/scheduled/ScheduledTaskDialog.vue')), wanted: () => scheduled.dialog !== null }]),
+  ],
+  ready,
+)
+const { theme } = useThemeSync(ready)
 
 // Ctrl+, the settings, Ctrl+Shift+A/P the quick open, Ctrl+Tab and Ctrl+1–9 the chats (shared/shortcuts.ts).
 useShortcuts(ready)
@@ -150,27 +164,50 @@ async function openOwnChat(id: string): Promise<void> {
   await sessions.open(id)
 }
 
+/** Runs `action` now, or once the window is up: main asks as soon as the page is loaded. */
+function onceReady(action: () => void): void {
+  if (ready.value) return action()
+  watch(ready, action, { once: true, flush: 'sync' })
+}
+
+if (!ownChat) {
+  // `nx` or the local API asks for a session.
+  window.api.sessions.onShow((id) =>
+    onceReady(() => {
+      ui.view = 'chat'
+      void attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
+    }),
+  )
+  // `nx -r` without an id: the folder's chats to pick from, as Claude Code's `--resume` offers them.
+  window.api.sessions.onFind((query) =>
+    onceReady(() => {
+      ui.paletteQuery = query
+      ui.paletteOpen = true
+    }),
+  )
+  // A notification about an account's limits or login.
+  window.api.settings.onOpen((section) => onceReady(() => ui.openSettings(section)))
+}
+
 onMounted(async () => {
   try {
-    await Promise.all([settings.load(), app.load(), themes.load().catch((error) => console.error('[themes]', error))])
-    await Promise.all([providers.load(), accounts.load(), projects.load(), sessions.load()])
-    if (ownChat) {
-      await openOwnChat(ownChat)
-    } else {
-      // `nx` or the local API asks for a session.
-      window.api.sessions.onShow((id) => {
-        ui.view = 'chat'
-        void attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
-      })
-      // `nx -r` without an id: the folder's chats to pick from, as Claude Code's `--resume` offers them.
-      window.api.sessions.onFind((query) => {
-        ui.paletteQuery = query
-        ui.paletteOpen = true
-      })
-      // A notification about an account's limits or login.
-      window.api.settings.onOpen((section) => ui.openSettings(section))
-    }
+    const settingsLoaded = settings.load()
+    await Promise.all([
+      settingsLoaded,
+      app.load(),
+      themes.load().catch((error) => console.error('[themes]', error)),
+      // Which CLIs are on, whose models it asks for, stands in the settings.
+      settingsLoaded.then(() => providers.load()),
+      accounts.load(),
+      projects.load(),
+      sessions.load(),
+    ])
+    if (ownChat) await openOwnChat(ownChat)
     ready.value = true
+    setTimeout(() => {
+      void loadChatView().catch(() => undefined)
+      void document.fonts.load('1em "Geist Mono Variable"').catch(() => undefined)
+    }, WARM_UP_MS)
     // After the window is up: the hints about a new version or an update just installed are toasts,
     // in the main window only.
     if (!isChatWindow) {
@@ -240,17 +277,7 @@ onMounted(async () => {
     <template v-if="ready">
       <!-- In a chat's own window the main window's quick open comes instead (ui.openPalette). -->
       <CommandPalette v-if="!isChatWindow" />
-      <SettingsDialog />
-      <ThemeEditorDialog />
-      <AccountFormDialog />
-      <AccountLoginDialog />
-      <FolderPromptDialog />
-      <StartCommandsDialog />
-      <ChatCleanupDialog />
-      <ChatTagsDialog />
-      <WorktreeDialog />
-      <SettingsImportDialog />
-      <ScheduledTaskDialog v-if="!isChatWindow" />
+      <component :is="dialog.component" v-for="(dialog, i) in dialogs" :key="i" />
     </template>
     <ConfirmDialog />
     <!-- The menu of a right click into a text field or onto selected text, from the start on. -->

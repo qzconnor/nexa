@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, lstat, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -15,6 +14,7 @@ import type {
 } from '@shared/checkpoints'
 import type { FileDiff } from '@shared/files'
 import { folderKey, inFolder } from '@shared/folders'
+import { exec } from '../lib/exec'
 import { readJson, writeJsonAtomic } from '../lib/json-file'
 import { pool } from '../lib/pool'
 import { decodeText, decodeUtf16, isUtf16 } from '../lib/text-encoding'
@@ -878,7 +878,7 @@ interface GitRun {
  * git on the shadow repository: `GIT_DIR` it, `GIT_WORK_TREE` the folder (for snapshots only), paths
  * taken literally; none of the user's `GIT_*` variables, which could point it at another repository.
  */
-function git(repo: string, root: string | null, args: readonly string[], input?: string, timeoutMs = 60_000): Promise<GitRun> {
+async function git(repo: string, root: string | null, args: readonly string[], input?: string, timeoutMs = 60_000): Promise<GitRun> {
   const env: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(process.env)) if (!/^GIT_/i.test(key)) env[key] = value
   env.GIT_DIR = repo
@@ -886,29 +886,18 @@ function git(repo: string, root: string | null, args: readonly string[], input?:
   if (root) env.GIT_WORK_TREE = root
   env.GIT_LITERAL_PATHSPECS = '1'
   env.GIT_TERMINAL_PROMPT = '0'
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn('git', [...CONFIG, ...wslGitConfig(root), ...args], { cwd: root ?? repo, windowsHide: true, env })
-    const out: Buffer[] = []
-    const err: Buffer[] = []
-    let size = 0
-    const timer = setTimeout(() => child.kill(), timeoutMs)
-    child.stdout.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > MAX_OUTPUT) child.kill()
-      else out.push(chunk)
-    })
-    child.stderr.on('data', (chunk: Buffer) => err.push(chunk))
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolvePromise({ code: code ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString('utf8') })
-    })
-    child.stdin.on('error', () => undefined)
-    child.stdin.end(input ?? '')
+  const { error, stdout, stderr } = await exec('git', [...CONFIG, ...wslGitConfig(root), ...args], {
+    cwd: root ?? repo,
+    windowsHide: true,
+    env,
+    timeout: timeoutMs,
+    maxBuffer: MAX_OUTPUT,
+    encoding: 'buffer',
+    input: input ?? '',
   })
+  // Git didn't start at all; one that was stopped (time, too much output) has no code.
+  if (error?.syscall) throw Object.assign(new Error(error.message), { code: error.code })
+  return { code: !error ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr: stderr.toString('utf8') }
 }
 
 async function gitOk(repo: string, root: string | null, args: readonly string[], input?: string, timeoutMs?: number): Promise<Buffer> {

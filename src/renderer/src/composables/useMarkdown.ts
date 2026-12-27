@@ -119,6 +119,83 @@ export function useMarkdown(breaks = false, highlight = true) {
   return { render: (source: string, env?: MarkdownEnv) => md.render(source, { ...env }) }
 }
 
+type Renderer = ReturnType<typeof createRenderer>
+type Tokens = ReturnType<Renderer['parse']>
+/** What markdown-it takes and keeps while parsing: ours (`MarkdownEnv`) and the link targets it found. */
+type ParserEnv = Parameters<Renderer['parse']>[1]
+
+/** The tokens of each block of the document's top level (a paragraph, a whole list, a table). */
+function topBlocks(tokens: Tokens): Tokens[] {
+  const blocks: Tokens[] = []
+  let depth = 0
+  for (const token of tokens) {
+    if (depth === 0 && token.nesting >= 0) blocks.push([])
+    blocks.at(-1)!.push(token)
+    depth += token.nesting
+  }
+  return blocks
+}
+
+/**
+ * A text's HTML block by block (joined, what `render` gives), for one that keeps growing: `update`
+ * parses only its end again. A long answer was parsed whole, and its whole DOM replaced, for every few
+ * words that came; with the blocks the page changes only those that did.
+ *
+ * What is through stays as it is, highlighted. The last two blocks aren't through: the last one is
+ * still being written, and may turn out to belong to the one before it (`2` becomes `2.`, the next point
+ * of the list above). Only a link's target defined further down than its use is missed; the text once
+ * complete is rendered anew anyway (`blocks`).
+ */
+export function useMarkdownStream(breaks = false) {
+  useMarkdown(breaks, false)
+  useMarkdown(breaks, true)
+  const plain = instances.get(`${breaks}:false`)!
+  const colored = instances.get(`${breaks}:true`)!
+  let done: string[] = []
+  /** The text `done` is of. */
+  let through = ''
+  let named: MarkdownChats | undefined
+  /** The link targets defined in `through` (markdown-it's), for what comes after it. */
+  let references: NonNullable<ParserEnv['references']> = {}
+
+  function update(source: string, chats?: MarkdownChats): string[] {
+    if (!source.startsWith(through) || named !== chats) {
+      done = []
+      through = ''
+      named = chats
+      references = {}
+    }
+    const rest = source.slice(through.length)
+    // A copy: the first definition of a target counts, and one at the end is still being written.
+    const env = { chats, references: { ...references } }
+    const blocks = topBlocks(plain.parse(rest, env))
+    const ready = blocks.slice(0, -2)
+    const open = blocks.slice(-2)
+    if (ready.length) {
+      done = [...done, ...ready.map((tokens) => colored.renderer.render(tokens, colored.options, env))]
+      const ended = rest.slice(0, lineStart(rest, open[0]![0]!.map![0]))
+      through += ended
+      if (Object.keys(env.references).length > Object.keys(references).length) plain.parse(ended, { references })
+    }
+    return [...done, ...open.map((tokens) => plain.renderer.render(tokens, plain.options, env))]
+  }
+
+  /** The complete text in the same blocks, with its code highlighted. */
+  function blocks(source: string, chats?: MarkdownChats): string[] {
+    const whole: ParserEnv = { chats }
+    return topBlocks(colored.parse(source, whole)).map((tokens) => colored.renderer.render(tokens, colored.options, whole))
+  }
+
+  return { update, blocks }
+}
+
+/** Where a line of a text begins, counting line ends as markdown-it does. */
+function lineStart(text: string, line: number): number {
+  const ends = /\r\n?|\n/g
+  for (let i = 0; i < line; i++) if (!ends.exec(text)) return text.length
+  return ends.lastIndex
+}
+
 /** The languages of the code blocks in a markdown text, as highlight.js names them. */
 export function fenceLanguages(source: string): string[] {
   const found = new Set<string>()

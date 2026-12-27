@@ -15,6 +15,7 @@ import { mergeAccounts } from './accounts/account-merge'
 import type { AccountService } from './accounts/account-service'
 import type { ApiServer } from './api/api-server'
 import type { CommandIntegration } from './command-integration'
+import { EventOutbox } from './event-outbox'
 import type { GitService } from './files/git-service'
 import { listFontFamilies } from './lib/fonts'
 import { pathKinds } from './lib/path-kinds'
@@ -64,8 +65,17 @@ type BroadcastListener = (channel: string, args: unknown[]) => void
 const handlers = new Map<string, Listener>()
 const broadcastListeners = new Set<BroadcastListener>()
 
+/** The chats' events, their streamed text bundled. */
+const chatEvents = new EventOutbox((event) => sendToWindows(IpcEvent.sessionEvent, [event]))
+
 /** Sends an event to every window of the app (and to who listens with `onBroadcast`: Remote Control). */
 export function broadcast(channel: string, ...args: unknown[]): void {
+  // Nothing overtakes the text streamed before it.
+  chatEvents.flush()
+  sendToWindows(channel, args)
+}
+
+function sendToWindows(channel: string, args: unknown[]): void {
   for (const win of openAppWindows()) win.webContents.send(channel, ...args)
   for (const listener of broadcastListeners) listener(channel, args)
 }
@@ -95,7 +105,9 @@ export async function invokeHandler(channel: string, args: unknown[], from = '')
   const listener = handlers.get(channel)
   if (!listener) throw new Error(`Unbekannter Kanal: ${channel}`)
   const call: RemoteCall = { sender: null, remote: true, device: from }
-  return listener(call as unknown as IpcMainInvokeEvent, ...args)
+  const result = await listener(call as unknown as IpcMainInvokeEvent, ...args)
+  chatEvents.flush()
+  return result
 }
 
 /** The device a call came from by Remote Control (`invokeHandler`); null for one of this device's windows. */
@@ -114,10 +126,13 @@ export function handle(
   from: (event: IpcMainInvokeEvent) => boolean = fromAppWindow,
 ): void {
   handlers.set(channel, listener as Listener)
-  ipcMain.handle(channel, (event, ...args) => {
+  ipcMain.handle(channel, async (event, ...args) => {
     // Only the app's own page may call; anything else gets nothing.
     if (!from(event)) throw new Error('Nicht erlaubt.')
-    return (listener as Listener)(event, ...args)
+    const result = await (listener as Listener)(event, ...args)
+    // A chat's items in the answer hold the text still waiting: it goes first, or it would show twice.
+    chatEvents.flush()
+    return result
   })
 }
 
@@ -519,7 +534,7 @@ export function registerIpc(ctx: AppContext): void {
   projects.on('changed', (list) => broadcast(IpcEvent.projectsChanged, list))
   projects.on('sections', (list) => broadcast(IpcEvent.sectionsChanged, list))
   sessions.on('changed', (list) => broadcast(IpcEvent.sessionsChanged, list))
-  sessions.on('event', (event) => broadcast(IpcEvent.sessionEvent, event))
+  sessions.on('event', (event) => chatEvents.push(event))
 }
 
 export function forwardWindowState(win: BrowserWindow): void {

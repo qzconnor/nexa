@@ -12,3 +12,20 @@ export function locate(nodes: Text[], position: number, end: boolean): { node: T
   const last = nodes[nodes.length - 1]
   return { node: last, offset: last.data.length }
 }
+
+/** `locate` for positions asked in ascending order: goes on from the last one instead of counting anew. */
+export function locator(nodes: Text[]): (position: number, end: boolean) => { node: Text; offset: number } {
+  let index = 0
+  let before = 0
+  return (position, end) => {
+    while (index < nodes.length - 1) {
+      const rest = position - before
+      const length = nodes[index]!.data.length
+      if (rest < length || (end && rest === length)) break
+      before += length
+      index++
+    }
+    const node = nodes[index]!
+    return { node, offset: Math.min(position - before, node.data.length) }
+  }
+}
