@@ -45,12 +45,13 @@ export interface DigestResult {
 /** Calls of the model side by side (in one answer) start within this of each other. */
 const BATCH_MS = 2000
 
-interface Present {
-  key: string
-  tokens: number
-  /** Collected: its id. */
-  itemId?: string
+/** What a part of the context holds: tokens by source, and by item for those collected. */
+interface Held {
+  bySource: Map<string, number>
+  byItem: Map<string, number>
 }
+
+const holding = (): Held => ({ bySource: new Map(), byItem: new Map() })
 
 /** How far estimates are trusted to be off from what Claude Code counted: they are scaled within this. */
 const CALIBRATION = { min: 0.5, max: 2.5 }
@@ -67,8 +68,9 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
   let calibration = 1
 
   // The context: what stays (by source), what stays only for the turn (thinking).
-  let context: Present[] = []
-  let turnOnly: Present[] = []
+  // Summed as it comes: a long chat's context has thousands of items, and every request reads them all.
+  let context = holding()
+  let turnOnly = holding()
   // The turn so far.
   let start: number | null = null
   let readBy = new Map<string, number>()
@@ -88,17 +90,13 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
   const add = (map: Map<string, number>, key: string, tokens: number) => map.set(key, (map.get(key) ?? 0) + tokens)
   const request = () => {
     requests++
-    for (const p of context) {
-      add(readBy, p.key, p.tokens)
-      if (p.itemId) add(readByItem, p.itemId, p.tokens)
-    }
-    for (const p of turnOnly) {
-      add(readBy, p.key, p.tokens)
-      if (p.itemId) add(readByItem, p.itemId, p.tokens)
+    for (const held of [context, turnOnly]) {
+      for (const [key, tokens] of held.bySource) add(readBy, key, tokens)
+      for (const [itemId, tokens] of held.byItem) add(readByItem, itemId, tokens)
     }
     due = false
   }
-  const contextTokens = () => context.reduce((sum, p) => sum + p.tokens, 0)
+  const contextTokens = () => [...context.bySource.values()].reduce((sum, tokens) => sum + tokens, 0)
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!
@@ -116,13 +114,13 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
     }
     if (item.kind === 'notice') {
       if (item.cleared) {
-        context = []
-        turnOnly = []
+        context = holding()
+        turnOnly = holding()
         continue
       }
       if (item.compaction) {
         compactions++
-        context = []
+        context = holding()
       }
     }
     if (item.kind === 'turn') {
@@ -155,7 +153,11 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
       add(wroteBy, key, source.written)
       if (own) add(wroteByItem, own, source.written)
     }
-    if (source.read > 0) (source.turnOnly ? turnOnly : context).push({ key, tokens: source.read, itemId: own })
+    if (source.read > 0) {
+      const held = source.turnOnly ? turnOnly : context
+      add(held.bySource, key, source.read)
+      if (own) add(held.byItem, own, source.read)
+    }
     if (source.call) {
       lastCall = item.kind === 'tool' || item.kind === 'agent' ? item.startedAt : item.ts
       // Its result goes to the model with the next request.
@@ -167,7 +169,7 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
   function finishTurn(turn: TurnItem): UsageRecord | null {
     if (turn.parentId) return null
     // A turn with nothing in it (a compaction of its own, an error at once) read its prompt once.
-    if (requests === 0 && (context.length || turnOnly.length)) request()
+    if (requests === 0 && (context.bySource.size || turnOnly.bySource.size)) request()
     if (turn.context?.parts) {
       parts = turn.context
       const counted = turn.context.parts.messages
@@ -250,11 +252,10 @@ export function digestChat(items: readonly ChatItem[], chat: DigestChat, collect
     compactions = 0
     waitMs = 0
     waitEstimated = false
-    turnOnly = []
+    turnOnly = holding()
     // Only items that may still be read again stay collected.
     if (collect) {
-      const stay = new Set(context.map((p) => p.itemId))
-      for (const id of [...infoOf.keys()]) if (!stay.has(id)) infoOf.delete(id)
+      for (const id of [...infoOf.keys()]) if (!context.byItem.has(id)) infoOf.delete(id)
     }
     return record
   }
