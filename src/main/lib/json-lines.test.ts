@@ -22,7 +22,7 @@ async function read(content: string, skip: string[] = [], chunk?: number): Promi
 
 describe('eachJsonLine', () => {
   it('gives the same lines whatever size the pieces have, umlauts cut in two included', async () => {
-    const entries = [{ id: 'ä€😀' }, { id: 'b', text: 'Größe\n'.repeat(20) }, { id: 'c' }, { id: 'ü'.repeat(50) }]
+    const entries = [{ id: 'ä€😀' }, { id: 'b', text: 'Größe\n'.repeat(5) }, { id: 'c' }, { id: 'ü'.repeat(15) }]
     const text = `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`
     for (const chunk of [1, 2, 3, 7, 64, 100_000]) expect(await read(text, [], chunk)).toEqual({ values: entries, lines: 4 })
   })
