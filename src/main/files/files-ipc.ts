@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { FileTreeWatch, TimedTouch } from '@shared/files'
-import { FilesEvent, FilesInvoke } from '@shared/files-ipc'
+import { FilesEvent, FilesInvoke, MAX_DIFF_GROUP } from '@shared/files-ipc'
 import { broadcast, handle, remoteCaller } from '../ipc'
 import { perWindow, remoteSender, type WindowSender } from '../lib/per-window'
 import { isCommitHash, isTreePath, type FileTreeService } from './file-tree-service'
@@ -119,6 +119,11 @@ export function registerFilesIpc(
     // A commit's hash, nothing git could take for an option.
     if (base !== null && base !== undefined && !isCommitHash(base)) throw new Error('Ungültiger Parameter: base')
     return files.diff(pathOf(e, root, 'root'), path, full === true, base ?? null)
+  })
+  handle(FilesInvoke.diffs, (e, root: unknown, paths: unknown, base: unknown) => {
+    if (!Array.isArray(paths) || paths.length > MAX_DIFF_GROUP) throw new Error('Ungültiger Parameter: paths')
+    if (base !== null && base !== undefined && !isCommitHash(base)) throw new Error('Ungültiger Parameter: base')
+    return files.diffs(pathOf(e, root, 'root'), paths.map((path) => requireTreeEntry(path, 'paths')), base ?? null)
   })
   // Entries of an open tree; the service keeps them in it and checks new names.
   handle(FilesInvoke.create, (e, root: unknown, path: unknown, dir: unknown) =>

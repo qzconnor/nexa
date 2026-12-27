@@ -217,6 +217,7 @@ const CHANNELS: Record<string, ChannelRule> = {
   [FilesInvoke.searchList]: 'read',
   [FilesInvoke.watch]: 'read',
   [FilesInvoke.diff]: 'read',
+  [FilesInvoke.diffs]: 'read',
   [FilesInvoke.reviewBase]: 'read',
   [FilesInvoke.grep]: 'read',
   [FilesInvoke.history]: 'read',

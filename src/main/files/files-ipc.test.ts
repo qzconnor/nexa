@@ -1,6 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { FilesInvoke } from '@shared/files-ipc'
+import { FilesInvoke, MAX_DIFF_GROUP } from '@shared/files-ipc'
 import { endRemoteSender } from '../lib/per-window'
 import type { FileTreeService } from './file-tree-service'
 import { registerFilesIpc } from './files-ipc'
@@ -48,6 +48,7 @@ beforeEach(() => {
     watch: vi.fn(),
     reviewBase: answer(null),
     diff: answer({ patch: '' }),
+    diffs: answer([]),
     create: answer(undefined),
     rename: answer(undefined),
     trash: answer(undefined),
@@ -75,6 +76,11 @@ describe('files from another device', () => {
     }
     await expect(call(remote('d1'), FilesInvoke.grep, outside, 'secret')).rejects.toThrow('gehört zu keinem Chat')
     await expect(call(remote('d1'), FilesInvoke.diff, outside, 'a.ts', false, null)).rejects.toThrow('gehört zu keinem Chat')
+    await expect(call(remote('d1'), FilesInvoke.diffs, outside, ['a.ts'], null)).rejects.toThrow('gehört zu keinem Chat')
+    await expect(call(remote('d1'), FilesInvoke.diffs, win.root, ['a.ts', '../b.ts'], null)).rejects.toThrow('Ungültiger Parameter')
+    await expect(call(remote('d1'), FilesInvoke.diffs, win.root, ['a.ts'], '--output=x')).rejects.toThrow('Ungültiger Parameter')
+    await expect(call(remote('d1'), FilesInvoke.diffs, win.root, Array(MAX_DIFF_GROUP + 1).fill('a.ts'), null)).rejects.toThrow('Ungültiger Parameter')
+    expect(files.diffs).not.toHaveBeenCalled()
     await expect(call(remote('d1'), FilesInvoke.trash, outside, 'a.ts')).rejects.toThrow('gehört zu keinem Chat')
     await expect(call(remote('d1'), FilesInvoke.gitBranch, outside)).rejects.toThrow('gehört zu keinem Chat')
     expect(files.searchList).not.toHaveBeenCalled()

@@ -27,6 +27,7 @@ import type { FileActivity } from './file-activity'
 import { decodeText, decodeUtf16, isUtf16 } from '../lib/text-encoding'
 import { exec } from '../lib/exec'
 import { TypedEmitter } from '../lib/typed-emitter'
+import { splitPatches } from './diff-group'
 import { filterGuard } from './git-filters'
 import { wslGitConfig } from './git-wsl'
 import { pullRequestUrl, repoWebUrl } from './git-service'
@@ -91,6 +92,14 @@ export const IMAGE_TYPES: Record<string, string> = {
 /** Lines of context around the changes, and enough of them for the whole file. */
 const DIFF_CONTEXT = 3
 const FULL_CONTEXT = 1_000_000
+/**
+ * One `git diff` for a group of files (`diffs`): what its paths may take of Windows' command line (32k
+ * characters), what git may write, and what is answered at once (the rest is asked file by file), as
+ * the answer may go to another device.
+ */
+const MAX_GROUP_ARGS = 16_000
+const MAX_GROUP_BYTES = 8 * 1024 * 1024
+const MAX_GROUP_CHARS = 1024 * 1024
 /** A commit only counts as Claude's while it is this fresh (s): a failed `git commit` leaves an older one at HEAD. */
 const FRESH_COMMIT_S = 120
 /** The most files of a commit that light up. */
@@ -551,17 +560,80 @@ export class FileTreeService extends TypedEmitter<Events> {
    */
   async diff(root: string, path: string, full: boolean, base: string | null = null): Promise<FileDiff> {
     if (base !== null && !isCommitHash(base)) throw new Error('Ungültiger Commit.')
+    return this.fileDiff(root, path, full, base ?? 'HEAD')
+  }
+
+  /**
+   * What `diff` gives for each of `paths`, with one git for all of them: a review of hundreds of files
+   * took one each, nearly all of its time. Null for a file that needs more than that (an image, binary,
+   * moved, in conflict) or doesn't fit anymore, and for all when git's answer isn't clear: `diff` then
+   * answers for it, with its error if it has one.
+   */
+  async diffs(root: string, paths: readonly string[], base: string | null = null): Promise<(FileDiff | null)[]> {
+    if (base !== null && !isCommitHash(base)) throw new Error('Ungültiger Commit.')
     const rev = base ?? 'HEAD'
+    const prefix = await this.prefix(root)
+    if (prefix === null) return paths.map(() => null)
+    const patches = await this.patches(root, prefix, paths.filter((path) => isTreePath(path) && path !== '' && !imageType(path)), rev)
+    const found = await Promise.all(
+      paths.map((path) => {
+        const patch = patches.get(path)
+        return patch === undefined ? null : this.fileDiff(root, path, false, rev, patch).catch(() => null)
+      }),
+    )
+    let chars = 0
+    return found.map((diff) => {
+      if (!diff) return null
+      const size = diff.patch.length + (diff.text?.length ?? 0)
+      if (chars + size > MAX_GROUP_CHARS) return null
+      chars += size
+      return diff
+    })
+  }
+
+  /** What `patch` gives for files of the folder (at `prefix` in its repository), by path; without those it can't tell for sure. */
+  private async patches(root: string, prefix: string, paths: readonly string[], rev: string): Promise<Map<string, string>> {
+    const result = new Map<string, string>()
+    const group = new Map<string, string>()
+    let args = 0
+    for (const path of paths) {
+      const top = `${prefix}${path}`
+      args += topPathspec(top).length + 3
+      if (args > MAX_GROUP_ARGS) break
+      group.set(top, path)
+    }
+    const tops = [...group.keys()]
+    // With `diff.relative` git names files from the folder: then one could pass for another.
+    if (tops.length === 0 || (prefix !== '' && tops.some((top) => group.has(`${prefix}${top}`)))) return result
+    const env = await this.guard(root)
+    const out = await runGitBuffer(root, diffArgs(tops, false, false, rev), env, [0], MAX_GROUP_BYTES)
+    const sections = out && splitPatches(out, tops)
+    if (!sections) return result
+    let moved: Map<string, string> | null = null
+    for (const [top, bytes] of sections) {
+      const patch = decodeText(bytes)
+      if (/^Binary files /m.test(patch)) continue
+      if (/^new file mode /m.test(patch)) {
+        moved ??= await this.renames(root, env, rev)
+        if (moved.has(top)) continue
+      }
+      result.set(group.get(top)!, patch)
+    }
+    return result
+  }
+
+  /** `diff` of a file since `rev`; with `known`, its patch as `patch` gives it, already read. */
+  private async fileDiff(root: string, path: string, full: boolean, rev: string, known?: string): Promise<FileDiff> {
     if (!isTreePath(path) || path === '') throw new Error('Diese Datei liegt nicht im Ordner.')
     const file = join(root, ...path.split('/'))
     const result: FileDiff = { patch: '', text: null, repo: false, binary: false, tooLarge: false, missing: false }
     const info = await stat(file).catch(() => null)
-    if (info?.isDirectory()) return this.submoduleDiff(root, path, full, rev)
+    if (info?.isDirectory()) return this.submoduleDiff(root, path, full, rev, known)
     if (info && !info.isFile()) throw new Error('Das ist keine Datei.')
     result.missing = info === null
     const prefix = await this.prefix(root)
     if (prefix !== null) {
-      const patch = await this.patch(root, `${prefix}${path}`, full, rev)
+      const patch = known ?? (await this.patch(root, `${prefix}${path}`, full, rev))
       if (patch !== null) {
         result.repo = true
         if (patch.length > MAX_PATCH_CHARS) result.tooLarge = true
@@ -576,7 +648,7 @@ export class FileTreeService extends TypedEmitter<Events> {
         }
       }
     }
-    const type = IMAGE_TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? '']
+    const type = imageType(path)
     if (type) {
       // Changed since the last commit (patch): as it was, under its old name when `git mv` moved it.
       const from = /^rename from (.+)$/m.exec(result.patch)?.[1] ?? `${prefix ?? ''}${path}`
@@ -813,9 +885,9 @@ export class FileTreeService extends TypedEmitter<Events> {
   }
 
   /** A submodule, a folder git keeps as a commit: which commit it is at now, as `git diff` says it. */
-  private async submoduleDiff(root: string, path: string, full: boolean, rev: string): Promise<FileDiff> {
+  private async submoduleDiff(root: string, path: string, full: boolean, rev: string, known?: string): Promise<FileDiff> {
     const prefix = await this.prefix(root)
-    const patch = prefix === null ? null : await this.patch(root, `${prefix}${path}`, full, rev)
+    const patch = prefix === null ? null : (known ?? (await this.patch(root, `${prefix}${path}`, full, rev)))
     if (!patch || !/^[-+ ]Subproject commit /m.test(patch)) throw new Error('Das ist keine Datei.')
     return { patch, text: null, repo: true, binary: false, tooLarge: false, missing: false }
   }
@@ -827,23 +899,7 @@ export class FileTreeService extends TypedEmitter<Events> {
    */
   private async patch(root: string, top: string, full: boolean, rev: string): Promise<string | null> {
     const env = await this.guard(root)
-    const diff = (paths: string[], renames: boolean) =>
-      runGitText(
-        root,
-        [
-          '--no-optional-locks',
-          'diff',
-          '--no-color',
-          '--no-ext-diff',
-          '--no-textconv',
-          renames ? '--find-renames' : '--no-renames',
-          `--unified=${full ? FULL_CONTEXT : DIFF_CONTEXT}`,
-          rev,
-          '--',
-          ...paths.map(topPathspec),
-        ],
-        env,
-      )
+    const diff = (paths: string[], renames: boolean) => runGitText(root, diffArgs(paths, renames, full, rev), env)
     const patch = await diff([top], false)
     if (patch === null) return (await runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])) === null ? '' : null
     if (!/^new file mode /m.test(patch)) return patch
@@ -860,6 +916,12 @@ export class FileTreeService extends TypedEmitter<Events> {
    * with `git mv`, or committed; null else.
    */
   private async renamedFrom(root: string, top: string, env: Record<string, string>, rev: string): Promise<string | null> {
+    return (await this.renames(root, env, rev)).get(top) ?? null
+  }
+
+  /** All files of the repository renamed since `rev`: where each one was, by where it is. */
+  private async renames(root: string, env: Record<string, string>, rev: string): Promise<Map<string, string>> {
+    const moved = new Map<string, string>()
     const out = await runGit(root, ['--no-optional-locks', 'diff', '--cached', '--no-relative', '--find-renames', '--name-status', '-z', rev], env)
     // `R<score>`, the old and the new path; `M`, `A`, `D` … with one path.
     const tokens = out?.split('\0') ?? []
@@ -869,10 +931,11 @@ export class FileTreeService extends TypedEmitter<Events> {
         i++
         continue
       }
-      if (status.startsWith('R') && tokens[i + 2] === top) return tokens[i + 1] ?? null
+      const [from, to] = [tokens[i + 1], tokens[i + 2]]
+      if (status.startsWith('R') && from !== undefined && to !== undefined) moved.set(to, from)
       i += 2
     }
-    return null
+    return moved
   }
 
   /** The files of the commit at HEAD of the repository `cwd` lies in, if it was just made. */
@@ -1344,6 +1407,27 @@ function topPathspec(path: string): string {
   return `:(top,literal)${path}`
 }
 
+/** git's arguments for the changes of files (from the top of the repository) since `rev`. */
+function diffArgs(tops: readonly string[], renames: boolean, full: boolean, rev: string): string[] {
+  return [
+    '--no-optional-locks',
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    renames ? '--find-renames' : '--no-renames',
+    `--unified=${full ? FULL_CONTEXT : DIFF_CONTEXT}`,
+    rev,
+    '--',
+    ...tops.map(topPathspec),
+  ]
+}
+
+/** The media type of a file shown as an image, by its name. */
+function imageType(path: string): string | undefined {
+  return IMAGE_TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? '']
+}
+
 /**
  * The tree only looks at a folder, perhaps one just unpacked from elsewhere with its `.git` folder:
  * nothing its repository configures may run then. git would start its fsmonitor program for every
@@ -1365,8 +1449,8 @@ function gitOptions(cwd: string, env?: Record<string, string>) {
  * git's output as bytes; null when it failed (an exit code not in `ok`) or is missing. File contents
  * in a diff are in the file's own encoding, not UTF-8.
  */
-async function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>, ok: number[] = [0]): Promise<Buffer | null> {
-  const { error, stdout } = await exec('git', [...GUARD, ...wslGitConfig(cwd), ...args], { ...gitOptions(cwd, env), encoding: 'buffer' })
+async function runGitBuffer(cwd: string, args: string[], env?: Record<string, string>, ok: number[] = [0], maxBuffer?: number): Promise<Buffer | null> {
+  const { error, stdout } = await exec('git', [...GUARD, ...wslGitConfig(cwd), ...args], { ...gitOptions(cwd, env), ...(maxBuffer && { maxBuffer }), encoding: 'buffer' })
   const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0
   return ok.includes(code) && !error?.killed ? stdout : null
 }

@@ -1115,6 +1115,11 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   `DiffView`/`ChangesView` über dem ganzen Verlauf samt Eingabefeld (das nur unsichtbar wird, sein Entwurf
   bleibt). Beide zeichnen nur, was in Sicht ist, wie der Baum (`useRowWindow`). `ChangesView` liest zu jeder
   Datei die Änderungen, die ganze Datei (für die Farben im Zusammenhang) erst, wenn sie in Sicht kommt.
+  Die Änderungen kommen in Gruppen (`files:diffs`, bis zu `MAX_DIFF_GROUP` Dateien mit einem `git diff`),
+  Dateien in Sicht zuerst: `splitPatches` (`files/diff-group.ts`) teilt die Ausgabe je Datei auf und gibt nur
+  heraus, was eindeutig ist. Für alles andere (Bilder, Binärdateien, Umbenanntes, Konflikte, eigene
+  Präfixe in der Git-Konfiguration, zu viel auf einmal) antwortet main mit null, und die Ansicht fragt die
+  Datei einzeln (`files:diff`), ebenso alle, wenn ein anderes Gerät den Kanal noch nicht kennt.
   Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
   kommt (Erwähnung aus dem Baum, Review-Kommentare), schließt die Ansicht ebenfalls. Die Auswahl im Baum
   folgt der gezeigten Datei und geht mit ihr. Offen ist das Panel je Chat wie das Terminal

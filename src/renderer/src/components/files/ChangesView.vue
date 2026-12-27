@@ -58,6 +58,7 @@ import {
 } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowReactive, watch } from 'vue'
+import { MAX_DIFF_GROUP } from '@shared/files-ipc'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -227,37 +228,100 @@ const queue = new Set<string>()
 /** Files in sight whose whole diff is to be read (`wantsWhole`), before any other file's. */
 const wholeQueue = new Set<string>()
 const readingWhole = new Set<string>()
+/** Files a group had no answer for (`files.diffs`), or whose whole diff is to come with the changes: asked one by one. */
+const alone = new Set<string>()
+/** The files in view: they come before the others. */
+let inSight: string[] = []
+/** Of a file asked for again before its answer came, only the last answer counts. */
+const asks = new Map<string, number>()
 let running = 0
-/** Diffs asked for at once. */
+/** Calls at once. */
 const CONCURRENCY = 4
+/** The files of the first call, about what a view shows; the others wait for it, so on a slow computer they don't hold it up. */
+const FIRST_GROUP = 10
+/** Another device may run a Nexa that answers for single files only. */
+let grouped = true
+/** Drawing many files must not hold up the window longer than this at once (ms). */
+const SLICE_MS = 12
+
+/** Takes up to `count` files from `from`, those in sight first. */
+function take(from: Set<string>, count: number): string[] {
+  const taken = inSight.filter((path) => from.has(path)).slice(0, count)
+  for (const path of taken) from.delete(path)
+  for (const path of from) {
+    if (taken.length >= count) break
+    from.delete(path)
+    taken.push(path)
+  }
+  return taken
+}
+
+/** The next call: whole diffs, then the changes, of files in sight before others. */
+function next(): Promise<void> | null {
+  if (wholeQueue.size > 0) return loadWhole(take(wholeQueue, 1)[0]!)
+  const single = alone.size > 0 && (queue.size === 0 || inSight.some((path) => alone.has(path)))
+  if (single) return load(take(alone, 1)[0]!)
+  if (queue.size === 0) return null
+  const first = grouped && entries.size === 0
+  if (first && running > 0) return null
+  const paths = take(queue, first ? FIRST_GROUP : grouped ? MAX_DIFF_GROUP : 1)
+  return paths.length > 1 ? loadGroup(paths) : load(paths[0]!)
+}
 
 function pump(): void {
-  while (running < CONCURRENCY && (wholeQueue.size > 0 || queue.size > 0)) {
-    const whole = wholeQueue.size > 0
-    const from = whole ? wholeQueue : queue
-    const path = from.values().next().value!
-    from.delete(path)
+  while (running < CONCURRENCY) {
+    const call = next()
+    if (!call) return
     running++
-    void (whole ? loadWhole(path) : load(path)).finally(() => {
+    void call.finally(() => {
       running--
       pump()
     })
   }
 }
 
-async function load(path: string): Promise<void> {
+/** Asks for a file: gives whether its answer is no longer wanted (another folder or base meanwhile, not shown, asked again). */
+function ask(path: string): () => boolean {
   const root = props.root
   const base = diffBase.value
-  /** Asked for another folder or base meanwhile, or the file is no longer shown. */
-  const gone = () => root !== props.root || base !== diffBase.value || !paths.value.includes(path)
+  const number = (asks.get(path) ?? 0) + 1
+  asks.set(path, number)
+  return () => root !== props.root || base !== diffBase.value || asks.get(path) !== number || !paths.value.includes(path)
+}
+
+/** Many files with one call: git starts once for all of them, which takes most of the time. */
+async function loadGroup(group: string[]): Promise<void> {
+  const files = group.map((path) => ({ path, gone: ask(path) }))
+  const diffs = await api.files.diffs(props.root, group, diffBase.value).catch(() => {
+    grouped = false
+    return null
+  })
+  let since = performance.now()
+  for (const [i, { path, gone }] of files.entries()) {
+    if (performance.now() - since > SLICE_MS) {
+      await new Promise((resolve) => setTimeout(resolve))
+      since = performance.now()
+    }
+    if (gone()) continue
+    const diff = diffs?.[i]
+    if (!diff) alone.add(path)
+    else await load(path, diff, gone)
+  }
+}
+
+async function load(path: string, known?: FileDiff, gone = ask(path)): Promise<void> {
+  const root = props.root
+  const base = diffBase.value
   try {
-    const diff = await api.files.diff(root, path, false, base)
+    const diff = known ?? (await api.files.diff(root, path, false, base))
     if (gone()) return
     const mode = diffMode(diff, decorations.value.file(path)?.status)
     const hash = diffHash(diff)
     const before = entries.get(path)
     // Unchanged: nothing is drawn or highlighted again.
     if (before?.hash === hash && before.mode === mode) return
+    // Its whole diff is to be read as well (below), which would hold up the rest of its group.
+    if (known && before?.whole) return void alone.add(path)
     const parsed = diffLines(diff, mode)
     const inFile = mode === 'diff' && !!diff.patch && !diff.tooLarge && !!languageOf(path)
     // A file highlighted in its whole already waits for the new one, so its colours don't flash.
@@ -317,6 +381,7 @@ watch(
     if (before && (root !== before[0] || base !== before[1])) {
       entries.clear()
       queue.clear()
+      alone.clear()
       wholeQueue.clear()
       readingWhole.clear()
     }
@@ -327,7 +392,7 @@ watch(
     }
     const now = new Set(paths.value)
     for (const path of entries.keys()) if (!now.has(path)) entries.delete(path)
-    for (const path of queue) if (!now.has(path)) queue.delete(path)
+    for (const from of [queue, alone]) for (const path of from) if (!now.has(path)) from.delete(path)
     for (const path of paths.value) if (!entries.has(path)) queue.add(path)
     pump()
   },
@@ -384,6 +449,7 @@ onBeforeUnmount(() => {
   if (reloadTimer) clearTimeout(reloadTimer)
   for (const unpin of pins.values()) unpin()
   queue.clear()
+  alone.clear()
   wholeQueue.clear()
 })
 
@@ -704,6 +770,7 @@ const stuck = computed(() => {
 watch(
   () => visible.value.blocks,
   (blocks) => {
+    inSight = blocks.map(({ path }) => path)
     wholeQueue.clear()
     for (const { path, entry, collapsed } of blocks) if (entry?.wantsWhole && !collapsed && !readingWhole.has(path)) wholeQueue.add(path)
     if (wholeQueue.size > 0) pump()

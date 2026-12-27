@@ -17,12 +17,16 @@ import type { PullRequestList } from './pull-requests'
 type Unsubscribe = () => void
 
 /** Channels of the file panel (see main/files/files-ipc.ts). */
+/** The most files `files.diffs` answers at once. */
+export const MAX_DIFF_GROUP = 40
+
 export const FilesInvoke = {
   list: 'files:list',
   status: 'files:status',
   searchList: 'files:search-list',
   watch: 'files:watch',
   diff: 'files:diff',
+  diffs: 'files:diffs',
   reviewBase: 'files:review-base',
   create: 'files:create',
   rename: 'files:rename',
@@ -98,6 +102,11 @@ export interface FilesApi {
    * them. With `base` (a commit's hash, see `reviewBase`) its changes since that commit.
    */
   diff(root: string, path: string, full: boolean, base?: string | null): Promise<FileDiff>
+  /**
+   * What `diff` gives for each of a group of files (at most `MAX_DIFF_GROUP`), without the whole file,
+   * in one go; null for a file to be asked with `diff` itself. A device with an older Nexa has no such call.
+   */
+  diffs(root: string, paths: string[], base?: string | null): Promise<(FileDiff | null)[]>
   /** Where the work of the folder's branch started, with its commits and changed files since; null without. */
   reviewBase(root: string): Promise<ReviewBase | null>
   /** Makes an empty file or a folder (`dir`) at `path` of an open tree; never over an entry that is there. */

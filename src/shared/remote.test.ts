@@ -56,6 +56,7 @@ describe('channelLevel', () => {
       FilesInvoke.searchList,
       FilesInvoke.watch,
       FilesInvoke.diff,
+      FilesInvoke.diffs,
       FilesInvoke.reviewBase,
       FilesInvoke.grep,
       FilesInvoke.history,
