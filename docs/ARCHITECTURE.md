@@ -986,7 +986,8 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Chats auch über ihre Schlagwörter.
 - **Artefakte** (`views/ArtifactsView.vue`, `ui.view = 'artifacts'`, Eintrag unter „Posteingang“): Claudes
   Artefakte des gewählten Accounts als Karten mit Vorschaubild, Suche und Filtern (`lib/artifacts.ts`).
-  `stores/artifacts.ts` hält Listen und Bilder, solange die App läuft, und fragt
+  `stores/artifacts.ts` hält Listen und Bilder, solange die App läuft (die Listen auch für den nächsten
+  Start, `nexa.artifacts` im `localStorage`: sie zeigen sich, bis claude.ai geantwortet hat), und fragt
   `SessionService.artifactChats` nach dem Chat jedes Artefakts (liest jeden gespeicherten Chat einmal, bis
   er sich ändert). Ein Klick öffnet den Chat und das Artefakt in dessen Browser-Panel (ein Tab, der es
   schon zeigt, wird wiederverwendet), ohne Chat im Standardbrowser. Das Menü einer Karte benennt eigene
@@ -998,6 +999,10 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   (`ScheduledTaskDialog`, `scheduled.dialog`) hat unter den Anweisungen CLI, Account, Freigaben und Modell
   wie der Composer, dazu Projekt, Zeitplan mit Vorschau des nächsten Laufs, erweiterte Einstellungen und
   die letzten Läufe. `stores/scheduled.ts` hält die Liste aktuell (`event:scheduled-changed`).
+- **Seitenleiste bei vielen Chats**: Main schickt bei jeder Änderung die ganze Chat-Liste. `keepSame`
+  (`lib/kept-identity.ts`) behält die Einträge, die gleich geblieben sind, `projectEntries`
+  (`lib/session-tree.ts`) den Baum jedes Projekts ohne Änderung: Neu gezeichnet wird nur, woran sich etwas
+  geändert hat. Das Kontextmenü einer Zeile entsteht erst mit dem ersten Rechtsklick (`MenuAt`).
 - **Andere Geräte** (Remote Control, nur mit gekoppeltem Server): In der Seitenleiste stehen unter den
   eigenen Projekten die bestätigten anderen Geräte (`SidebarDevice`), jedes mit seinen Projekten und Chats
   in derselben `SidebarTree` wie dieses, mit Anheften, Umbenennen, Verschieben und Ordnen. Ihr Chat und
@@ -1092,7 +1097,9 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   erscheinen.
 - **Dateien und Aktivität** (`components/files/*`, aus dem Claude Manager): `FileTreePanel` links im Chat,
   `DiffView`/`ChangesView` über dem ganzen Verlauf samt Eingabefeld (das nur unsichtbar wird, sein Entwurf
-  bleibt). Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
+  bleibt). Beide zeichnen nur, was in Sicht ist, wie der Baum (`useRowWindow`). `ChangesView` liest zu jeder
+  Datei die Änderungen, die ganze Datei (für die Farben im Zusammenhang) erst, wenn sie in Sicht kommt.
+  Zurück zum Chat geht es mit „Schließen“ (`ViewCloseButton`) oder Esc; Text, der ins Eingabefeld
   kommt (Erwähnung aus dem Baum, Review-Kommentare), schließt die Ansicht ebenfalls. Die Auswahl im Baum
   folgt der gezeigten Datei und geht mit ihr. Offen ist das Panel je Chat wie das Terminal
   (`stores/file-panels.ts`, über Neustarts in localStorage, beim Speichern frisch gelesen, weil auch das
