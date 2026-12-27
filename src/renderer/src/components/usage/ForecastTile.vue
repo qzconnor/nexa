@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useIntervalFn } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { PROVIDERS } from '@shared/providers'
 import type { ForecastHorizon, UsageWindow } from '@shared/types'
@@ -8,6 +7,7 @@ import { HORIZONS, windowLengthMs } from '@shared/usage-forecast'
 import type { UsageWindowHistory } from '@shared/usage-stats'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useClock } from '@/composables/useClock'
+import { useVisibleInterval } from '@/composables/useVisibleInterval'
 import { formatAhead, formatReset, formatSpan } from '@/lib/format'
 import { clampPercent } from '@/lib/usage'
 import { RELIABILITY_LABELS, ratePerHourText, TREND_LABELS, windowId } from '@/lib/usage-tiles'
@@ -106,7 +106,7 @@ watch(() => chosen.value?.id, () => {
 watch(() => chosen.value?.window.forecast?.at ?? chosen.value?.window.usedPercent, (next, before) => {
   if (before !== undefined && next !== before) void load()
 })
-useIntervalFn(() => void load(), RELOAD_MS)
+useVisibleInterval(() => void load(), RELOAD_MS)
 
 const scenarios = computed<Scenario[]>(() => props.tile.scenarios ?? ['adaptive', 'current', 'usual', 'range'])
 function toggleScenario(id: Scenario): void {

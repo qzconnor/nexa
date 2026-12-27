@@ -456,17 +456,11 @@ export function weekHours(records: readonly UsageRecord[], def: MetricDef): numb
   return cells.map((day) => day.map((cell) => (cell.length ? (def.value(cell) ?? 0) : 0)))
 }
 
-/** The tokens of the records by source (estimated), for the tree; categories in `hidden` left out. */
-export function sourceEntries(records: readonly UsageRecord[], hidden: readonly string[] = []): SourceEntry[] {
+/** The tokens of the records by source (estimated), for the tree. */
+export function sourceEntries(records: readonly UsageRecord[]): SourceEntry[] {
   const totals = new Map<string, number>()
-  for (const r of records) for (const [key, tokens] of Object.entries(r.sources)) totals.set(key, (totals.get(key) ?? 0) + tokens)
-  const out: SourceEntry[] = []
-  for (const [key, tokens] of totals) {
-    const path = sourcePath(key)
-    if (hidden.includes(path[0]!)) continue
-    out.push({ path, tokens, basis: 'estimated' })
-  }
-  return out
+  for (const r of records) for (const key in r.sources) totals.set(key, (totals.get(key) ?? 0) + r.sources[key]!)
+  return [...totals].map(([key, tokens]) => ({ path: sourcePath(key), tokens, basis: 'estimated' }))
 }
 
 /** How a value changed against the one compared with, in percent; null where that tells nothing. */

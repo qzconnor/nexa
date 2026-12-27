@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useIntervalFn } from '@vueuse/core'
 import { CheckIcon, ChevronDownIcon, CopyPlusIcon, LayoutGridIcon, PencilIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, Trash2Icon, XIcon } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { DIMENSIONS } from '@shared/usage-dashboard'
@@ -21,6 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { useVisibleInterval } from '@/composables/useVisibleInterval'
 import { formatRelative } from '@/lib/format'
 import { compactNumber, DIMENSION_LABELS } from '@/lib/usage-metrics'
 import { FILTER_KEYS } from '@/lib/usage-tiles'
@@ -45,7 +45,7 @@ onMounted(async () => {
   if (!first) void store.refresh()
 })
 // Turns end while the page is open: now and then the records anew.
-useIntervalFn(() => void store.refresh(), RELOAD_MS)
+useVisibleInterval(() => void store.refresh(), RELOAD_MS)
 
 const MODES = [
   { value: 'absolute', label: 'Absolut' },

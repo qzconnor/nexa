@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useIntervalFn } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { PROVIDERS } from '@shared/providers'
 import type { TileConfig } from '@shared/usage-dashboard'
@@ -7,6 +6,7 @@ import type { SourceNode, UsageContext } from '@shared/usage-stats'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatActions } from '@/composables/useChatActions'
+import { useVisibleInterval } from '@/composables/useVisibleInterval'
 import { formatRelative } from '@/lib/format'
 import { formatMetric, formatShare } from '@/lib/usage-metrics'
 import { categoryColor } from '@/lib/usage-tiles'
@@ -68,7 +68,7 @@ watch(chatId, () => {
 watch(() => meta.value?.updatedAt, (now, before) => {
   if (before !== undefined && now !== before) void load()
 })
-useIntervalFn(() => void load(), RELOAD_MS)
+useVisibleInterval(() => void load(), RELOAD_MS)
 
 const used = computed(() => context.value?.used ?? 0)
 const windowSize = computed(() => context.value?.window ?? 0)
