@@ -3,6 +3,7 @@ import { toast } from 'vue-sonner'
 import { isUnread, type ChatItem, type InteractionResponse, type SessionEvent, type SessionRuntime, type UserItem } from '@shared/chat'
 import { SESSIONS_OLDER, type RemoteItems } from '@shared/remote'
 import type { SendInput, SessionCreateInput, SessionMeta, SessionMoveInput, SessionRemoveResult, SessionUpdateInput } from '@shared/types'
+import { keepSame, keepSet } from '@/lib/kept-identity'
 import { chatKey } from '@/lib/session-tree'
 import { useAppStore } from './app'
 import { useChatWindowsStore } from './chat-windows'
@@ -86,7 +87,7 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
    * Chats that finished a turn no window of any device has shown since (`isUnread`, kept by the device
    * the chat is on); the one on screen here is being read.
    */
-  const unread = computed(() => new Set(metas.value.filter((m) => m.id !== activeId.value && isUnread(m)).map((m) => m.id)))
+  const unread = computed<Set<string>>((old) => keepSet(old, new Set(metas.value.filter((m) => m.id !== activeId.value && isUnread(m)).map((m) => m.id))))
   // The chat on screen, in a window in front, is read: said once per finished turn. In a window in the
   // background it waits until the window comes to the front, so the phone's inbox still shows it.
   const app = useAppStore()
@@ -171,13 +172,13 @@ export const useSessionsStore = scopedStore('sessions', (device) => {
   /** The list and what runs; again after another device lost track (Remote Control): its events start once. */
   async function load(): Promise<void> {
     const [list, current] = await Promise.all([api.sessions.list(), api.sessions.runtimes()])
-    all.value = list
+    all.value = keepSame(all.value, list)
     for (const [id, state] of Object.entries(current)) if (!runtimes.has(id) || device) runtimes.set(id, state)
     // What ran and stopped meanwhile isn't in `current`: idle.
     if (device) for (const id of [...runtimes.keys()]) if (!(id in current)) runtimes.delete(id)
     if (listening) return
     listening = true
-    api.sessions.onChanged((next) => (all.value = next))
+    api.sessions.onChanged((next) => (all.value = keepSame(all.value, next)))
     api.sessions.onEvent(onEvent)
   }
 

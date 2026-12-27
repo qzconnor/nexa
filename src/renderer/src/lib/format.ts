@@ -4,8 +4,11 @@ const clock = new Intl.DateTimeFormat('de', { hour: '2-digit', minute: '2-digit'
 const weekdayClock = new Intl.DateTimeFormat('de', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const weekdayDate = new Intl.DateTimeFormat('de', { weekday: 'long', day: 'numeric', month: 'long' })
 const weekdayDateYear = new Intl.DateTimeFormat('de', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const dayMonth = new Intl.DateTimeFormat('de', { day: '2-digit', month: '2-digit' })
 const integer = new Intl.NumberFormat('de')
 const oneDecimal = new Intl.NumberFormat('de', { maximumFractionDigits: 1 })
+const twoDecimals = new Intl.NumberFormat('de', { maximumFractionDigits: 2 })
+const noDecimal = new Intl.NumberFormat('de', { maximumFractionDigits: 0 })
 
 function startOfDay(ms: number): number {
   const d = new Date(ms)
@@ -36,14 +39,14 @@ export function formatAge(ms: number, now = Date.now()): string {
   if (hours < 24) return `${hours} Std.`
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days} T.`
-  return new Date(ms).toLocaleDateString('de', { day: '2-digit', month: '2-digit' })
+  return dayMonth.format(ms)
 }
 
 /** 950 ms, 4,2 s, 3 Min. 12 s, 1 Std. 4 Min. */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`
   const seconds = ms / 1000
-  if (seconds < 60) return `${seconds.toLocaleString('de', { maximumFractionDigits: seconds < 10 ? 1 : 0 })} s`
+  if (seconds < 60) return `${(seconds < 10 ? oneDecimal : noDecimal).format(seconds)} s`
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes} Min. ${Math.floor(seconds % 60)} s`
   return `${Math.floor(minutes / 60)} Std. ${minutes % 60} Min.`
@@ -52,8 +55,8 @@ export function formatDuration(ms: number): string {
 /** 1.234, 12,3 k, 1,2 M */
 export function formatTokens(n: number): string {
   if (n < 10_000) return integer.format(n)
-  if (n < 1_000_000) return `${(n / 1000).toLocaleString('de', { maximumFractionDigits: 1 })} k`
-  return `${(n / 1_000_000).toLocaleString('de', { maximumFractionDigits: 2 })} M`
+  if (n < 1_000_000) return `${oneDecimal.format(n / 1000)} k`
+  return `${twoDecimals.format(n / 1_000_000)} M`
 }
 
 export function formatClock(ms: number): string {

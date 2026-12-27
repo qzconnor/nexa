@@ -34,6 +34,39 @@ export interface ProjectEntry {
   tree: ProjectTree
 }
 
+/** A project's entry with what it was made of. */
+export interface CachedEntry {
+  path: string
+  chats: readonly SessionMeta[]
+  entry: ProjectEntry
+}
+
+/**
+ * Every project with those of its chats (not archived) that `shows` leaves. `cache` keeps the entries
+ * from one time to the next: a project nothing changed in comes back as the same object, so of a long
+ * sidebar only the project whose chat changed renders again.
+ */
+export function projectEntries(
+  projects: readonly Project[],
+  sessions: readonly SessionMeta[],
+  shows: ((meta: SessionMeta) => boolean) | null,
+  cache: Map<string, CachedEntry>,
+): ProjectEntry[] {
+  const byProject = new Map<string, SessionMeta[]>(projects.map((p) => [p.id, []]))
+  for (const meta of sessions) if (!meta.archived && (!shows || shows(meta))) byProject.get(meta.projectId)?.push(meta)
+  for (const id of cache.keys()) if (!byProject.has(id)) cache.delete(id)
+  return projects.map((project) => {
+    const { id, path } = project
+    const chats = byProject.get(id)!
+    const had = cache.get(id)
+    if (had && had.entry.project === project && had.path === path && had.chats.length === chats.length && had.chats.every((m, i) => m === chats[i]))
+      return had.entry
+    const entry: ProjectEntry = { project, count: chats.length, tree: projectTree(id, path, chats) }
+    cache.set(id, { path, chats, entry })
+    return entry
+  })
+}
+
 /** A project of a separator nested by its folder (shared/project-tree.ts), with its entry. */
 export interface NestedEntry {
   id: string

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { subfolderSegments } from '@shared/folders'
 import { projectsOf, type ProjectGroupNode } from '@shared/project-tree'
 import type { SessionMeta } from '@shared/types'
+import MenuAt from '@/components/common/MenuAt.vue'
 import { Button } from '@/components/ui/button'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { attempt } from '@/lib/errors'
@@ -30,6 +31,8 @@ const ui = useUiStore()
 /** Another device's: its folders can't be picked or opened from here. */
 const device = useDevice()
 
+/** Where the right-click was; from then on the row has its menu. */
+const menuAt = shallowRef<{ x: number; y: number } | null>(null)
 const fold = useSidebarFold()
 /** Saved per device and folder; open until folded. */
 const savedKey = computed(() => `${device ?? ''}\n${props.node.key}`)
@@ -59,65 +62,66 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
 
 <template>
   <div data-list-group class="flex flex-col">
-    <ContextMenu>
-      <ContextMenuTrigger as-child>
-        <div data-drag-row draggable="true" class="group/pgroup flex items-center rounded-lg hover:bg-sidebar-accent/60">
-          <button
-            type="button"
-            data-list-row
-            :aria-expanded="open"
-            class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
-            :title="node.path"
-            @click="toggle"
-          >
-            <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
-            <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
-            <span class="truncate">{{ node.name }}</span>
-            <SidebarGroupState v-if="!open" :chats="subtree.chats" class="ml-auto" />
-          </button>
-          <!-- Folded, the number of chats below; on hover in its place the button for a new one. -->
-          <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
-            <span v-if="!open && subtree.count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/pgroup:opacity-0">
-              {{ subtree.count }}
-            </span>
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  class="absolute inset-0 opacity-0 group-hover/pgroup:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                  :aria-label="`Neuer Chat in ${node.name}`"
-                >
-                  <PlusIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" class="w-60">
-                <DropdownMenuLabel class="text-xs text-muted-foreground">Neuer Chat in</DropdownMenuLabel>
-                <DropdownMenuItem v-for="item in inside" :key="item.project.id" @select="newChat(item.project.id)">
-                  <span class="truncate">{{ item.project.name }}</span>
-                  <span v-if="item.where !== item.project.name" class="ml-auto truncate pl-2 text-xs text-muted-foreground">{{ item.where }}</span>
-                </DropdownMenuItem>
-                <template v-if="!device">
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem @select="projectHere"><FolderPlusIcon /> Projekt für Unterordner …</DropdownMenuItem>
-                </template>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </span>
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent class="w-60">
-        <ContextMenuLabel class="text-xs text-muted-foreground">Neuer Chat in</ContextMenuLabel>
-        <ContextMenuItem v-for="item in inside" :key="item.project.id" @select="newChat(item.project.id)">
-          <PlusIcon /> <span class="truncate">{{ item.project.name }}</span>
-        </ContextMenuItem>
-        <template v-if="!device">
-          <ContextMenuSeparator />
-          <ContextMenuItem @select="projectHere"><FolderPlusIcon /> Projekt für Unterordner …</ContextMenuItem>
-          <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
-        </template>
-      </ContextMenuContent>
-    </ContextMenu>
+    <div
+      data-drag-row
+      draggable="true"
+      class="group/pgroup pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
+    >
+      <button
+        type="button"
+        data-list-row
+        :aria-expanded="open"
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
+        :title="node.path"
+        @click="toggle"
+      >
+        <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
+        <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
+        <span class="truncate">{{ node.name }}</span>
+        <SidebarGroupState v-if="!open" :chats="subtree.chats" class="ml-auto" />
+      </button>
+      <!-- Folded, the number of chats below; on hover in its place the button for a new one. -->
+      <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
+        <span v-if="!open && subtree.count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/pgroup:opacity-0">
+          {{ subtree.count }}
+        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              class="absolute inset-0 opacity-0 group-hover/pgroup:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+              :aria-label="`Neuer Chat in ${node.name}`"
+            >
+              <PlusIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" class="w-60">
+            <DropdownMenuLabel class="text-xs text-muted-foreground">Neuer Chat in</DropdownMenuLabel>
+            <DropdownMenuItem v-for="item in inside" :key="item.project.id" @select="newChat(item.project.id)">
+              <span class="truncate">{{ item.project.name }}</span>
+              <span v-if="item.where !== item.project.name" class="ml-auto truncate pl-2 text-xs text-muted-foreground">{{ item.where }}</span>
+            </DropdownMenuItem>
+            <template v-if="!device">
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @select="projectHere"><FolderPlusIcon /> Projekt für Unterordner …</DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </div>
+    <MenuAt v-if="menuAt" :at="menuAt" class="w-60">
+      <ContextMenuLabel class="text-xs text-muted-foreground">Neuer Chat in</ContextMenuLabel>
+      <ContextMenuItem v-for="item in inside" :key="item.project.id" @select="newChat(item.project.id)">
+        <PlusIcon /> <span class="truncate">{{ item.project.name }}</span>
+      </ContextMenuItem>
+      <template v-if="!device">
+        <ContextMenuSeparator />
+        <ContextMenuItem @select="projectHere"><FolderPlusIcon /> Projekt für Unterordner …</ContextMenuItem>
+        <ContextMenuItem @select="openFolder"><FolderOpenIcon /> Ordner öffnen</ContextMenuItem>
+      </template>
+    </MenuAt>
 
     <div v-if="open" class="flex flex-col gap-px pl-5">
       <slot />

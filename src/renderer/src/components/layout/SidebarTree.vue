@@ -14,7 +14,7 @@ import { provideSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { isLive } from '@/lib/chat-state'
 import { attempt } from '@/lib/errors'
-import { chatsIn, foldersOf, nestEntries, projectTree, type ProjectEntry, type ProjectNode } from '@/lib/session-tree'
+import { chatsIn, foldersOf, nestEntries, projectEntries, projectTree, type CachedEntry, type ProjectEntry, type ProjectNode } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
 import { useDevice } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
@@ -70,14 +70,10 @@ const sectionOpen = (section: ProjectSection) => fold.isOpen('section', section.
 const toggleSection = (section: ProjectSection) =>
   fold.toggle('section', section.id, () => void attempt(() => projects.updateSection(section.id, { collapsed: !section.collapsed })))
 
+const entryCache = new Map<string, CachedEntry>()
 /** Every separator with its projects and their chats, in the folders they work in (lib/session-tree.ts). */
 const groups = computed<SectionGroup[]>(() => {
-  const entries = projects.projects
-    .map((project): ProjectEntry => {
-      const chats = sessions.byProject(project.id)
-      const list = filtered.value ? chats.filter(shows) : chats
-      return { project, count: list.length, tree: projectTree(project.id, project.path, list) }
-    })
+  const entries = projectEntries(projects.projects, sessions.metas, filtered.value ? shows : null, entryCache)
     // Filtered, a project without a chat the filter leaves is left out, as the other chats are.
     .filter((e) => !filtered.value || e.count)
   const all = projects.sections.map((section): SectionGroup => {

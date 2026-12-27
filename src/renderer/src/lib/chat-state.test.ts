@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionRuntime } from '@shared/chat'
-import type { SessionMeta } from '@shared/types'
-import { chatCounts, groupState, isLive } from './chat-state'
+import { groupState, isLive, liveCount } from './chat-state'
 
 describe('isLive', () => {
   it('counts a chat whose CLI is up, also while it waits for the next prompt', () => {
@@ -21,21 +20,17 @@ describe('isLive', () => {
   })
 })
 
-describe('chatCounts', () => {
-  const chat = (id: string) => ({ id }) as SessionMeta
-  const runtimes: Record<string, SessionRuntime> = {
-    a: { status: 'running', connected: true },
-    b: { status: 'idle', connected: true },
-    c: { status: 'stopped', connected: false },
-  }
-  const runtime = (id: string): SessionRuntime => runtimes[id] ?? { status: 'idle', connected: false }
+describe('liveCount', () => {
+  const runtimes = new Map<string, SessionRuntime>([
+    ['a', { status: 'running', connected: true }],
+    ['b', { status: 'idle', connected: true }],
+    ['c', { status: 'stopped', connected: false }],
+    ['archived', { status: 'running', connected: true }],
+  ])
 
-  it('counts every chat and those that run, idle ones whose CLI is up too', () => {
-    expect(chatCounts([chat('a'), chat('b'), chat('c'), chat('d')], runtime)).toEqual({ all: 4, live: 2 })
-  })
-
-  it('is zero without chats', () => {
-    expect(chatCounts([], runtime)).toEqual({ all: 0, live: 0 })
+  it('counts those that run, idle ones whose CLI is up too, but none that is not listed', () => {
+    expect(liveCount(new Set(['a', 'b', 'c', 'd']), runtimes)).toBe(2)
+    expect(liveCount(new Set(), runtimes)).toBe(0)
   })
 })
 
