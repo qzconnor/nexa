@@ -30,7 +30,7 @@ const emit = defineEmits<{ configure: []; remove: []; drag: [event: PointerEvent
         v-if="editing"
         type="button"
         class="-ml-1.5 flex size-6 cursor-grab touch-none items-center justify-center rounded text-muted-foreground hover:bg-muted active:cursor-grabbing"
-        aria-label="Kachel verschieben"
+        aria-label="Kachel verschieben" v-tooltip="'Kachel verschieben'"
         @pointerdown.prevent="emit('drag', $event)"
       >
         <GripVerticalIcon class="size-4" />
@@ -39,7 +39,7 @@ const emit = defineEmits<{ configure: []; remove: []; drag: [event: PointerEvent
       <slot name="actions" />
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
-          <Button variant="ghost" size="icon-sm" class="-mr-1.5 size-7 text-muted-foreground opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label="Kachel-Menü">
+          <Button variant="ghost" size="icon-sm" class="-mr-1.5 size-7 text-muted-foreground opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" aria-label="Kachel-Menü" v-tooltip="'Kachel-Menü'">
             <MoreHorizontalIcon />
           </Button>
         </DropdownMenuTrigger>
@@ -57,7 +57,7 @@ const emit = defineEmits<{ configure: []; remove: []; drag: [event: PointerEvent
       v-if="editing"
       type="button"
       class="absolute right-0.5 bottom-0.5 flex size-5 cursor-nwse-resize touch-none items-end justify-end rounded-br-lg p-0.5 text-muted-foreground hover:text-foreground"
-      aria-label="Größe ändern"
+      aria-label="Größe ändern" v-tooltip="'Größe ändern'"
       @pointerdown.prevent="emit('resize', $event)"
     >
       <svg viewBox="0 0 10 10" class="size-3" aria-hidden="true"><path d="M9 3 3 9M9 6 6 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>

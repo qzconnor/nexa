@@ -106,7 +106,7 @@ watch(status, (state) => {
 <template>
   <div class="flex min-w-0 flex-col gap-2">
     <div class="flex min-w-0 items-start gap-3">
-      <code class="selectable line-clamp-3 min-w-0 flex-1 pt-0.5 font-mono text-[0.76rem] break-all text-muted-foreground" :title="command"
+      <code class="selectable line-clamp-3 min-w-0 flex-1 pt-0.5 font-mono text-3sm break-all text-muted-foreground" v-tooltip="command"
         ><span class="text-(--syn-comment) select-none">$ </span>{{ command }}</code
       >
       <div class="flex shrink-0 items-center gap-1">
@@ -121,7 +121,7 @@ watch(status, (state) => {
       </div>
     </div>
 
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.72rem] text-muted-foreground">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground">
       <span :class="cn(status === 'running' && 'text-shimmer', status === 'error' && 'text-destructive')">
         {{ STATE[status] }} {{ status === 'running' ? 'seit' : 'nach' }} {{ elapsed }}
       </span>
@@ -129,7 +129,7 @@ watch(status, (state) => {
       <span v-if="shell.shell?.background" class="rounded bg-muted px-1.5">Hintergrund</span>
       <span v-if="shell.byUser" class="rounded bg-muted px-1.5">{{ shell.title }}</span>
       <span v-if="agent" class="max-w-[16rem] truncate">von {{ agent.description || agent.agentType }}</span>
-      <span v-if="cwd" class="max-w-[18rem] truncate font-mono" :title="cwd">{{ shorten(cwd) }}</span>
+      <span v-if="cwd" class="max-w-[18rem] truncate font-mono" v-tooltip="cwd">{{ shorten(cwd) }}</span>
       <span v-if="asksCli && fetched?.truncated">nur das Ende der Ausgabe</span>
     </div>
 

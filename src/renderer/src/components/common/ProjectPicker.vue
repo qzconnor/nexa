@@ -98,7 +98,7 @@ const rowClass = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 
         <FolderIcon class="text-muted-foreground" />
         <span class="max-w-56 shrink-0 truncate">{{ project?.name ?? 'Projekt wählen' }}</span>
         <!-- Cut at the start: the folders next to the project tell it apart. -->
-        <span v-if="project" class="hidden max-w-48 min-w-0 truncate text-xs text-muted-foreground sm:inline" dir="rtl" :title="project.path">
+        <span v-if="project" class="hidden max-w-48 min-w-0 truncate text-xs text-muted-foreground sm:inline" dir="rtl" v-tooltip="project.path">
           <bdi dir="ltr">{{ place(project) }}</bdi>
         </span>
         <ChevronDownIcon class="opacity-60" />
@@ -123,7 +123,7 @@ const rowClass = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 
             <ListboxItem v-for="p in group.projects" :key="p.id" :value="p.id" :class="rowClass" @select.prevent="choose(p.id)">
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="truncate text-sm">{{ p.name }}</span>
-                <span class="truncate text-xs text-muted-foreground" dir="rtl" :title="p.path"><bdi dir="ltr">{{ place(p) }}</bdi></span>
+                <span class="truncate text-xs text-muted-foreground" dir="rtl" v-tooltip="p.path"><bdi dir="ltr">{{ place(p) }}</bdi></span>
               </span>
               <CheckIcon v-if="p.id === project?.id" class="size-4 shrink-0 text-muted-foreground" />
             </ListboxItem>

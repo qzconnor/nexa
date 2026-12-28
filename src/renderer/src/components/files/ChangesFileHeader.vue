@@ -48,7 +48,7 @@ const iconButton =
   >
     <button
       type="button"
-      :aria-label="collapsed ? `${name} aufklappen` : `${name} zuklappen`"
+      :aria-label="collapsed ? `${name} aufklappen` : `${name} zuklappen`" v-tooltip="collapsed ? `${name} aufklappen` : `${name} zuklappen`"
       :aria-expanded="!collapsed"
       :class="iconButton"
       @click.stop="emit('toggle')"
@@ -58,17 +58,17 @@ const iconButton =
     <component :is="icon.icon" :class="cn('size-[16px] shrink-0', icon.class)" />
     <span :class="cn('shrink-0 font-medium', state?.status === 'deleted' && 'line-through')" v-tooltip="absolute">{{ name }}</span>
     <span v-if="dir" class="min-w-0 truncate text-muted-foreground" v-tooltip="absolute">{{ dir }}</span>
-    <span v-if="notice" class="min-w-0 truncate text-muted-foreground/80" v-tooltip="notice">· {{ notice }}</span>
+    <span v-if="notice" class="min-w-0 truncate text-muted-foreground" v-tooltip="notice">· {{ notice }}</span>
     <span class="flex-1" />
-    <span v-if="seen === 'changed'" class="shrink-0 truncate text-[11px] text-warning">Geändert, seit gesehen</span>
+    <span v-if="seen === 'changed'" class="shrink-0 truncate text-3sm text-warning">Geändert, seit gesehen</span>
     <span
       v-if="state"
-      :class="cn('shrink-0 font-mono text-[11px] font-semibold', STATUS_CLASS[state.status])"
+      :class="cn('shrink-0 font-mono text-3sm font-semibold', STATUS_CLASS[state.status])"
       v-tooltip="STATUS_LABEL[state.status] + (state.staged ? ', vorgemerkt' : '')"
     >
       {{ STATUS_LETTER[state.status] }}
     </span>
-    <span v-if="added || removed" class="shrink-0 font-mono text-[11px] tabular-nums">
+    <span v-if="added || removed" class="shrink-0 font-mono text-3sm tabular-nums">
       <span v-if="added" class="text-success">+{{ added }}</span>
       <span v-if="added && removed">&nbsp;</span>
       <span v-if="removed" class="text-destructive">−{{ removed }}</span>
@@ -79,7 +79,7 @@ const iconButton =
       :aria-pressed="seen === 'yes'"
       :class="
         cn(
-          'ml-1 flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-[6px] text-[11px] text-muted-foreground ring-1 ring-foreground/12 transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
+          'ml-1 flex h-[22px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-[6px] text-3sm text-muted-foreground ring-1 ring-foreground/12 transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
           seen === 'yes' && 'bg-foreground/8 text-foreground',
         )
       "

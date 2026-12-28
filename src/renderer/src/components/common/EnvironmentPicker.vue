@@ -30,7 +30,7 @@ const rowClass = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
-      <Button variant="outline" size="sm" class="min-w-0 shrink-0 gap-2 bg-card/60" :title="environment ? `Chats laufen in WSL (${environment})` : 'Chats laufen auf diesem Computer'">
+      <Button variant="outline" size="sm" class="min-w-0 shrink-0 gap-2 bg-card/60" v-tooltip="environment ? `Chats laufen in WSL (${environment})` : 'Chats laufen auf diesem Computer'">
         <SquareTerminalIcon v-if="environment" class="text-muted-foreground" />
         <LaptopIcon v-else class="text-muted-foreground" />
         <span class="max-w-40 truncate">{{ environment ? `WSL · ${environment}` : 'Dieser Computer' }}</span>

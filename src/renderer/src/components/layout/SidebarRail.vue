@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { SettingsIcon, SquarePenIcon } from '@lucide/vue'
 import { computed } from 'vue'
-import { SHORTCUTS } from '@shared/shortcuts'
 import type { SessionMeta } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { useChatActions } from '@/composables/useChatActions'
 import { useSidebarNav } from '@/composables/useSidebarNav'
 import { chatKey, orderPinned } from '@/lib/session-tree'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
 import { useDevicesStore } from '@/stores/devices'
 import { useProjectsStore } from '@/stores/projects'
@@ -24,6 +24,7 @@ import SidebarRailChat from './SidebarRailChat.vue'
 const ui = useUiStore()
 const devices = useDevicesStore()
 const nav = useSidebarNav()
+const { withKeys } = useShortcutKeys()
 
 interface RailChat {
   key: string
@@ -56,7 +57,7 @@ const groups = computed(() => [chats.value.pinned, chats.value.others].filter((g
       :class="cn('bg-card/60', nav.onStartPage.value && 'bg-sidebar-accent dark:bg-sidebar-accent')"
       aria-label="Neuer Chat"
       :aria-current="nav.onStartPage.value ? 'page' : undefined"
-      v-tooltip.right="`Neuer Chat (${SHORTCUTS.newChat.keys})`"
+      v-tooltip.right="withKeys('Neuer Chat', 'newChat')"
       @click="nav.newChat"
     >
       <SquarePenIcon />
@@ -74,7 +75,7 @@ const groups = computed(() => [chats.value.pinned, chats.value.others].filter((g
     >
       <component :is="page.icon" />
       <span v-if="page.waiting" class="pulse-ring absolute top-1 right-1 size-2 rounded-full bg-warning" />
-      <span v-else-if="page.count" class="absolute top-0 right-0.5 text-[0.6rem] tabular-nums">{{ page.count }}</span>
+      <span v-else-if="page.count" class="absolute top-0 right-0.5 text-2xs tabular-nums">{{ page.count }}</span>
     </Button>
     <!-- The marks on the chats' corners reach over their edge: the padding keeps the scrolling box from cutting them. -->
     <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-1 [scrollbar-width:none]">
@@ -90,7 +91,7 @@ const groups = computed(() => [chats.value.pinned, chats.value.others].filter((g
       size="icon"
       :class="cn('relative', ui.settingsOpen && 'bg-sidebar-accent')"
       aria-label="Einstellungen"
-      v-tooltip.right="nav.settingsHint.value ?? `Einstellungen (${SHORTCUTS.settings.keys})`"
+      v-tooltip.right="nav.settingsHint.value ?? withKeys('Einstellungen', 'settings')"
       @click="nav.openSettings"
     >
       <SettingsIcon />

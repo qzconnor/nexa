@@ -37,14 +37,14 @@ watch(shown, () => {
     ref="pre"
     :class="
       cn(
-        'selectable h-full overflow-auto rounded-lg border bg-(--code-bg) px-3 py-2 font-mono text-[0.75rem] leading-relaxed break-words whitespace-pre-wrap text-(--code-fg)',
+        'selectable h-full overflow-auto rounded-lg border bg-(--code-bg) px-3 py-2 font-mono text-3sm leading-relaxed break-words whitespace-pre-wrap text-(--code-fg)',
         failed && 'border-destructive/40',
       )
     "
     @scroll="onScroll"
     >{{ shown }}</pre
   >
-  <div v-else class="flex h-full items-center justify-center rounded-lg border border-dashed px-3 text-center text-[0.8rem] text-muted-foreground">
+  <div v-else class="flex h-full items-center justify-center rounded-lg border border-dashed px-3 text-center text-3sm text-muted-foreground">
     <slot />
   </div>
 </template>

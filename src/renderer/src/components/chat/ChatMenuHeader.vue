@@ -12,11 +12,11 @@ defineProps<{ ts: number; after?: string }>()
 
 <template>
   <ContextMenuLabel class="flex flex-col gap-1 px-2 pt-1.5 pb-1.5 font-normal">
-    <span class="flex items-center gap-1.5 text-[0.8rem] font-medium text-foreground tabular-nums">
+    <span class="flex items-center gap-1.5 text-3sm font-medium text-foreground tabular-nums">
       <ClockIcon class="size-3.5 shrink-0 text-muted-foreground" />
       {{ formatDay(ts) }} · {{ formatClock(ts) }}<template v-if="after"> · {{ after }}</template>
     </span>
-    <span class="flex min-w-0 items-center gap-1.5 text-[0.72rem] text-muted-foreground">
+    <span class="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
       <slot />
     </span>
   </ContextMenuLabel>

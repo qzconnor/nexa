@@ -1,6 +1,6 @@
 import { toast } from 'vue-sonner'
 import type { Ref } from 'vue'
-import type { ChatItem, ToolItem } from '@shared/chat'
+import type { ChatItem, ToolItem, UserItem } from '@shared/chat'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
 import type { SessionMeta, SessionUpdateInput } from '@shared/types'
 import { dirFromArg, matchEffort, matchModel, type AppCommand } from '@/lib/chat-commands'
@@ -183,6 +183,13 @@ export function useChatCommands(options: {
     await sideQuestions.ask(sideQuestionKey(device, meta.id), question, () => api.sessions.sideQuestion(meta.id, question))
   }
 
+  /** `/save-template [Name]`: the last prompt the user wrote here, in the dialog to change first. */
+  function saveTemplate(name: string): void {
+    const last = options.items.value.findLast((i): i is UserItem => i.kind === 'user' && !i.from && !i.parentId && !!i.text.trim())
+    if (!last) return void toast('Noch kein Prompt in diesem Chat')
+    ui.templateRequest = { edit: null, template: { name, text: last.text } }
+  }
+
   async function run(command: AppCommand, args: string): Promise<void> {
     const meta = options.meta.value
     if (!meta) return
@@ -236,6 +243,10 @@ export function useChatCommands(options: {
         return ui.openSettings('usage')
       case 'login':
         return ui.openSettings('accounts')
+      case 'templates':
+        return ui.openSettings('chat', 'chat.templates')
+      case 'save-template':
+        return saveTemplate(args)
       case 'settings':
         return ui.openSettings()
       case 'theme':

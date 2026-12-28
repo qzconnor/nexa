@@ -28,7 +28,7 @@ function title(day: number, hour: number, value: number): string {
       <BasisMark :basis="def.basis(store.records)" />
     </div>
     <p v-if="!max" class="m-auto text-sm text-muted-foreground">Keine Turns im Zeitraum.</p>
-    <div v-else class="grid min-h-0 flex-1 grid-cols-[auto_repeat(24,minmax(0,1fr))] grid-rows-[repeat(7,minmax(0,1fr))_auto] gap-0.5 text-[10px] text-muted-foreground">
+    <div v-else class="grid min-h-0 flex-1 grid-cols-[auto_repeat(24,minmax(0,1fr))] grid-rows-[repeat(7,minmax(0,1fr))_auto] gap-0.5 text-2xs text-muted-foreground">
       <template v-for="(row, day) in cells" :key="day">
         <span class="flex items-center pr-1.5">{{ DAYS[day] }}</span>
         <span

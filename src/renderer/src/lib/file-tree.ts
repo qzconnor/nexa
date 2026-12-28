@@ -98,7 +98,7 @@ export function flattenTree(source: TreeSource): TreeRow[] {
     if (!listing) {
       const error = source.errors.get(dir)
       // The folder itself shows what happened with the tree's folder.
-      if (dir) rows.push({ kind: 'message', path: `${dir}/\0message`, depth, text: error ?? 'Wird geladen…', error: !!error })
+      if (dir) rows.push({ kind: 'message', path: `${dir}/\0message`, depth, text: error ?? 'Wird geladen …', error: !!error })
       return
     }
     for (const entry of listing.entries) {

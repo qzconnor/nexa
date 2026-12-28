@@ -25,6 +25,7 @@ import SettingsDevices from './SettingsDevices.vue'
 import SettingsGeneral from './SettingsGeneral.vue'
 import SettingsNotifications from './SettingsNotifications.vue'
 import SettingsProviders from './SettingsProviders.vue'
+import SettingsShortcuts from './SettingsShortcuts.vue'
 import SettingsTools from './SettingsTools.vue'
 import SettingsUpdates from './SettingsUpdates.vue'
 import SettingsUsage from './SettingsUsage.vue'
@@ -67,6 +68,7 @@ const SECTIONS: Section[] = [
     page: SettingsCliConfig,
   },
   { id: 'chat', label: 'Chat', description: 'Verlauf, Prozesse, Eingabe, Spracheingabe und Löschen', icon: SETTINGS_ICONS.chat, page: SettingsChat },
+  { id: 'shortcuts', label: 'Tastenkürzel', description: 'Die Kürzel der App, mit eigenen Tasten', icon: SETTINGS_ICONS.shortcuts, page: SettingsShortcuts },
   {
     id: 'tools',
     label: 'Nexa-Werkzeuge',
@@ -198,7 +200,7 @@ function onOpen(event: Event): void {
 
 /** Escape clears the search first; while a dialog is open on top (theme editor, account, question), it belongs to it. */
 function onEscape(event: KeyboardEvent): void {
-  if (ui.themeEditorRequest || ui.confirmState?.open || ui.settingsImport || accounts.formRequest || accounts.loginId) {
+  if (ui.themeEditorRequest || ui.templateRequest || ui.confirmState?.open || ui.settingsImport || accounts.formRequest || accounts.loginId) {
     event.preventDefault()
     return
   }
@@ -247,7 +249,7 @@ function onSearchEnter(): void {
             @keydown.enter="onSearchEnter"
           />
           <InputGroupAddon align="inline-end">
-            <InputGroupButton v-if="query" size="icon-xs" aria-label="Suche leeren" @click="query = ''"><XIcon /></InputGroupButton>
+            <InputGroupButton v-if="query" size="icon-xs" aria-label="Suche leeren" v-tooltip="'Suche leeren'" @click="query = ''"><XIcon /></InputGroupButton>
             <Kbd v-else>Strg+F</Kbd>
           </InputGroupAddon>
         </InputGroup>
@@ -268,7 +270,7 @@ function onSearchEnter(): void {
           >
             <component :is="section.icon" class="size-4 text-muted-foreground" />
             <span class="flex-1">{{ section.label }}</span>
-            <span v-if="match?.tabs.get(section.id)" class="rounded-full bg-primary/15 px-1.5 text-[0.7rem] font-medium text-primary tabular-nums">
+            <span v-if="match?.tabs.get(section.id)" class="rounded-full bg-primary/15 px-1.5 text-2xs font-medium text-primary tabular-nums">
               {{ match.tabs.get(section.id) }}
             </span>
           </button>
@@ -289,7 +291,7 @@ function onSearchEnter(): void {
               <p class="text-xs text-muted-foreground">{{ current.description }}</p>
             </template>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label="Schließen" @click="ui.settingsOpen = false">
+          <Button variant="ghost" size="icon-sm" aria-label="Schließen" v-tooltip="'Schließen'" @click="ui.settingsOpen = false">
             <XIcon />
           </Button>
         </header>

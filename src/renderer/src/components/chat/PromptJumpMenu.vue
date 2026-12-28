@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { ImageIcon, MessageSquareTextIcon, SearchIcon } from '@lucide/vue'
+import { BookmarkIcon, ImageIcon, MessageSquareTextIcon, SearchIcon } from '@lucide/vue'
 import { ListboxContent, ListboxFilter, ListboxItem, ListboxRoot } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { ChatItem } from '@shared/chat'
 import { searchTerms } from '@shared/utils'
+import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useMatchHighlight } from '@/composables/useMatchHighlight'
 import { formatClock, formatDay, sameDay } from '@/lib/format'
 import { currentPrompts, promptPreview } from '@/lib/prompt-history'
 import { containsTerms, searchText } from '@/lib/search'
+import BookmarkList from './BookmarkList.vue'
 
 /**
  * The prompts the user sent in the chat, in the header: one picked glides the chat to it, so a long
@@ -17,8 +19,9 @@ import { containsTerms, searchText } from '@/lib/search'
  * newest first, numbered as they came. The field searches their whole texts, and a match further in
  * than the line shows brings that part of it into the line. The one the user is reading at (`here`,
  * asked when the list opens) is marked and has the highlight, so the list shows where the view stands.
+ * Beside them the bookmarks, of this chat and the others (BookmarkList).
  */
-const props = defineProps<{ items: readonly ChatItem[]; here?: () => string | null }>()
+const props = defineProps<{ items: readonly ChatItem[]; sessionId: string; here?: () => string | null }>()
 const emit = defineEmits<{ jump: [id: string] }>()
 
 const open = ref(false)
@@ -76,25 +79,39 @@ function choose(id: string): void {
   emit('jump', id)
 }
 
-const label = 'Gesendete Prompts'
+const TABS = [
+  { value: 'prompts', label: 'Prompts' },
+  { value: 'bookmarks', label: 'Lesezeichen' },
+] as const
+/** Stays as it was left: whoever works with bookmarks opens them again. */
+const tab = ref<(typeof TABS)[number]['value']>('prompts')
+const label = 'Gesendete Prompts und Lesezeichen'
 </script>
 
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
-      <Button variant="ghost" size="icon-sm" :aria-label="label" v-tooltip.bottom="`${label}: zu einem springen`">
+      <Button variant="ghost" size="icon-sm" :aria-label="label" v-tooltip.bottom="label">
         <MessageSquareTextIcon />
       </Button>
     </PopoverTrigger>
     <PopoverContent align="end" class="w-96 gap-0 p-0">
-      <ListboxRoot ref="listbox" :model-value="current ?? undefined" highlight-on-hover class="flex min-h-0 flex-col">
-        <div class="flex items-baseline gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
-          <span class="font-medium text-foreground">{{ label }}</span>
-          <span v-if="cleared">seit „Kontext geleert“</span>
-          <span v-if="prompts.length" class="ml-auto tabular-nums">
+      <div class="flex items-center gap-2 border-b px-2 py-1.5 text-xs text-muted-foreground">
+        <SegmentedControl v-model="tab" :options="TABS" size="sm" aria-label="Was die Liste zeigt">
+          <template #option="{ option }">
+            <component :is="option.value === 'prompts' ? MessageSquareTextIcon : BookmarkIcon" class="size-3" />
+            {{ option.label }}
+          </template>
+        </SegmentedControl>
+        <template v-if="tab === 'prompts'">
+          <span v-if="cleared" class="truncate">seit „Kontext geleert“</span>
+          <span v-if="prompts.length" class="mr-1 ml-auto tabular-nums">
             <template v-if="terms.length">{{ rows.length }} von </template>{{ prompts.length }}
           </span>
-        </div>
+        </template>
+      </div>
+      <BookmarkList v-if="tab === 'bookmarks'" :session-id="sessionId" @jump="emit('jump', $event)" @done="open = false" />
+      <ListboxRoot v-else ref="listbox" :model-value="current ?? undefined" highlight-on-hover class="flex min-h-0 flex-col">
         <div v-if="prompts.length" class="flex items-center gap-2 border-b px-3">
           <SearchIcon class="size-4 shrink-0 text-muted-foreground" />
           <ListboxFilter
@@ -116,20 +133,20 @@ const label = 'Gesendete Prompts'
           >
             <span
               data-match-skip
-              class="mt-px w-5 shrink-0 text-right text-[0.72rem] text-muted-foreground tabular-nums group-data-[state=checked]:font-semibold group-data-[state=checked]:text-primary"
+              class="mt-px w-5 shrink-0 text-right text-2xs text-muted-foreground tabular-nums group-data-[state=checked]:font-semibold group-data-[state=checked]:text-primary"
             >
               {{ row.n }}
             </span>
-            <span class="line-clamp-2 min-w-0 flex-1 text-[0.8rem] leading-snug wrap-anywhere">{{ row.text }}</span>
-            <span data-match-skip class="mt-px flex shrink-0 items-center gap-1 text-[0.7rem] text-muted-foreground tabular-nums">
+            <span class="line-clamp-2 min-w-0 flex-1 text-3sm leading-snug wrap-anywhere">{{ row.text }}</span>
+            <span data-match-skip class="mt-px flex shrink-0 items-center gap-1 text-2xs text-muted-foreground tabular-nums">
               <ImageIcon v-if="row.images" class="size-3" />
               {{ row.when }}
             </span>
           </ListboxItem>
-          <p v-if="prompts.length && !rows.length" class="px-2 py-4 text-center text-[0.8rem] text-muted-foreground">
+          <p v-if="prompts.length && !rows.length" class="px-2 py-4 text-center text-3sm text-muted-foreground">
             Kein Prompt passt zu „{{ query.trim() }}“
           </p>
-          <p v-else-if="!prompts.length" class="px-2 py-4 text-center text-[0.8rem] text-muted-foreground">
+          <p v-else-if="!prompts.length" class="px-2 py-4 text-center text-3sm text-muted-foreground">
             {{ cleared ? 'Seit dem Leeren des Kontexts noch kein Prompt' : 'Noch kein Prompt gesendet' }}
           </p>
         </ListboxContent>

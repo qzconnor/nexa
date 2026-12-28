@@ -58,7 +58,7 @@ const shown = computed(() => {
       <Button variant="outline" :class="cn('gap-2', count && 'border-primary/50')">
         <FilterIcon data-icon="inline-start" />
         Filter
-        <span v-if="count" class="rounded-full bg-primary px-1.5 text-[0.7rem] leading-4 text-primary-foreground tabular-nums">{{ count }}</span>
+        <span v-if="count" class="rounded-full bg-primary px-1.5 text-2xs leading-4 text-primary-foreground tabular-nums">{{ count }}</span>
         <ChevronDownIcon class="size-3.5 opacity-60" />
       </Button>
     </PopoverTrigger>

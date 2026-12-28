@@ -48,8 +48,8 @@ function submit(): void {
   <form class="flex flex-col gap-4" @submit.prevent="submit">
     <fieldset v-for="q in questions" :key="q.id" class="flex flex-col gap-2">
       <legend class="mb-1 flex items-center gap-2">
-        <span v-if="q.header" class="rounded bg-primary/12 px-1.5 py-0.5 text-[0.7rem] font-medium text-primary">{{ q.header }}</span>
-        <span class="text-[0.9rem]">{{ q.question }}</span>
+        <span v-if="q.header" class="rounded bg-primary/12 px-1.5 py-0.5 text-2xs font-medium text-primary">{{ q.header }}</span>
+        <span class="text-md">{{ q.question }}</span>
       </legend>
       <!-- One below the other: labels and descriptions read as sentences, side by side they wrapped early. -->
       <div class="flex flex-col gap-1.5">
@@ -78,8 +78,8 @@ function submit(): void {
             <CheckIcon v-if="picked[q.id].includes(option.label)" class="size-3" stroke-width="3" />
           </span>
           <span class="flex min-w-0 flex-col">
-            <span class="text-[0.86rem] font-medium">{{ option.label }}</span>
-            <span v-if="option.description" class="text-[0.78rem] text-muted-foreground">{{ option.description }}</span>
+            <span class="text-2sm font-medium">{{ option.label }}</span>
+            <span v-if="option.description" class="text-3sm text-muted-foreground">{{ option.description }}</span>
           </span>
         </button>
       </div>

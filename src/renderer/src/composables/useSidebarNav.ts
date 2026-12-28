@@ -1,6 +1,6 @@
 import { CalendarClockIcon, ChartColumnIcon, InboxIcon, ShapesIcon } from '@lucide/vue'
 import { computed, type Component } from 'vue'
-import { SHORTCUTS } from '@shared/shortcuts'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { useShownDeviceStore } from '@/stores/device'
 import { useInboxStore } from '@/stores/inbox'
 import { useScheduledStore } from '@/stores/scheduled'
@@ -32,6 +32,7 @@ export function useSidebarNav() {
   const inbox = useInboxStore()
   const shown = useShownDeviceStore()
   const chat = useChatActions()
+  const { keysOf } = useShortcutKeys()
 
   /**
    * The updates are a section of the settings: an update the automatic check found pulses on their
@@ -59,7 +60,7 @@ export function useSidebarNav() {
       icon: InboxIcon,
       name: 'Posteingang',
       label: ['Posteingang', inbox.attention && `${inbox.attention} offen`, inbox.waiting && 'ein Chat wartet auf eine Antwort'].filter(Boolean).join(', '),
-      hint: `Was auf dich wartet · ${SHORTCUTS.nextWaiting.keys} springt zum nächsten Chat, der wartet`,
+      hint: ['Was auf dich wartet', keysOf('nextWaiting') && `${keysOf('nextWaiting')} springt zum nächsten Chat, der wartet`].filter(Boolean).join(' · '),
       count: inbox.attention,
       waiting: !!inbox.waiting,
     },

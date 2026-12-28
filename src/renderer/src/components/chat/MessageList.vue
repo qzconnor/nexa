@@ -286,11 +286,21 @@ const REVEAL_AHEAD = 3
 const JUMP_HOLD_MS = 700
 
 /**
- * The element of a prompt, for a jump to it: rendered first if it is in a page further up (or above
+ * The element of a prompt or an answer, for a jump to it: rendered first if it is in a page further up (or above
  * a folded `/clear`), what the user was looking at staying in view. Null if the thread hasn't got it.
  */
 async function reveal(itemId: string): Promise<HTMLElement | null> {
-  const at = blocks.value.findIndex((b) => b.type === 'item' && b.item.id === itemId)
+  const place = () => blocks.value.findIndex((b) => b.type === 'item' && b.item.id === itemId)
+  let at = place()
+  // Another device's long chat: its older messages are fetched until it is among them.
+  while (at < 0 && olderThere.value) {
+    const id = props.sessionId
+    const before = olderThere.value
+    await attempt(() => sessions.loadOlder(id), 'Ältere Nachrichten ließen sich nicht holen')
+    await nextTick()
+    if (id !== props.sessionId || olderThere.value >= before) break
+    at = place()
+  }
   if (at < 0) return null
   holdUntil = performance.now() + JUMP_HOLD_MS
   if (at < start.value) {
@@ -301,7 +311,7 @@ async function reveal(itemId: string): Promise<HTMLElement | null> {
     for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve))
     holdUntil = performance.now() + JUMP_HOLD_MS
   }
-  return root.value?.querySelector<HTMLElement>(`[data-prompt="${CSS.escape(itemId)}"]`) ?? null
+  return root.value?.querySelector<HTMLElement>(`[data-prompt="${CSS.escape(itemId)}"], [data-message="${CSS.escape(itemId)}"]`) ?? null
 }
 
 defineExpose({ hidden, showAll, release, reveal })
@@ -382,7 +392,7 @@ const providerChanges = computed(() => {
       v-if="start > (folded ? clearedAt : 0) || (!folded && olderThere > 0)"
       type="button"
       data-find-skip
-      class="mx-auto mb-2 flex items-center gap-2 rounded-full px-3 py-1 text-[0.78rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none"
+      class="mx-auto mb-2 flex items-center gap-2 rounded-full px-3 py-1 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none"
       :disabled="chat?.loadingOlder"
       @click="showOlder"
     >
@@ -393,7 +403,7 @@ const providerChanges = computed(() => {
       <template v-else>Ältere Nachrichten laden</template>
     </button>
     <template v-for="block in shown" :key="keyOf(block)">
-      <div v-if="days.has(keyOf(block))" data-find-skip class="flex items-center gap-3 py-2 text-[0.72rem] text-muted-foreground" role="separator">
+      <div v-if="days.has(keyOf(block))" data-find-skip class="flex items-center gap-3 py-2 text-2xs text-muted-foreground" role="separator">
         <span class="h-px flex-1 bg-border" />
         {{ days.get(keyOf(block)) }}
         <span class="h-px flex-1 bg-border" />
@@ -404,7 +414,7 @@ const providerChanges = computed(() => {
         type="button"
         data-find-skip
         :aria-expanded="!folded"
-        class="mx-auto mt-1 flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.78rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        class="mx-auto mt-1 flex items-center gap-1.5 rounded-full px-3 py-1 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         @click="toggleEarlier"
       >
         <component :is="folded ? ChevronsUpDownIcon : ChevronsDownUpIcon" class="size-3.5" />

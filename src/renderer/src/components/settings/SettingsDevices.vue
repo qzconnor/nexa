@@ -299,7 +299,7 @@ async function remove(device: LinkedDevice): Promise<void> {
             <span :class="cn('size-2 shrink-0 rounded-full', status.tone)" aria-hidden="true" />
             <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
               <span class="font-medium">{{ status.text }}</span>
-              <span class="selectable min-w-0 truncate text-xs text-muted-foreground" :title="state.url ?? undefined">
+              <span class="selectable min-w-0 truncate text-xs text-muted-foreground" v-tooltip="state.url ?? undefined">
                 {{ serverHost }} · Namespace „{{ state.namespace }}“
               </span>
               <span v-if="state.status === 'online' && selfPing !== null" class="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums" v-tooltip="'Ping zum Server'">
@@ -351,7 +351,7 @@ async function remove(device: LinkedDevice): Promise<void> {
             </p>
             <div class="flex items-center gap-1 rounded-md border bg-(--code-bg) py-1 pr-1 pl-2.5">
               <code class="selectable min-w-0 flex-1 truncate font-mono text-xs">{{ invite.code }}</code>
-              <Button variant="ghost" size="icon-xs" aria-label="Kopplungscode kopieren" @click="copyInvite">
+              <Button variant="ghost" size="icon-xs" aria-label="Kopplungscode kopieren" v-tooltip="'Kopplungscode kopieren'" @click="copyInvite">
                 <CheckIcon v-if="copied" class="text-success" />
                 <CopyIcon v-else />
               </Button>
@@ -407,7 +407,7 @@ async function remove(device: LinkedDevice): Promise<void> {
           <div class="flex items-center gap-3 py-1">
             <div class="flex min-w-0 flex-1 flex-col">
               <!-- Above its rows, whose labels are the settings' usual ones. -->
-              <span class="text-[0.95rem] font-semibold">{{ group.label }}</span>
+              <span class="text-md font-semibold">{{ group.label }}</span>
               <span class="text-xs text-muted-foreground">
                 {{ group.description }}
                 <template v-if="onCount(group) && onCount(group) < group.items.length"> · {{ onCount(group) }} von {{ group.items.length }} an</template>

@@ -310,25 +310,25 @@ const heading = computed(() => {
   >
     <div :class="cn('flex items-center gap-2 px-4', pending ? 'pt-3 pb-2' : 'py-2')">
       <component :is="icon" :class="cn('size-4 shrink-0', pending ? 'text-primary' : 'text-muted-foreground')" />
-      <span :class="cn('min-w-0 truncate text-[0.88rem] font-medium', !pending && 'text-muted-foreground')">{{ heading }}</span>
+      <span :class="cn('min-w-0 truncate text-2sm font-medium', !pending && 'text-muted-foreground')">{{ heading }}</span>
       <button
         v-if="asker?.openable"
         type="button"
-        class="flex min-w-0 shrink items-center gap-1 rounded-sm text-[0.78rem] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        class="flex min-w-0 shrink items-center gap-1 rounded-sm text-3sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         v-tooltip="'Fragt ein Subagent: seine Arbeit zeigen'"
         @click="ui.agentId = asker.id"
       >
         <BotIcon class="size-3.5 shrink-0" />
         <span class="truncate">{{ asker.name }}</span>
       </button>
-      <span v-else-if="asker" class="flex min-w-0 shrink items-center gap-1 text-[0.78rem] text-muted-foreground" v-tooltip="'Fragt ein Subagent'">
+      <span v-else-if="asker" class="flex min-w-0 shrink items-center gap-1 text-3sm text-muted-foreground" v-tooltip="'Fragt ein Subagent'">
         <BotIcon class="size-3.5 shrink-0" />
         <span class="truncate">{{ asker.name }}</span>
       </span>
-      <span v-if="pending && focused && keyHint" class="ml-auto flex shrink-0 items-center gap-1 text-[0.72rem] text-muted-foreground">
+      <span v-if="pending && focused && keyHint" class="ml-auto flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
         <template v-if="keyHint.enter"><Kbd>Enter</Kbd> {{ keyHint.enter }} · </template><Kbd>Esc</Kbd> {{ keyHint.esc }}
       </span>
-      <span v-if="!pending" class="ml-auto flex min-w-0 items-center gap-1.5 text-[0.8rem] text-muted-foreground">
+      <span v-if="!pending" class="ml-auto flex min-w-0 items-center gap-1.5 text-3sm text-muted-foreground">
         <CheckIcon v-if="item.state === 'answered'" class="size-3.5 shrink-0" />
         <XIcon v-else class="size-3.5 shrink-0" />
         <span class="truncate">{{ summary }}</span>
@@ -344,14 +344,14 @@ const heading = computed(() => {
     >
       <li v-for="{ q, answer } in answered" :key="q.id" class="col-span-full grid grid-cols-subgrid items-baseline gap-y-0.5">
         <span v-if="withHeaders" class="justify-self-start">
-          <span v-if="q.header" class="rounded bg-muted px-1.5 py-px text-[0.68rem] font-medium text-muted-foreground">{{ q.header }}</span>
+          <span v-if="q.header" class="rounded bg-muted px-1.5 py-px text-2xs font-medium text-muted-foreground">{{ q.header }}</span>
         </span>
-        <p class="line-clamp-2 text-[0.78rem] text-muted-foreground" :title="q.question">{{ q.question }}</p>
-        <p :class="cn('selectable text-[0.85rem] break-words whitespace-pre-wrap', withHeaders && 'col-start-2')">{{ answer || '–' }}</p>
+        <p class="line-clamp-2 text-3sm text-muted-foreground" v-tooltip="q.question">{{ q.question }}</p>
+        <p :class="cn('selectable text-2sm break-words whitespace-pre-wrap', withHeaders && 'col-start-2')">{{ answer || '–' }}</p>
       </li>
     </ol>
 
-    <dl v-if="formAnswers.length" class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 pt-0.5 pb-3 text-[0.82rem]">
+    <dl v-if="formAnswers.length" class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 pt-0.5 pb-3 text-3sm">
       <template v-for="answer in formAnswers" :key="answer.key">
         <dt class="text-muted-foreground">{{ answer.label }}</dt>
         <dd class="selectable break-words whitespace-pre-wrap">{{ answer.text || '–' }}</dd>
@@ -361,14 +361,14 @@ const heading = computed(() => {
     <div v-if="pending" class="flex flex-col gap-3 px-4 pb-4">
       <!-- Permission for a tool -->
       <template v-if="request.type === 'permission'">
-        <p v-if="request.description" class="text-[0.85rem] text-muted-foreground">{{ shorten(request.description) }}</p>
+        <p v-if="request.description" class="text-2sm text-muted-foreground">{{ shorten(request.description) }}</p>
         <pre
           v-if="request.detail && !request.changes?.length"
-          class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.8rem] whitespace-pre-wrap text-(--code-fg)"
+          class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-3sm whitespace-pre-wrap text-(--code-fg)"
           >{{ shorten(request.detail) }}</pre
         >
         <DiffView v-for="change in request.changes ?? []" :key="change.path" :change="change" max-height="18rem" />
-        <p v-if="request.reason" class="text-[0.8rem] text-muted-foreground">{{ request.reason }}</p>
+        <p v-if="request.reason" class="text-3sm text-muted-foreground">{{ request.reason }}</p>
         <div v-if="typed.showDeny" class="flex flex-col gap-2">
           <Textarea
             ref="denyField"
@@ -416,7 +416,7 @@ const heading = computed(() => {
 
       <!-- A plan to approve -->
       <template v-else-if="request.type === 'plan'">
-        <div class="max-h-[50vh] overflow-auto rounded-lg border bg-background/40 px-4 py-3 text-[0.9rem]">
+        <div class="max-h-[50vh] overflow-auto rounded-lg border bg-background/40 px-4 py-3 text-md">
           <Markdown :text="request.plan" />
         </div>
         <Textarea v-model="typed.feedback" placeholder="Änderungswünsche am Plan (zum Überarbeiten)" class="min-h-14 text-sm" @keydown="onFieldKey($event, revise)" />
@@ -424,7 +424,7 @@ const heading = computed(() => {
         <div class="flex flex-wrap items-center gap-2">
           <Button :variant="typed.feedback.trim() ? 'outline' : 'default'" size="sm" :disabled="busy" @click="acceptPlan">Plan annehmen</Button>
           <Select v-model="typed.planMode">
-            <SelectTrigger size="sm" class="bg-background/60 text-[0.8rem]" aria-label="Danach arbeiten mit"><SelectValue /></SelectTrigger>
+            <SelectTrigger size="sm" class="bg-background/60 text-3sm" aria-label="Danach arbeiten mit"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="mode in planModes" :key="mode" :value="mode">
                 danach: {{ PERMISSION_MODES[mode].label }}

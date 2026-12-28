@@ -46,9 +46,9 @@ const rows = computed(() => {
   <section v-if="rows.length" data-list-group data-archive class="mt-2 border-t border-sidebar-border pt-1 pb-1">
     <button type="button" data-list-row :aria-expanded="open" class="flex w-full items-center gap-1.5 rounded-lg py-1.5 pr-2.5 pl-2 text-left" @click="open = !open">
       <ArchiveIcon class="size-3 shrink-0 text-muted-foreground" />
-      <span class="text-[0.72rem] font-medium tracking-wide text-muted-foreground uppercase">Archiv</span>
+      <span class="text-2xs font-medium tracking-wide text-muted-foreground uppercase">Archiv</span>
       <ChevronRightIcon :class="cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')" />
-      <span class="ml-auto text-[0.7rem] text-muted-foreground tabular-nums">{{ rows.length }}</span>
+      <span class="ml-auto text-2xs text-muted-foreground tabular-nums">{{ rows.length }}</span>
     </button>
     <div v-if="open" class="flex flex-col gap-px">
       <DeviceScope v-for="row in rows.slice(0, limit)" :key="row.key" :device="row.device">

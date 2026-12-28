@@ -192,7 +192,7 @@ async function submit(): Promise<void> {
                   class="h-8 flex-1 font-mono text-xs"
                   @update:model-value="(v) => setValue(entry, String(v))"
                 />
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="Entfernen" @click="removeEntry(index)"><XIcon /></Button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Entfernen" v-tooltip="'Entfernen'" @click="removeEntry(index)"><XIcon /></Button>
               </div>
               <Button type="button" variant="ghost" size="sm" class="-ml-2 self-start" @click="addEntry">
                 <PlusIcon data-icon="inline-start" />

@@ -31,7 +31,7 @@ const hint = computed(() => {
 </script>
 
 <template>
-  <div v-if="compaction" role="separator" class="my-3 flex items-center gap-3 text-[0.78rem] text-muted-foreground">
+  <div v-if="compaction" role="separator" class="my-3 flex items-center gap-3 text-3sm text-muted-foreground">
     <div class="h-px flex-1 bg-border" />
     <span v-tooltip="hint" class="flex min-w-0 items-center gap-1.5">
       <ChevronsDownUpIcon class="size-3.5 shrink-0" />
@@ -41,7 +41,7 @@ const hint = computed(() => {
     <div class="h-px flex-1 bg-border" />
   </div>
   <!-- Emptied with /clear: a divider as for a compaction, but above it the agent knows nothing at all. -->
-  <div v-else-if="item.cleared" role="separator" class="my-3 flex items-center gap-3 text-[0.78rem] text-muted-foreground">
+  <div v-else-if="item.cleared" role="separator" class="my-3 flex items-center gap-3 text-3sm text-muted-foreground">
     <div class="h-px flex-1 bg-border" />
     <span v-tooltip="'Ab hier fängt die Unterhaltung neu an. Was darüber steht, kennt der Agent nicht mehr.'" class="flex min-w-0 items-center gap-1.5">
       <EraserIcon class="size-3.5 shrink-0" />
@@ -53,7 +53,7 @@ const hint = computed(() => {
     v-else
     :class="
       cn(
-        'my-1.5 flex items-start gap-2 rounded-lg px-3 py-2 text-[0.82rem]',
+        'my-1.5 flex items-start gap-2 rounded-lg px-3 py-2 text-3sm',
         item.level === 'info' && 'text-muted-foreground',
         item.level === 'warning' && 'bg-warning/10 text-warning',
         item.level === 'error' && 'bg-destructive/10 text-destructive',
@@ -63,7 +63,7 @@ const hint = computed(() => {
     <component :is="icon" class="mt-0.5 size-3.5 shrink-0" />
     <div class="min-w-0">
       <div>{{ item.text }}</div>
-      <div v-if="item.detail" class="selectable mt-0.5 font-mono text-[0.75rem] whitespace-pre-wrap opacity-80">{{ item.detail }}</div>
+      <div v-if="item.detail" class="selectable mt-0.5 font-mono text-3sm whitespace-pre-wrap opacity-80">{{ item.detail }}</div>
     </div>
   </div>
 </template>

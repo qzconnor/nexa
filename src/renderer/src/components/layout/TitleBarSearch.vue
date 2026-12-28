@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SearchIcon } from '@lucide/vue'
-import { SHORTCUTS } from '@shared/shortcuts'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { useUiStore } from '@/stores/ui'
 
 /**
@@ -9,6 +9,7 @@ import { useUiStore } from '@/stores/ui'
  * needs one to know when its room on the left should go (`contain-intrinsic-inline-size`).
  */
 const ui = useUiStore()
+const { keysOf } = useShortcutKeys()
 </script>
 
 <template>
@@ -20,6 +21,6 @@ const ui = useUiStore()
   >
     <SearchIcon class="size-3.5 shrink-0" />
     <span class="min-w-0 flex-1 truncate text-center">Chats, Projekte und Befehle suchen</span>
-    <span class="shrink-0 text-[11px] opacity-70 @max-[17rem]:hidden">{{ SHORTCUTS.chats.keys }}</span>
+    <span class="shrink-0 text-3sm opacity-70 @max-[17rem]:hidden">{{ keysOf('chats') }}</span>
   </button>
 </template>

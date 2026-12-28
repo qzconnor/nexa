@@ -87,7 +87,7 @@ function select(value: unknown) {
         <ComboboxInput
           v-model="search"
           :display-value="() => ''"
-          placeholder="Schrift suchen oder eingeben…"
+          placeholder="Schrift suchen oder eingeben …"
           class="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>

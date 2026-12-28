@@ -245,7 +245,7 @@ async function remove(task: ScheduledTask): Promise<void> {
             <span v-else aria-hidden="true" class="mx-1 w-8" />
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon-sm" aria-label="Mehr"><EllipsisIcon /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Mehr" v-tooltip="'Mehr'"><EllipsisIcon /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" class="w-56">
                 <DropdownMenuItem @select="edit(task)"><PencilIcon />Bearbeiten</DropdownMenuItem>
@@ -286,7 +286,7 @@ async function remove(task: ScheduledTask): Promise<void> {
               <span class="text-sm font-medium">{{ template.name }}</span>
             </span>
             <span class="line-clamp-2 text-xs text-muted-foreground">{{ template.description }}</span>
-            <span class="mt-auto text-[0.7rem] text-muted-foreground/80">{{ describeSchedule(template.schedule) }}</span>
+            <span class="mt-auto text-2xs text-muted-foreground">{{ describeSchedule(template.schedule) }}</span>
           </button>
         </div>
       </section>

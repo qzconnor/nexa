@@ -83,13 +83,13 @@ const openDocs = () => void window.api.app.openExternal(meta.value.installUrl)
     <div v-if="!checking && status?.installed" :class="cn('flex flex-col gap-0.5 text-xs text-muted-foreground', !on && 'opacity-70')">
       <span v-if="status.version">Version {{ status.version }}</span>
       <span v-if="status.account?.email || status.account?.plan">{{ [status.account.email, status.account.plan].filter(Boolean).join(' · ') }}</span>
-      <span v-if="!compact && status.path" class="truncate font-mono" :title="status.path">{{ status.path }}</span>
+      <span v-if="!compact && status.path" class="truncate font-mono" v-tooltip="status.path">{{ status.path }}</span>
     </div>
     <div v-if="!checking && !status?.installed && on" class="flex flex-col gap-2">
       <p class="text-xs text-muted-foreground">Installieren, dann „Erneut prüfen“:</p>
       <div class="flex items-center gap-1 rounded-md border bg-(--code-bg) py-1 pr-1 pl-2.5">
         <code class="min-w-0 flex-1 truncate font-mono text-xs">{{ installHint }}</code>
-        <Button variant="ghost" size="icon-xs" aria-label="Kopieren" @click="copyInstall">
+        <Button variant="ghost" size="icon-xs" aria-label="Kopieren" v-tooltip="'Kopieren'" @click="copyInstall">
           <CheckIcon v-if="copied" class="text-success" />
           <CopyIcon v-else />
         </Button>

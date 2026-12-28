@@ -815,7 +815,7 @@ function takeOver() {
             />
             <span
               v-if="!highlight.point"
-              class="absolute max-w-[min(80%,28rem)] truncate rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-md animate-in fade-in duration-150"
+              class="absolute max-w-[min(80%,28rem)] truncate rounded-md bg-primary px-2 py-0.5 text-3sm font-medium text-primary-foreground shadow-md animate-in fade-in duration-150"
               :style="labelStyle(highlight)"
             >
               {{ highlight.label }}
@@ -858,7 +858,7 @@ function takeOver() {
                 v-if="highlight?.point"
                 :class="
                   cn(
-                    'absolute w-max max-w-60 truncate rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-md',
+                    'absolute w-max max-w-60 truncate rounded-md bg-primary px-2 py-0.5 text-3sm font-medium text-primary-foreground shadow-md',
                     pointer.labelLeft ? 'right-1' : 'left-3.5',
                     pointer.labelAbove ? 'bottom-1' : 'top-5',
                   )
@@ -889,7 +889,7 @@ function takeOver() {
       >
         <div
           v-if="frame && viewport"
-          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-[11px] text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
+          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-3sm text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
         >
           <SmartphoneIcon v-if="frame.kind === 'phone'" class="size-3.5 shrink-0 text-muted-foreground" />
           <TabletIcon v-else-if="frame.kind === 'tablet'" class="size-3.5 shrink-0 text-muted-foreground" />
@@ -910,7 +910,7 @@ function takeOver() {
         </div>
         <div
           v-if="emulation.length"
-          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-[11px] text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
+          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-3sm text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
           v-tooltip="`${agent} emuliert: ${emulation.join(', ')}`"
         >
           <FlaskConicalIcon class="size-3.5 shrink-0 text-muted-foreground" />
@@ -928,7 +928,7 @@ function takeOver() {
         </div>
         <div
           v-if="routes.length"
-          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-[11px] text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
+          class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border bg-popover/90 py-0.5 pr-0.5 pl-2.5 text-3sm text-popover-foreground shadow-sm backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-200"
           v-tooltip="`${agent} beantwortet Anfragen selbst:\n${routes.join('\n')}`"
         >
           <RouteIcon class="size-3.5 shrink-0 text-muted-foreground" />
@@ -988,7 +988,7 @@ function takeOver() {
                   {{ control.takenOver ? 'Du steuerst' : (lastStep?.label ?? 'Bereit') }}
                 </span>
               </Transition>
-              <span class="max-w-full truncate text-[11px] text-muted-foreground">
+              <span class="max-w-full truncate text-3sm text-muted-foreground">
                 {{ control.takenOver ? `Privat · ${agent} wartet` : agent }} · {{ control.sessionTitle }}
               </span>
             </button>

@@ -63,11 +63,11 @@ function back(): void {
       </span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
         <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate text-[0.95rem] font-medium">{{ agent.description || agent.agentType }}</span>
-          <span class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ agent.agentType }}</span>
-          <span v-if="agent.background" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">Hintergrund</span>
+          <span class="truncate text-md font-medium">{{ agent.description || agent.agentType }}</span>
+          <span class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ agent.agentType }}</span>
+          <span v-if="agent.background" class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">Hintergrund</span>
         </span>
-        <span class="flex min-w-0 items-center gap-1.5 text-[0.78rem] text-muted-foreground">
+        <span class="flex min-w-0 items-center gap-1.5 text-3sm text-muted-foreground">
           <Spinner v-if="running" class="size-3 shrink-0" />
           <CheckIcon v-else-if="agent.status === 'done'" class="size-3.5 shrink-0 text-(--tool-run)" />
           <XIcon v-else-if="agent.status === 'error'" class="size-3.5 shrink-0 text-destructive" />
@@ -79,7 +79,7 @@ function back(): void {
       </span>
       <button
         type="button"
-        class="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[0.8rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        class="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         v-tooltip="'Zurück (Esc)'"
         @click="back"
       >
@@ -90,13 +90,13 @@ function back(): void {
 
     <!-- Its task: what the main agent asked of it, as the prompt of this thread. -->
     <div v-if="agent.prompt" class="flex flex-col items-end gap-1 py-2">
-      <span class="text-[0.72rem] text-muted-foreground">Auftrag</span>
+      <span class="text-2xs text-muted-foreground">Auftrag</span>
       <div class="relative max-w-[85%] overflow-hidden rounded-2xl rounded-br-md bg-secondary px-4 py-2.5">
         <div :class="cn(!showTask && agent.prompt.length > LONG_TASK && 'max-h-40 overflow-hidden')">
           <Markdown :text="agent.prompt" breaks />
         </div>
         <div v-if="agent.prompt.length > LONG_TASK" :class="cn('flex justify-end', !showTask && 'absolute inset-x-0 bottom-0 bg-linear-to-t from-secondary from-40% to-transparent px-4 pt-6 pb-2')">
-          <button type="button" class="text-[0.78rem] text-muted-foreground hover:text-foreground" @click="showTask = !showTask">
+          <button type="button" class="text-3sm text-muted-foreground hover:text-foreground" @click="showTask = !showTask">
             {{ showTask ? 'Weniger zeigen' : 'Ganzen Auftrag zeigen' }}
           </button>
         </div>

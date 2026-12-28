@@ -52,10 +52,10 @@ const rows = computed(() => {
         <DialogTitle>Status</DialogTitle>
         <DialogDescription>{{ meta.title }}</DialogDescription>
       </DialogHeader>
-      <dl class="selectable grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-[0.85rem]">
+      <dl class="selectable grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-2sm">
         <template v-for="row in rows" :key="row.label">
           <dt class="text-muted-foreground">{{ row.label }}</dt>
-          <dd :class="row.mono ? 'font-mono text-[0.78rem] break-all whitespace-pre-line' : ''">{{ row.value }}</dd>
+          <dd :class="row.mono ? 'font-mono text-3sm break-all whitespace-pre-line' : ''">{{ row.value }}</dd>
         </template>
       </dl>
     </DialogContent>

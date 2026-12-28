@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { CopyIcon, LinkIcon, SquareDashedTextIcon, TextQuoteIcon } from '@lucide/vue'
+import { BookmarkIcon, BookmarkXIcon, CopyIcon, LinkIcon, SquareDashedTextIcon, TextQuoteIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import type { Bookmark } from '@shared/bookmarks'
 import type { ProviderId } from '@shared/chat'
 import LazyContextMenu from '@/components/common/LazyContextMenu.vue'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu'
+import { useBookmarks } from '@/composables/useBookmarks'
 import { quoteMarkdown, readRightClick, wordsLabel } from '@/lib/chat-menu'
 import { attempt } from '@/lib/errors'
 import { useComposerStore } from '@/stores/composer'
@@ -32,10 +34,14 @@ const props = defineProps<{
   disabled?: boolean
   /** Pictures it has. */
   images?: number
+  /** The bookmark it would be; without one it can't be marked. */
+  bookmark?: Bookmark
 }>()
 defineSlots<{ default(): unknown; actions?(): unknown }>()
 
 const composer = useComposerStore()
+const bookmarks = useBookmarks()
+const marked = computed(() => !!props.bookmark && !!bookmarks?.has(props.bookmark.itemId))
 const selection = ref('')
 const link = ref<string | null>(null)
 const pathSources = computed(() => [props.text])
@@ -72,6 +78,9 @@ function quote(): void {
         <ContextMenuItem @select="copy(text)"><CopyIcon /> {{ copyLabel }}</ContextMenuItem>
         <ContextMenuItem v-if="link" @select="copy(link)"><LinkIcon /> Link kopieren</ContextMenuItem>
         <ContextMenuItem v-if="sessionId" @select="quote"><TextQuoteIcon /> {{ selection ? 'Auswahl zitieren' : 'Zitieren' }}</ContextMenuItem>
+        <ContextMenuItem v-if="bookmark && bookmarks?.enabled" @select="bookmarks.toggle(bookmark)">
+          <component :is="marked ? BookmarkXIcon : BookmarkIcon" /> {{ marked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen' }}
+        </ContextMenuItem>
       </template>
       <template v-if="$slots.actions">
         <ContextMenuSeparator v-if="hasText" />

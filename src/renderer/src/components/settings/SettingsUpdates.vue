@@ -184,7 +184,7 @@ function onNotesClick(event: MouseEvent) {
           </CardContent>
         </Card>
 
-        <div v-if="hasMore" ref="end" class="flex min-h-9 items-center justify-center gap-2 text-[0.8rem] text-muted-foreground">
+        <div v-if="hasMore" ref="end" class="flex min-h-9 items-center justify-center gap-2 text-3sm text-muted-foreground">
           <template v-if="notes.moreError && shown >= notes.notes.length">
             <span class="selectable">Ältere Versionen nicht erreichbar: {{ notes.moreError }}</span>
             <Button variant="outline" size="sm" @click="step()">Erneut versuchen</Button>

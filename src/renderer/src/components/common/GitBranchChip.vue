@@ -95,7 +95,7 @@ const hint = computed(() => {
             :aria-label="webUrl ? `${label}, im Browser öffnen` : label"
             :class="
               cn(
-                'app-no-drag flex h-7 min-w-0 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-border bg-background/40 px-2.5 text-[0.8rem] text-muted-foreground outline-none dark:border-input dark:bg-input/30',
+                'app-no-drag flex h-7 min-w-0 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-border bg-background/40 px-2.5 text-3sm text-muted-foreground outline-none dark:border-input dark:bg-input/30',
                 webUrl &&
                   'transition-all hover:bg-muted hover:text-foreground active:translate-y-px focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:bg-input/50',
               )
@@ -114,8 +114,8 @@ const hint = computed(() => {
         <HoverCardContent side="bottom" align="end" class="flex w-80 flex-col gap-2 p-0">
           <div class="flex flex-col gap-0.5 border-b px-3 pt-2.5 pb-2 text-xs">
             <span class="font-medium text-foreground">{{ label }}</span>
-            <span class="selectable truncate text-muted-foreground" :title="cwd ?? undefined">{{ cwd }}</span>
-            <span v-if="mainWorktree" class="truncate text-muted-foreground" :title="mainWorktree">Worktree von {{ mainWorktree }}</span>
+            <span class="selectable truncate text-muted-foreground" v-tooltip="cwd ?? undefined">{{ cwd }}</span>
+            <span v-if="mainWorktree" class="truncate text-muted-foreground" v-tooltip="mainWorktree">Worktree von {{ mainWorktree }}</span>
             <span class="text-muted-foreground">{{ hint }}</span>
           </div>
           <p v-if="loading && !list" class="flex items-center gap-2 px-3 pb-2.5 text-xs text-muted-foreground"><Spinner /> Branches werden gelesen …</p>
@@ -123,7 +123,7 @@ const hint = computed(() => {
           <div v-else-if="list" class="flex max-h-80 flex-col overflow-y-auto pb-1.5 text-xs" role="list" aria-label="Branches">
             <template v-for="group in [{ title: 'Lokal', entries: list.local }, { title: 'Nur auf dem Remote', entries: list.remote }]" :key="group.title">
               <template v-if="group.entries.length">
-                <span class="px-3 pt-1 pb-0.5 text-[0.68rem] font-medium tracking-wide text-muted-foreground uppercase">{{ group.title }}</span>
+                <span class="px-3 pt-1 pb-0.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{{ group.title }}</span>
                 <div
                   v-for="entry in group.entries"
                   :key="entry.name"
@@ -135,8 +135,8 @@ const hint = computed(() => {
                   <CloudIcon v-else-if="group.title !== 'Lokal'" class="size-3 shrink-0 text-muted-foreground" />
                   <GitBranchIcon v-else class="size-3 shrink-0 text-muted-foreground" />
                   <span class="flex min-w-0 flex-1 flex-col">
-                    <span :class="cn('selectable truncate', entry.current ? 'font-medium text-foreground' : 'text-foreground/90')" :title="entry.name">{{ entry.name }}</span>
-                    <span class="truncate text-muted-foreground" :title="entry.subject">{{ entry.subject }}</span>
+                    <span :class="cn('selectable truncate', entry.current ? 'font-medium text-foreground' : 'text-foreground/90')" v-tooltip="entry.name">{{ entry.name }}</span>
+                    <span class="truncate text-muted-foreground" v-tooltip="entry.subject">{{ entry.subject }}</span>
                   </span>
                   <span class="flex shrink-0 flex-col items-end text-muted-foreground tabular-nums">
                     <span v-if="entry.date">{{ formatAge(entry.date, now) }}</span>

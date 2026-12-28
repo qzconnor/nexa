@@ -90,7 +90,7 @@ const speed = computed(() => info.value?.net.speed ?? null)
       <dl class="flex flex-col gap-1.5">
         <div v-for="row in system" :key="row.label" class="flex min-w-0 justify-between gap-3">
           <dt class="shrink-0 text-muted-foreground">{{ row.label }}</dt>
-          <dd class="selectable truncate text-right" :title="row.value">{{ row.value }}</dd>
+          <dd class="selectable truncate text-right" v-tooltip="row.value">{{ row.value }}</dd>
         </div>
       </dl>
 
@@ -103,7 +103,7 @@ const speed = computed(() => info.value?.net.speed ?? null)
           <div class="h-1 overflow-hidden rounded-full bg-muted" role="meter" :aria-label="meter.label" :aria-valuenow="Math.round(meter.share * 100)" aria-valuemin="0" aria-valuemax="100">
             <div :class="cn('h-full rounded-full transition-[width] duration-500', meter.warn ? 'bg-warning' : 'bg-primary')" :style="{ width: `${Math.round(meter.share * 100)}%` }" />
           </div>
-          <span v-if="meter.detail" class="selectable truncate text-muted-foreground" :title="meter.detail">{{ meter.detail }}</span>
+          <span v-if="meter.detail" class="selectable truncate text-muted-foreground" v-tooltip="meter.detail">{{ meter.detail }}</span>
         </div>
       </div>
 

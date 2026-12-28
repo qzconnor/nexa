@@ -354,7 +354,7 @@ function resetAll() {
           <DropdownMenuContent align="end" class="w-56">
             <DropdownMenuItem @select="openJson"><FileJsonIcon /> Als JSON bearbeiten</DropdownMenuItem>
             <DropdownMenuItem @select="showInFolder"><FolderOpenIcon /> Im {{ fileManagerLabel }} zeigen</DropdownMenuItem>
-            <DropdownMenuItem @select="exportFile"><ShareIcon /> Exportieren…</DropdownMenuItem>
+            <DropdownMenuItem @select="exportFile"><ShareIcon /> Exportieren …</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem :disabled="snapshot({ ...draft, name: original.name }) === snapshot(original)" @select="resetAll">
               <RotateCcwIcon /> Alle Farben zurücksetzen
@@ -422,7 +422,7 @@ function resetAll() {
               />
               <InputGroupAddon align="inline-end">
                 <span v-if="query" class="text-xs tabular-nums">{{ matches }}</span>
-                <InputGroupButton v-if="query" size="icon-xs" aria-label="Suche leeren" @click="query = ''"><XIcon /></InputGroupButton>
+                <InputGroupButton v-if="query" size="icon-xs" aria-label="Suche leeren" v-tooltip="'Suche leeren'" @click="query = ''"><XIcon /></InputGroupButton>
                 <Kbd v-else>Strg+F</Kbd>
               </InputGroupAddon>
             </InputGroup>
@@ -435,7 +435,7 @@ function resetAll() {
                 <p class="text-xs text-muted-foreground">{{ section.description }}</p>
               </div>
               <div v-for="group in section.groups" :key="group.id">
-                <h4 class="px-2 pt-4 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{{ group.title }}</h4>
+                <h4 class="px-2 pt-4 pb-1 text-3sm font-medium tracking-wide text-muted-foreground uppercase">{{ group.title }}</h4>
                 <ThemeColorRow
                   v-for="info in group.colors"
                   :key="info.key"
@@ -457,11 +457,11 @@ function resetAll() {
 
         <aside class="hidden min-h-0 flex-col gap-4 overflow-y-auto bg-muted/30 p-4 md:flex">
           <div class="flex flex-col gap-2">
-            <h3 class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Vorschau</h3>
+            <h3 class="text-3sm font-medium tracking-wide text-muted-foreground uppercase">Vorschau</h3>
             <ThemePreview :theme="draft" />
           </div>
           <div class="flex flex-col gap-2">
-            <h3 class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">In der Auswahl</h3>
+            <h3 class="text-3sm font-medium tracking-wide text-muted-foreground uppercase">In der Auswahl</h3>
             <div class="w-44 overflow-hidden rounded-xl ring-1 ring-foreground/10">
               <ThemeSwatch :theme="draft" />
               <div class="flex items-center justify-between gap-2 border-t bg-card px-3 py-2">

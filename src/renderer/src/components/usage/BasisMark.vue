@@ -31,7 +31,7 @@ const mark = computed(() => {
     v-tooltip="mark.title"
     :class="
       cn(
-        'inline-flex shrink-0 items-center rounded px-1 text-[0.65rem] leading-4 font-medium whitespace-nowrap text-muted-foreground',
+        'inline-flex shrink-0 items-center rounded px-1 text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground',
         basis !== 'measured' && 'border border-dashed border-muted-foreground/50',
         props.class,
       )

@@ -35,7 +35,7 @@ const CHECKERS = 'repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 0 0
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-baseline gap-x-2">
         <span class="text-sm font-medium"><HighlightText :text="info.label" :terms="terms" /></span>
-        <code class="font-mono text-[11px] text-muted-foreground/80"><HighlightText :text="info.key" :terms="terms" /></code>
+        <code class="font-mono text-3sm text-muted-foreground"><HighlightText :text="info.key" :terms="terms" /></code>
       </div>
       <p class="text-xs text-muted-foreground"><HighlightText :text="info.description" :terms="terms" /></p>
       <p v-if="contrast" class="mt-1 flex items-center gap-1 text-xs text-warning">
@@ -61,7 +61,7 @@ const CHECKERS = 'repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 0 0
             type="button"
             class="size-8 shrink-0 cursor-pointer overflow-hidden rounded-md ring-1 ring-foreground/15 transition outline-none hover:ring-foreground/40 focus-visible:ring-3 focus-visible:ring-ring/50"
             :style="{ background: CHECKERS }"
-            :aria-label="`${info.label}: ${model}, Farbe wählen`"
+            :aria-label="`${info.label}: ${model}, Farbe wählen`" v-tooltip="`${info.label}: ${model}, Farbe wählen`"
           >
             <span class="block size-full" :style="{ background: model }" />
           </button>

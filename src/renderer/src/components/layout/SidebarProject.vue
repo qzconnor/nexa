@@ -191,8 +191,8 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
         type="button"
         data-list-row
         :aria-expanded="open"
-        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem]"
-        :title="project.path"
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-2sm"
+        v-tooltip="project.path"
         @click="toggle"
         @keydown.f2.exact.prevent="rename"
       >
@@ -203,14 +203,14 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
       </button>
       <!-- The number of chats, and on hover in its place the button for a new one. -->
       <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
-        <span v-if="count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
+        <span v-if="count" class="text-2xs text-muted-foreground tabular-nums transition-opacity group-hover/project:opacity-0">
           {{ count }}
         </span>
         <Button
           variant="ghost"
           size="icon-xs"
           class="absolute inset-0 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100"
-          :aria-label="`Neuer Chat in ${project.name}`"
+          :aria-label="`Neuer Chat in ${project.name}`" v-tooltip="`Neuer Chat in ${project.name}`"
           @click="newChat()"
         >
           <PlusIcon />
@@ -253,7 +253,7 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
       <ContextMenuItem v-if="canBecomeSection && !device" @select="toSection"><FolderTreeIcon /> Zum Trenner machen …</ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem v-if="!device" @select="ui.cleanupProject = project.id"><BrushCleaningIcon /> Chats aufräumen …</ContextMenuItem>
-      <ContextMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Aus Nexa entfernen</ContextMenuItem>
+      <ContextMenuItem variant="destructive" @select="remove"><Trash2Icon /> Aus Nexa entfernen</ContextMenuItem>
     </MenuAt>
 
     <!-- Open, a little room below its chats: where the next project begins shows without a line. -->

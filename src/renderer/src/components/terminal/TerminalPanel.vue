@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useProjectPath } from '@/composables/useProjectPath'
 import { separatorValue } from '@/lib/separator-keys'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
+import { useBrowsersStore } from '@/stores/browsers'
 import { DEFAULT_TERMINAL_WIDTH, MIN_TERMINAL_WIDTH, useTerminalsStore } from '@/stores/terminals'
 import TerminalView from './TerminalView.vue'
 
@@ -16,12 +18,18 @@ import TerminalView from './TerminalView.vue'
  * or closed per chat, one width for all; the left edge drags it wider or narrower. Closing the panel
  * leaves the shells running, the cross on a tab ends one.
  */
-const props = defineProps<{ sessionId: string }>()
+const { withKeys } = useShortcutKeys()
+const props = defineProps<{
+  sessionId: string
+  /** As wide as it shows, and the most it may be dragged to: the chat and the browser take room too (lib/panel-fit). */
+  width: number
+  max: number
+  /** Above the browser in one column, whose width is the browser's. */
+  stacked?: boolean
+}>()
+const emit = defineEmits<{ resizeStart: [] }>()
 const terminals = useTerminalsStore()
 const { shorten } = useProjectPath()
-
-/** The chat keeps at least this much room (px). */
-const MIN_CHAT_WIDTH = 360
 
 const open = computed(() => terminals.isOpen(props.sessionId))
 const tabs = computed(() => terminals.terminalsOf(props.sessionId))
@@ -62,15 +70,15 @@ const panel = ref<HTMLElement | null>(null)
 const resizing = ref(false)
 let endResize: (() => void) | null = null
 
-function maxWidth(): number {
-  const container = panel.value?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
-  return Math.max(MIN_TERMINAL_WIDTH, container - MIN_CHAT_WIDTH)
-}
+const browsers = useBrowsersStore()
+/** Whose width the edge drags. */
+const sized = computed(() => (props.stacked ? browsers : terminals))
+const maxWidth = () => Math.max(MIN_TERMINAL_WIDTH, props.max)
 
 /** The edge moved with the keyboard, 16 px a step; the panel grows to the left. */
 function onResizeKey(event: KeyboardEvent): void {
   const width = separatorValue(event, true, {
-    value: terminals.width,
+    value: props.width,
     min: MIN_TERMINAL_WIDTH,
     max: maxWidth(),
     step: 16,
@@ -79,8 +87,9 @@ function onResizeKey(event: KeyboardEvent): void {
   })
   if (width === null) return
   event.preventDefault()
-  terminals.setWidth(width)
-  terminals.saveWidth()
+  emit('resizeStart')
+  sized.value.setWidth(width)
+  sized.value.saveWidth()
 }
 
 function onResizeStart(event: PointerEvent): void {
@@ -90,17 +99,19 @@ function onResizeStart(event: PointerEvent): void {
   handle.setPointerCapture(event.pointerId)
   const right = panel.value.getBoundingClientRect().right
   const max = maxWidth()
+  const target = sized.value
+  emit('resizeStart')
   resizing.value = true
   // The browser's pages would take the pointer as it passes over them (main.css).
   document.documentElement.dataset.resizing = 'col'
-  const move = (e: PointerEvent) => terminals.setWidth(Math.min(right - e.clientX, max))
+  const move = (e: PointerEvent) => target.setWidth(Math.min(right - e.clientX, max))
   const end = () => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', end)
     handle.removeEventListener('pointercancel', end)
     resizing.value = false
     delete document.documentElement.dataset.resizing
-    terminals.saveWidth()
+    target.saveWidth()
     endResize = null
   }
   handle.addEventListener('pointermove', move)
@@ -110,8 +121,8 @@ function onResizeStart(event: PointerEvent): void {
 }
 
 function resetWidth(): void {
-  terminals.setWidth(Math.min(DEFAULT_TERMINAL_WIDTH, maxWidth()))
-  terminals.saveWidth()
+  sized.value.setWidth(Math.min(DEFAULT_TERMINAL_WIDTH, maxWidth()))
+  sized.value.saveWidth()
 }
 
 onBeforeUnmount(() => endResize?.())
@@ -137,8 +148,8 @@ const iconButton =
     v-if="open"
     ref="panel"
     aria-label="Terminal"
-    class="relative flex h-full max-w-[calc(100%-22.5rem)] shrink-0 flex-col border-l"
-    :style="{ width: `${terminals.width}px`, minWidth: `${MIN_TERMINAL_WIDTH}px` }"
+    :class="cn('relative flex flex-col', stacked ? 'min-h-0 flex-1' : 'h-full shrink-0 border-l')"
+    :style="stacked ? undefined : { width: `${width}px` }"
   >
     <!-- The panel's left edge: a line to drag its width by. -->
     <div
@@ -146,7 +157,7 @@ const iconButton =
       aria-orientation="vertical"
       aria-label="Breite des Terminals ändern"
       tabindex="0"
-      :aria-valuenow="Math.round(terminals.width)"
+      :aria-valuenow="Math.round(width)"
       :aria-valuemin="MIN_TERMINAL_WIDTH"
       class="group/handle absolute inset-y-0 -left-[5px] z-20 w-[9px] cursor-col-resize outline-none"
       @pointerdown="onResizeStart"
@@ -217,7 +228,7 @@ const iconButton =
       <button
         type="button"
         aria-label="Terminal ausblenden"
-        v-tooltip.bottom="'Terminal ausblenden (Strg+Ö); die Shells laufen weiter'"
+        v-tooltip.bottom="`${withKeys('Terminal ausblenden', 'terminal')}; die Shells laufen weiter`"
         :class="iconButton"
         @click="terminals.setOpen(sessionId, false)"
       >

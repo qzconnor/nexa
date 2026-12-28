@@ -5,7 +5,6 @@ import { injectListboxRootContext, ListboxContent, ListboxFilter, ListboxGroup, 
 import { computed, nextTick, onMounted, watch } from 'vue'
 import { subfolderSegments } from '@shared/folders'
 import { PROVIDERS } from '@shared/providers'
-import { SHORTCUTS } from '@shared/shortcuts'
 import type { Project, SessionMeta, SessionSearchHit } from '@shared/types'
 import { searchTerms } from '@shared/utils'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
@@ -17,6 +16,7 @@ import { chatSources, matchChats, recentChats, searchedDevices, startsChats, typ
 import { formatRelative } from '@/lib/format'
 import { containsTerms, searchText } from '@/lib/search'
 import { chatKey } from '@/lib/session-tree'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
 import { useShownDeviceStore } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
@@ -172,11 +172,12 @@ function openProject(row: ProjectRow): void {
   actionsOf(row.device).newChat(row.project.id)
 }
 
+const { keysOf } = useShortcutKeys()
 /** The other modes of the quick open, offered before anything is typed. */
-const MODES = [
-  { prefix: '>', label: 'Befehle anzeigen und ausführen', shortcut: SHORTCUTS.commands.keys, icon: ChevronRightIcon },
+const MODES = computed(() => [
+  { prefix: '>', label: 'Befehle anzeigen und ausführen', shortcut: keysOf('commands'), icon: ChevronRightIcon },
   { prefix: '?', label: 'Hilfe und Tastenkürzel', shortcut: '', icon: CircleHelpIcon },
-]
+])
 
 const rowClass = 'group/row flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 outline-none select-none data-highlighted:bg-accent'
 const groupLabelClass = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground'
@@ -194,7 +195,7 @@ const groupLabelClass = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foregroun
       class="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
     />
     <Spinner v-if="searching" class="size-3.5 shrink-0 text-muted-foreground" />
-    <span v-else class="shrink-0 text-xs text-muted-foreground">{{ SHORTCUTS.chats.keys }}</span>
+    <span v-else class="shrink-0 text-xs text-muted-foreground">{{ keysOf('chats') }}</span>
   </div>
 
   <ListboxContent class="max-h-[min(32rem,calc(80vh-6rem))] overflow-y-auto p-1.5 outline-none">
@@ -241,14 +242,14 @@ const groupLabelClass = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foregroun
             <span class="min-w-0 truncate text-sm font-medium">{{ row.meta.title }}</span>
             <PinIcon v-if="row.meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
             <!-- Another device's chat, as „Angeheftet“ in the sidebar marks it. -->
-            <span v-if="row.deviceName" class="flex max-w-[40%] shrink-0 items-center gap-1 text-[11px] text-muted-foreground" :title="`Auf ${row.deviceName}`">
+            <span v-if="row.deviceName" class="flex max-w-[40%] shrink-0 items-center gap-1 text-3sm text-muted-foreground" v-tooltip="`Auf ${row.deviceName}`">
               <MonitorIcon class="size-3 shrink-0" />
               <span class="truncate">{{ row.deviceName }}</span>
             </span>
-            <span v-if="isOpen(row)" class="shrink-0 rounded-sm bg-primary/10 px-1.5 text-[11px] leading-4 font-medium text-primary">
+            <span v-if="isOpen(row)" class="shrink-0 rounded-sm bg-primary/10 px-1.5 text-3sm leading-4 font-medium text-primary">
               Offen
             </span>
-            <span v-if="row.meta.archived" class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+            <span v-if="row.meta.archived" class="flex shrink-0 items-center gap-1 text-3sm text-muted-foreground">
               <ArchiveIcon class="size-3" />
               Archiviert
             </span>
@@ -276,7 +277,7 @@ const groupLabelClass = 'px-2 pt-2 pb-1 text-xs font-medium text-muted-foregroun
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="flex min-w-0 items-center gap-2">
             <span class="min-w-0 truncate text-sm font-medium">{{ row.project.name }}</span>
-            <span v-if="row.deviceName" class="flex max-w-[40%] shrink-0 items-center gap-1 text-[11px] text-muted-foreground" :title="`Auf ${row.deviceName}`">
+            <span v-if="row.deviceName" class="flex max-w-[40%] shrink-0 items-center gap-1 text-3sm text-muted-foreground" v-tooltip="`Auf ${row.deviceName}`">
               <MonitorIcon class="size-3 shrink-0" />
               <span class="truncate">{{ row.deviceName }}</span>
             </span>

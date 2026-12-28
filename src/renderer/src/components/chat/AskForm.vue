@@ -79,16 +79,16 @@ function submit(): void {
 
 <template>
   <form class="flex flex-col gap-3" @submit.prevent="submit">
-    <Markdown v-if="request.description" :text="request.description" class="text-[0.88rem]" />
+    <Markdown v-if="request.description" :text="request.description" class="text-2sm" />
     <div v-for="field in request.fields" :key="field.key" class="flex flex-col gap-1">
       <div v-if="field.type === 'boolean'" class="flex items-center justify-between gap-3">
-        <label :for="`ask-${field.key}`" class="text-[0.82rem] font-medium">{{ field.label }}</label>
+        <label :for="`ask-${field.key}`" class="text-3sm font-medium">{{ field.label }}</label>
         <Switch :id="`ask-${field.key}`" :model-value="!!values[field.key]" @update:model-value="(v: boolean) => (values[field.key] = v)" />
       </div>
-      <label v-else :for="`ask-${field.key}`" class="text-[0.82rem] font-medium">
+      <label v-else :for="`ask-${field.key}`" class="text-3sm font-medium">
         {{ field.label }}<span v-if="field.required" class="text-destructive"> *</span>
       </label>
-      <span v-if="field.description" class="text-[0.75rem] text-muted-foreground">{{ field.description }}</span>
+      <span v-if="field.description" class="text-3sm text-muted-foreground">{{ field.description }}</span>
       <Textarea v-if="field.type === 'textarea'" :id="`ask-${field.key}`" v-model="values[field.key] as string" class="min-h-16 bg-background/60 text-sm" />
       <Select v-else-if="field.type === 'select'" v-model="values[field.key] as string">
         <SelectTrigger :id="`ask-${field.key}`" class="w-full bg-background/60"><SelectValue placeholder="Auswählen" /></SelectTrigger>
@@ -98,7 +98,7 @@ function submit(): void {
       </Select>
       <ChecklistField v-else-if="asChecklist(field)" :id="`ask-${field.key}`" v-model="values[field.key] as string[]" :field="field" />
       <div v-else-if="field.type === 'multiselect'" :id="`ask-${field.key}`" class="flex flex-col gap-1.5 pt-0.5">
-        <label v-for="option in field.options" :key="option" class="flex items-center gap-2 text-[0.85rem]">
+        <label v-for="option in field.options" :key="option" class="flex items-center gap-2 text-2sm">
           <Checkbox
             :model-value="(values[field.key] as string[]).includes(option)"
             @update:model-value="(on) => toggle(field, option, on === true)"
@@ -107,7 +107,7 @@ function submit(): void {
         </label>
       </div>
       <div v-else-if="field.type === 'path'" class="flex gap-1.5">
-        <Input :id="`ask-${field.key}`" v-model="values[field.key] as string" class="h-8 bg-background/60 font-mono text-[0.8rem]" />
+        <Input :id="`ask-${field.key}`" v-model="values[field.key] as string" class="h-8 bg-background/60 font-mono text-3sm" />
         <template v-if="!device">
           <Button type="button" variant="outline" size="icon-sm" aria-label="Ordner wählen" v-tooltip="'Ordner wählen'" @click="pick(field, true)">
             <FolderIcon />

@@ -18,3 +18,19 @@ export function runErrorToShow(items: readonly ChatItem[], error: string | undef
   }
   return text
 }
+
+/** How much of an error its card shows without unfolding it. */
+const SUMMARY_CHARS = 240
+
+/**
+ * An error for its card: the line that says most (the first that names an error, else the first), and
+ * all of it as details when there is more.
+ */
+export function runErrorParts(error: string): { summary: string; details: string | null } {
+  // Colours meant for a terminal.
+  const text = error.replace(/\u001b\[[0-9;]*m/g, '').trim()
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const line = lines.find((l) => /\b(error|fehler|failed|fatal|denied|invalid)\b/i.test(l)) ?? lines[0] ?? ''
+  const cut = line.length > SUMMARY_CHARS
+  return { summary: cut ? `${line.slice(0, SUMMARY_CHARS - 1).trimEnd()}…` : line, details: cut || lines.length > 1 ? text : null }
+}

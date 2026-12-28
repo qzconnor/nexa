@@ -298,7 +298,7 @@ const appName = computed(() => props.tool.app?.tool ?? props.tool.name)
 <template>
   <div ref="root" class="py-0.5">
     <ToolRow :tool="tool" />
-    <div v-if="error" class="mt-1 mb-2 ml-7 flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-[0.8rem] text-muted-foreground">
+    <div v-if="error" class="mt-1 mb-2 ml-7 flex items-start gap-2 rounded-md border border-destructive/40 px-3 py-2 text-3sm text-muted-foreground">
       <CircleAlertIcon class="mt-0.5 size-3.5 shrink-0 text-destructive" />
       <span class="min-w-0">Die Oberfläche von „{{ tool.app?.tool }}“ lässt sich nicht zeigen: {{ error }}</span>
     </div>
@@ -317,11 +317,11 @@ const appName = computed(() => props.tool.app?.tool ?? props.tool.name)
           :style="mode === 'inline' ? { height: `${height}px` } : { position: 'absolute', inset: '0', width: '100%', height: '100%' }"
         />
       </div>
-      <div v-if="!url" class="flex items-center justify-center gap-2 text-[0.8rem] text-muted-foreground" :style="{ height: `${height}px` }">
+      <div v-if="!url" class="flex items-center justify-center gap-2 text-3sm text-muted-foreground" :style="{ height: `${height}px` }">
         <Spinner class="size-3.5" />
         Oberfläche wird geladen …
       </div>
-      <div v-else-if="mode !== 'inline'" class="flex items-center gap-2 px-3 py-2 text-[0.8rem] text-muted-foreground">
+      <div v-else-if="mode !== 'inline'" class="flex items-center gap-2 px-3 py-2 text-3sm text-muted-foreground">
         {{ MODE_TEXT[mode] }} geöffnet
         <Button variant="ghost" size="xs" class="ml-auto" @click="setDisplayMode('inline')">
           <Minimize2Icon data-icon="inline-start" />
@@ -341,9 +341,9 @@ const appName = computed(() => props.tool.app?.tool ?? props.tool.name)
         </Button>
       </div>
     </div>
-    <div v-if="contextNote" class="-mt-1 mb-2 ml-1 flex min-w-0 items-center gap-1.5 text-[0.75rem] text-muted-foreground">
+    <div v-if="contextNote" class="-mt-1 mb-2 ml-1 flex min-w-0 items-center gap-1.5 text-3sm text-muted-foreground">
       <SparklesIcon class="size-3 shrink-0" />
-      <span class="min-w-0 truncate" :title="contextNote">Geht mit deiner nächsten Nachricht an den Agent: {{ contextNote }}</span>
+      <span class="min-w-0 truncate" v-tooltip="contextNote">Geht mit deiner nächsten Nachricht an den Agent: {{ contextNote }}</span>
       <Button variant="ghost" size="xs" class="shrink-0" @click="dropContext">Verwerfen</Button>
     </div>
 
@@ -362,7 +362,7 @@ const appName = computed(() => props.tool.app?.tool ?? props.tool.name)
         :aria-label="`Oberfläche von ${appName}`"
       >
         <div
-          :class="cn('flex h-8 shrink-0 items-center gap-1 border-b bg-card/60 pr-1 pl-3 text-[0.8rem]', mode === 'pip' && 'cursor-grab active:cursor-grabbing')"
+          :class="cn('flex h-8 shrink-0 items-center gap-1 border-b bg-card/60 pr-1 pl-3 text-3sm', mode === 'pip' && 'cursor-grab active:cursor-grabbing')"
           @pointerdown="dragPip"
         >
           <span class="min-w-0 flex-1 truncate font-medium">{{ appName }}</span>

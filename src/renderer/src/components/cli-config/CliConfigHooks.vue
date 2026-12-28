@@ -139,7 +139,7 @@ async function trust(handler: HookHandler): Promise<void> {
           >
             <PencilIcon />
           </Button>
-          <Button variant="ghost" size="icon-sm" :disabled="readOnly || busy" aria-label="Hook entfernen" @click="remove(config.event, row.at, row.handler)">
+          <Button variant="ghost" size="icon-sm" :disabled="readOnly || busy" aria-label="Hook entfernen" v-tooltip="'Hook entfernen'" @click="remove(config.event, row.at, row.handler)">
             <Trash2Icon />
           </Button>
         </div>

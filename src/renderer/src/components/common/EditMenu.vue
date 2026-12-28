@@ -225,7 +225,7 @@ function onCloseAutoFocus(event: Event): void {
         <template v-else>
           <DropdownMenuItem v-for="(suggestion, index) in suggestions" :key="suggestion.word" class="font-medium" @select="replace(suggestion.word)">
             <span class="truncate">{{ suggestion.word }}</span>
-            <span v-if="tags[index]" class="ml-auto pl-4 text-[0.65rem] font-normal tracking-wide text-muted-foreground">{{ tags[index] }}</span>
+            <span v-if="tags[index]" class="ml-auto pl-4 text-2xs font-normal tracking-wide text-muted-foreground">{{ tags[index] }}</span>
           </DropdownMenuItem>
           <DropdownMenuItem v-if="!suggestions.length" disabled>Keine Vorschläge</DropdownMenuItem>
         </template>

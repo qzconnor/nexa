@@ -2,7 +2,6 @@
 import { SettingsIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
-import { SHORTCUTS } from '@shared/shortcuts'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,6 +20,7 @@ import { liveCount } from '@/lib/chat-state'
 import { separatorValue } from '@/lib/separator-keys'
 import { chatKey } from '@/lib/session-tree'
 import { clampSidebarWidth, maxSidebarWidth, MIN_SIDEBAR_WIDTH } from '@/lib/sidebar-width'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
 import { useDevicesStore } from '@/stores/devices'
 import { useProjectsStore } from '@/stores/projects'
@@ -33,13 +33,14 @@ import DeviceScope from './DeviceScope.vue'
 import SidebarArchive from './SidebarArchive.vue'
 import SidebarDevice from './SidebarDevice.vue'
 import SidebarPinned from './SidebarPinned.vue'
+import SidebarRecent from './SidebarRecent.vue'
 import SidebarTree from './SidebarTree.vue'
 
 /**
  * A new chat, the inbox, the artifacts and scheduled tasks, the pinned chats of all devices
  * (SidebarPinned), and the projects with their chats (SidebarTree): this device's, and below them those
  * of every other device it controls (Remote Control), each the same; at the end the archive. A switch
- * above the list narrows it to the chats that run. The right edge drags it wider or narrower; folded, it
+ * above the list narrows it to the chats that run, or lists all by time instead (SidebarRecent). The right edge drags it wider or narrower; folded, it
  * is SidebarRail.
  */
 const settings = useSettingsStore()
@@ -48,6 +49,7 @@ const updates = useUpdatesStore()
 const devices = useDevicesStore()
 
 const { settingsHint, openSettings, newChat, onStartPage, pages } = useSidebarNav()
+const { withKeys } = useShortcutKeys()
 const now = useClock(60_000)
 
 /** The pages as icons in one row, or each in a row with its name (Einstellungen › Darstellung › Seitenleiste). */
@@ -57,6 +59,7 @@ watch(compact, (on) => ui.keepCompactNav(on), { immediate: true })
 const FILTERS: { value: SidebarFilter; label: string }[] = [
   { value: 'all', label: 'Alle' },
   { value: 'live', label: 'Aktiv' },
+  { value: 'recent', label: 'Zuletzt' },
 ]
 
 /** This device and every other one whose chats are loaded below. */
@@ -72,7 +75,7 @@ const listed = computed(() => {
   })
 })
 /** On the switch, what each side shows: all of them, and how many of them run. */
-const counts = computed<Record<SidebarFilter, number>>(() => ({
+const counts = computed<Partial<Record<SidebarFilter, number>>>(() => ({
   all: listed.value.reduce((sum, { ids }) => sum + ids.size, 0),
   live: listed.value.reduce((sum, { device, ids }) => sum + liveCount(ids, useSessionsStore(device).runtimes), 0),
 }))
@@ -224,7 +227,7 @@ onBeforeUnmount(() => endResize?.())
         :variant="compact ? 'outline' : 'ghost'"
         :class="cn('justify-start gap-2 px-2.5', compact && 'bg-card/60', onStartPage && 'bg-sidebar-accent dark:bg-sidebar-accent')"
         :aria-current="onStartPage ? 'page' : undefined"
-        v-tooltip.right="`Neuer Chat (${SHORTCUTS.newChat.keys})`"
+        v-tooltip.right="withKeys('Neuer Chat', 'newChat')"
         @click="newChat"
       >
         <SquarePenIcon />
@@ -247,7 +250,7 @@ onBeforeUnmount(() => endResize?.())
             <!-- A question waits: with the mark a waiting chat has in its row. -->
             <span v-if="page.waiting" class="pulse-ring absolute -top-0.5 -right-0.5 size-2 rounded-full bg-warning" />
           </span>
-          <span v-if="page.count" class="text-[0.7rem] tabular-nums">{{ page.count }}</span>
+          <span v-if="page.count" class="text-2xs tabular-nums">{{ page.count }}</span>
         </Button>
       </div>
       <template v-else>
@@ -264,7 +267,7 @@ onBeforeUnmount(() => endResize?.())
           <component :is="page.icon" />
           <span class="flex-1 text-left">{{ page.name }}</span>
           <span v-if="page.waiting" class="pulse-ring size-2 rounded-full bg-warning" />
-          <span v-if="page.count" class="text-[0.7rem] text-muted-foreground tabular-nums">{{ page.count }}</span>
+          <span v-if="page.count" class="text-2xs text-muted-foreground tabular-nums">{{ page.count }}</span>
         </Button>
       </template>
     </div>
@@ -285,7 +288,7 @@ onBeforeUnmount(() => endResize?.())
         >
           <template #option="{ option }">
             {{ option.label }}
-            <span class="text-[0.7rem] tabular-nums opacity-60">{{ counts[option.value] }}</span>
+            <span v-if="counts[option.value] !== undefined" class="text-2xs tabular-nums opacity-60">{{ counts[option.value] }}</span>
           </template>
         </SegmentedControl>
         <!-- Only once a chat has a tag: before, there is nothing to pick. -->
@@ -336,10 +339,13 @@ onBeforeUnmount(() => endResize?.())
          scroll and clip with it, instead of hanging below the window. -->
     <nav ref="nav" class="relative min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
       <SidebarPinned :now="now" />
-      <SidebarTree :now="now" />
-      <DeviceScope v-for="d in devices.devices" :key="d.id" :device="d.id">
-        <SidebarDevice :device="d" :now="now" />
-      </DeviceScope>
+      <SidebarRecent v-if="ui.sidebarFilter === 'recent'" :now="now" />
+      <template v-else>
+        <SidebarTree :now="now" />
+        <DeviceScope v-for="d in devices.devices" :key="d.id" :device="d.id">
+          <SidebarDevice :device="d" :now="now" />
+        </DeviceScope>
+      </template>
       <SidebarArchive :now="now" />
     </nav>
 
@@ -347,7 +353,7 @@ onBeforeUnmount(() => endResize?.())
       <Button
         variant="ghost"
         :class="cn('justify-start gap-2 px-2.5', ui.settingsOpen && 'bg-sidebar-accent')"
-        v-tooltip.right="settingsHint ?? `Einstellungen (${SHORTCUTS.settings.keys})`"
+        v-tooltip.right="settingsHint ?? withKeys('Einstellungen', 'settings')"
         @click="openSettings"
       >
         <SettingsIcon />

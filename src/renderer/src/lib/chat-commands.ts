@@ -30,6 +30,8 @@ export type AppCommandId =
   | 'tasks'
   | 'usage'
   | 'login'
+  | 'templates'
+  | 'save-template'
   | 'settings'
   | 'theme'
   | 'help'
@@ -71,11 +73,16 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   { id: 'tasks', aliases: ['bashes'], description: 'Shells des Chats zeigen' },
   { id: 'usage', aliases: ['cost'], description: 'Verbrauch und Limits', only: 'codex' },
   { id: 'login', aliases: ['logout'], description: 'Accounts verwalten und anmelden' },
+  { id: 'templates', aliases: ['vorlagen'], description: 'Prompt-Vorlagen anlegen und bearbeiten' },
+  { id: 'save-template', aliases: ['vorlage'], argumentHint: '[Name]', description: 'Den letzten Prompt als Vorlage speichern' },
   { id: 'settings', description: 'Einstellungen von Nexa' },
   { id: 'theme', description: 'Darstellung und Themes' },
   { id: 'help', description: 'Alle Befehle zeigen' },
   { id: 'exit', aliases: ['quit'], description: 'Chat beenden und zur Startseite; der nächste Prompt setzt ihn fort' },
 ]
+
+/** Whether Nexa has a command (or an alias) of that name, with any CLI: a template can't have it then. */
+export const isAppCommandName = (name: string): boolean => APP_COMMANDS.some((c) => c.id === name || !!c.aliases?.includes(name))
 
 /** The commands Nexa runs for a chat with this CLI. */
 export function appCommands(provider: ProviderId): AppCommand[] {

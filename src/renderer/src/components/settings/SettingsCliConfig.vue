@@ -114,7 +114,7 @@ watch(searching, (on) => {
         <TabsList aria-label="Bereich">
           <TabsTrigger v-for="s in SECTIONS" :key="s.id" :value="s.id" class="px-3">
             {{ s.label }}
-            <Badge v-if="s.id === 'mcp' && mcpCount" variant="secondary" class="h-4 min-w-4 px-1 text-[0.65rem] tabular-nums">{{ mcpCount }}</Badge>
+            <Badge v-if="s.id === 'mcp' && mcpCount" variant="secondary" class="h-4 min-w-4 px-1 text-2xs tabular-nums">{{ mcpCount }}</Badge>
           </TabsTrigger>
         </TabsList>
       </Tabs>

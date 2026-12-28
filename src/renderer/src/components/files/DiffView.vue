@@ -523,16 +523,16 @@ const iconButton =
       <span class="shrink-0 font-medium" v-tooltip="absolute">{{ name }}</span>
       <span v-if="dir" class="min-w-0 truncate text-muted-foreground" v-tooltip="absolute">{{ dir }}</span>
       <!-- Why the whole file shows, beside its name. -->
-      <span v-if="notice" class="min-w-0 truncate text-muted-foreground/80" v-tooltip="notice">· {{ notice }}</span>
+      <span v-if="notice" class="min-w-0 truncate text-muted-foreground" v-tooltip="notice">· {{ notice }}</span>
       <span class="flex-1" />
       <span
         v-if="state"
-        :class="cn('shrink-0 font-mono text-[11px] font-semibold', STATUS_CLASS[state.status])"
+        :class="cn('shrink-0 font-mono text-3sm font-semibold', STATUS_CLASS[state.status])"
         v-tooltip="STATUS_LABEL[state.status] + (state.staged ? ', vorgemerkt' : '')"
       >
         {{ STATUS_LETTER[state.status] }}
       </span>
-      <span v-if="parsed.added || parsed.removed" class="shrink-0 font-mono text-[11px] tabular-nums">
+      <span v-if="parsed.added || parsed.removed" class="shrink-0 font-mono text-3sm tabular-nums">
         <span v-if="parsed.added" class="text-success">+{{ parsed.added }}</span>
         <span v-if="parsed.added && parsed.removed">&nbsp;</span>
         <span v-if="parsed.removed" class="text-destructive">−{{ parsed.removed }}</span>

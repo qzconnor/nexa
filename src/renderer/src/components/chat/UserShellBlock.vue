@@ -64,8 +64,8 @@ watch(output, async () => {
 <template>
   <div class="my-2 overflow-hidden rounded-lg border border-(--tool-shell)/35 bg-(--code-bg)">
     <div class="flex min-w-0 items-start gap-2 px-3 py-2">
-      <span class="shrink-0 font-mono text-[0.85rem] leading-5 font-semibold text-(--tool-shell)">!</span>
-      <span class="selectable min-w-0 flex-1 font-mono text-[0.82rem] leading-5 break-all whitespace-pre-wrap text-(--code-fg)">{{ tool.detail }}</span>
+      <span class="shrink-0 font-mono text-2sm leading-5 font-semibold text-(--tool-shell)">!</span>
+      <span class="selectable min-w-0 flex-1 font-mono text-3sm leading-5 break-all whitespace-pre-wrap text-(--code-fg)">{{ tool.detail }}</span>
       <span class="flex shrink-0 items-center gap-2 pl-2 text-xs leading-5 text-muted-foreground">
         <span>
           {{ tool.title }}<template v-if="duration !== null"><span class="mx-1 opacity-60">·</span><span class="tabular-nums">{{ formatDuration(duration) }}</span></template>
@@ -95,7 +95,7 @@ watch(output, async () => {
           type="button"
           class="rounded p-0.5 hover:bg-muted hover:text-foreground"
           :aria-expanded="open"
-          :aria-label="open ? 'Ausgabe einklappen' : 'Ausgabe zeigen'"
+          :aria-label="open ? 'Ausgabe einklappen' : 'Ausgabe zeigen'" v-tooltip="open ? 'Ausgabe einklappen' : 'Ausgabe zeigen'"
           @click="open = !open"
         >
           <ChevronRightIcon :class="cn('size-3.5 transition-transform', open && 'rotate-90')" />
@@ -107,9 +107,9 @@ watch(output, async () => {
     <pre
       v-if="output && open"
       ref="pre"
-      class="selectable max-h-80 overflow-auto border-t border-(--tool-shell)/20 px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)"
+      class="selectable max-h-80 overflow-auto border-t border-(--tool-shell)/20 px-3 py-2 font-mono text-3sm whitespace-pre-wrap text-(--code-fg)"
       >{{ output }}</pre
     >
-    <p v-else-if="!output && !running && tool.status === 'done'" class="border-t border-(--tool-shell)/20 px-3 py-1.5 text-[0.75rem] text-muted-foreground italic">Keine Ausgabe</p>
+    <p v-else-if="!output && !running && tool.status === 'done'" class="border-t border-(--tool-shell)/20 px-3 py-1.5 text-3sm text-muted-foreground italic">Keine Ausgabe</p>
   </div>
 </template>

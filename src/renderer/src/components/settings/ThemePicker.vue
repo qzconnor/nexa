@@ -153,7 +153,7 @@ const menuButtonClass =
               <DropdownMenuItem @select="actions.copy(theme)"><CopyIcon /> Kopieren</DropdownMenuItem>
               <DropdownMenuItem @select="actions.openFile(theme.id)"><FileJsonIcon /> Als JSON bearbeiten</DropdownMenuItem>
               <DropdownMenuItem @select="actions.showFile(theme.id)"><FolderOpenIcon /> Im {{ fileManagerLabel }} zeigen</DropdownMenuItem>
-              <DropdownMenuItem @select="actions.exportTheme(theme.id)"><ShareIcon /> Exportieren…</DropdownMenuItem>
+              <DropdownMenuItem @select="actions.exportTheme(theme.id)"><ShareIcon /> Exportieren …</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" @select="actions.remove(theme.id)"><Trash2Icon /> Löschen</DropdownMenuItem>
             </DropdownMenuContent>

@@ -104,7 +104,7 @@ const share = (node: SourceNode) => (props.total > 0 ? (node.tokens / props.tota
           v-if="row.expandable"
           type="button"
           class="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-          :aria-label="row.open ? 'Zuklappen' : 'Aufklappen'"
+          :aria-label="row.open ? 'Zuklappen' : 'Aufklappen'" v-tooltip="row.open ? 'Zuklappen' : 'Aufklappen'"
           @click="toggle(row.node)"
         >
           <ChevronRightIcon :class="cn('size-3.5 transition-transform', row.open && 'rotate-90')" />

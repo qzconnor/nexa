@@ -158,7 +158,7 @@ const CHAT_WIDTHS = [
       <!-- The code font with its ligatures, without leaving the settings. -->
       <pre
         aria-hidden="true"
-        class="overflow-x-auto rounded-lg border bg-(--code-bg) px-3 py-2 font-mono text-[0.85rem] leading-relaxed text-(--code-fg)"
+        class="overflow-x-auto rounded-lg border bg-(--code-bg) px-3 py-2 font-mono text-2sm leading-relaxed text-(--code-fg)"
       ><span class="text-(--syn-magenta)">const</span> <span class="text-(--syn-blue)">passt</span> = (a, b) => a !== b &amp;&amp; a >= <span class="text-(--syn-yellow)">0</span>
 items.<span class="text-(--syn-blue)">filter</span>((x) => x.size &lt;= <span class="text-(--syn-yellow)">10</span>) <span class="text-(--syn-comment)">// -> ok</span></pre>
     </SettingsSection>

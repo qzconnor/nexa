@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NEXA_TOOLS } from '@shared/nexa-tools'
 import { SYNC_KEYS } from '@shared/remote-sync'
+import { CUSTOM_SHORTCUTS } from '@shared/shortcuts'
 import { searchTerms } from '@shared/utils'
-import { matchSettings, settingsIndex } from './settings-index'
+import { matchSettings, settingsIndex, shortcutAnchor } from './settings-index'
 
 const windows = settingsIndex('win32')
 const linux = settingsIndex('linux')
@@ -35,6 +36,8 @@ describe('settingsIndex', () => {
       for (const m of source.matchAll(/cliAnchor\(id, '(\w+)'\)/g)) ['claude', 'codex', 'antigravity'].forEach((id) => used.add(`${id}.${m[1]}`))
       // The rows of what is shared with another device, one per key of `SYNC_GROUPS`.
       if (source.includes(':anchor="`devices.sync.${item.key}`"')) SYNC_KEYS.forEach((key) => used.add(`devices.sync.${key}`))
+      // The rows of the shortcuts, one per one that can have other keys.
+      if (source.includes(':anchor="shortcutAnchor(id)"')) CUSTOM_SHORTCUTS.forEach((id) => used.add(shortcutAnchor(id)))
       // The rows of Nexa's tools, one per tool of the catalog.
       if (source.includes(':anchor="`tools.tool.${tool.name}`"')) NEXA_TOOLS.forEach((tool) => used.add(`tools.tool.${tool.name}`))
     }

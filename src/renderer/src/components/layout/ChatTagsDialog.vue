@@ -137,7 +137,7 @@ async function save(): Promise<void> {
               <button
                 type="button"
                 class="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                :aria-label="`„${tag}“ entfernen`"
+                :aria-label="`„${tag}“ entfernen`" v-tooltip="`„${tag}“ entfernen`"
                 @click="remove(tag)"
               >
                 <XIcon class="size-3" />

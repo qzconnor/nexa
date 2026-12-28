@@ -59,11 +59,11 @@ function toggle(): void {
     </span>
     <span class="flex min-w-0 flex-1 flex-col">
       <span class="flex min-w-0 items-center gap-2">
-        <span class="truncate text-[0.88rem] font-medium">{{ item.description || item.agentType }}</span>
-        <span class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ item.agentType }}</span>
-        <span v-if="item.background" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">Hintergrund</span>
+        <span class="truncate text-2sm font-medium">{{ item.description || item.agentType }}</span>
+        <span class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ item.agentType }}</span>
+        <span v-if="item.background" class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">Hintergrund</span>
       </span>
-      <span :class="cn('truncate text-[0.78rem] text-muted-foreground', waiting ? 'text-warning' : running && item.activity && 'text-shimmer')">
+      <span :class="cn('truncate text-3sm text-muted-foreground', waiting ? 'text-warning' : running && item.activity && 'text-shimmer')">
         <template v-if="waiting">Wartet auf deine Antwort</template>
         <template v-else>{{ running ? item.activity || 'Startet …' : item.status === 'done' ? 'Fertig' : item.status === 'error' ? 'Fehlgeschlagen' : 'Gestoppt' }}</template>
       </span>

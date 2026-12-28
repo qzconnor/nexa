@@ -52,7 +52,7 @@ const portalKey = useTopmostPortal()
       >
         <Button variant="ghost" class="absolute top-2 right-2" size="icon-sm">
           <XIcon />
-          <span class="sr-only">Close</span>
+          <span class="sr-only">Schließen</span>
         </Button>
       </DialogClose>
     </DialogContent>

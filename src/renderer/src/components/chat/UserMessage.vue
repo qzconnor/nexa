@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ClockIcon, FileDiffIcon, PencilIcon, RotateCcwIcon } from '@lucide/vue'
+import { BookmarkIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, ClockIcon, FileDiffIcon, FilePlusIcon, PencilIcon, RotateCcwIcon } from '@lucide/vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { bookmarkText, type Bookmark } from '@shared/bookmarks'
 import type { UserItem } from '@shared/chat'
 import { providerName } from '@shared/providers'
 import ImageViewer from '@/components/common/ImageViewer.vue'
@@ -9,9 +10,11 @@ import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { Button } from '@/components/ui/button'
 import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
+import { useBookmarks } from '@/composables/useBookmarks'
 import { useChatChanges } from '@/composables/useChatChanges'
 import { useChatRefs } from '@/composables/useChatRefs'
 import { attempt } from '@/lib/errors'
+import { foldPrompt } from '@/lib/prompt-fold'
 import { fileImageUrl, type ImageSource } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { useDevicesStore } from '@/stores/devices'
@@ -55,6 +58,11 @@ const changes = useChatChanges()
 const device = useDevice()
 const imageSource = computed<ImageSource | null>(() => (device && props.sessionId ? { device, sessionId: props.sessionId } : null))
 const rewindable = computed(() => !props.queued && !!props.sessionId && !!changes?.has(props.item.id))
+const bookmarks = useBookmarks()
+/** One that waits has no place in the chat yet, and a subagent's thread none to jump to. */
+const bookmark = computed<Bookmark | undefined>(() =>
+  props.queued || props.item.parentId || !props.item.text.trim() ? undefined : { itemId: props.item.id, kind: 'prompt', text: bookmarkText(props.item.text), ts: props.item.ts },
+)
 const link = useServerLinkStore()
 const devices = useDevicesStore()
 /**
@@ -91,9 +99,18 @@ function openSender(): void {
 const chatRefs = useChatRefs(() => props.sessionId)
 /** Only a prompt that may name a chat looks them up: the others don't render again when they change. */
 const chats = computed(() => (chatRefs.enabled.value && /#|nexa-chat:/i.test(props.item.text) ? chatRefs.links : undefined))
+/** A long prompt shows what the user wrote around the long part, and that part folded (lib/prompt-fold). */
+const fold = computed(() => foldPrompt(props.item.text))
+const unfolded = ref(false)
+/** The search in the chat brought a match in the folded part into view: it unfolds, to be read in place. */
+function onFoldScroll(event: Event): void {
+  if ((event.target as HTMLElement).scrollTop > 0) unfolded.value = true
+}
 /** What its menu (MessageMenu) says it is. */
 const subject = computed(() => (sender.value ? `Nachricht von „${sender.value.title}“` : `Prompt an ${providerName(props.item.provider)}`))
 const canEdit = computed(() => !!props.editable && !!props.sessionId && !sender.value && !props.queued)
+/** Its text as a prompt template (Einstellungen › Chat › Vorlagen). */
+const canSave = computed(() => !sender.value && !props.item.parentId && !!props.item.text.trim())
 /** Words to copy and quote, or something to do with it: else a prompt of pictures alone has no menu. */
 const hasMenu = computed(() => !!props.item.text || canEdit.value || rewindable.value)
 /** The bar beside it: at its bubble, or at its pictures when they are all it has. */
@@ -173,12 +190,12 @@ function onKey(event: KeyboardEvent): void {
       </button>
     </DefineImages>
     <DefineActions>
-      <!-- Left of the bubble, so that it takes no room under every prompt. -->
+      <!-- Left of the bubble, so that it takes no room under every prompt; in a narrow chat there is none, so it lies on its edge as at an answer. -->
       <div
         v-if="!queued && hasMenu"
-        class="absolute top-1/2 right-full mr-1.5 flex -translate-y-1/2 items-center whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+        class="absolute -top-3 right-0 z-10 flex items-center rounded-md border bg-card px-0.5 whitespace-nowrap opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100 @4xl:top-1/2 @4xl:right-full @4xl:mr-1.5 @4xl:-translate-y-1/2 @4xl:border-transparent @4xl:bg-transparent @4xl:px-0 @4xl:shadow-none"
       >
-        <MessageActions :text="item.text" label="Prompt kopieren" more>
+        <MessageActions :text="item.text" label="Prompt kopieren" :bookmark="bookmark" more>
           <Button
             v-if="canEdit"
             variant="ghost"
@@ -208,7 +225,7 @@ function onKey(event: KeyboardEvent): void {
       v-if="sender"
       type="button"
       :disabled="!sender.exists"
-      class="flex max-w-[85%] items-center gap-1.5 rounded-md text-[0.72rem] text-muted-foreground outline-none enabled:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      class="flex max-w-[85%] items-center gap-1.5 rounded-md text-2xs text-muted-foreground outline-none enabled:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       v-tooltip="senderTip"
       @click="openSender"
     >
@@ -231,7 +248,7 @@ function onKey(event: KeyboardEvent): void {
         @keydown="onKey"
       />
       <div class="flex items-center justify-between gap-3 pl-2">
-        <span class="text-[0.72rem] text-muted-foreground">
+        <span class="text-2xs text-muted-foreground">
           <template v-if="busy">Senden bricht ab, woran der Agent gerade arbeitet. </template>Was danach kam, fällt weg. Geänderte Dateien bleiben, wie
           sie sind.
         </span>
@@ -254,6 +271,7 @@ function onKey(event: KeyboardEvent): void {
       :session-id="sessionId"
       :images="item.images?.length"
       :disabled="!hasMenu"
+      :bookmark="bookmark"
     >
       <!-- `data-bubble`: what a jump to the prompt marks (main.css). -->
       <div
@@ -267,7 +285,40 @@ function onKey(event: KeyboardEvent): void {
           )
         "
       >
-        <Markdown :text="item.text" breaks :chats="chats" @chat="chatRefs.open" />
+        <BookmarkIcon v-if="bookmark && bookmarks?.has(item.id)" class="absolute -top-1.5 right-3 size-3.5 fill-primary text-primary" role="img" aria-label="Lesezeichen" />
+        <template v-if="fold && !unfolded">
+          <Markdown v-if="fold.before" :text="fold.before" breaks :chats="chats" @chat="chatRefs.open" />
+          <div :class="cn((fold.before || fold.after) && 'my-2 rounded-lg border bg-background/30 px-3 pt-2 pb-1')">
+            <!-- Fades out by a mask: whatever the bubble's color is, and over code with a ground of its own. -->
+            <div class="max-h-36 overflow-hidden mask-b-from-60%" @scroll="onFoldScroll">
+              <Markdown :text="fold.long" breaks :chats="chats" @chat="chatRefs.open" />
+            </div>
+            <button
+              type="button"
+              data-find-skip
+              class="ml-auto flex items-center gap-1 rounded-md px-1 py-0.5 text-3sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              aria-expanded="false"
+              @click="unfolded = true"
+            >
+              <ChevronsUpDownIcon class="size-3.5" />
+              Ganz zeigen<span v-if="fold.lines > 1" class="tabular-nums"> · {{ fold.lines }} Zeilen</span>
+            </button>
+          </div>
+          <Markdown v-if="fold.after" :text="fold.after" breaks :chats="chats" @chat="chatRefs.open" />
+        </template>
+        <Markdown v-else :text="item.text" breaks :chats="chats" @chat="chatRefs.open" />
+        <div v-if="fold && unfolded" class="mt-1 flex justify-end">
+          <button
+            type="button"
+            data-find-skip
+            class="flex items-center gap-1 rounded-md px-1 text-3sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            aria-expanded="true"
+            @click="unfolded = false"
+          >
+            <ChevronsDownUpIcon class="size-3.5" />
+            Einklappen
+          </button>
+        </div>
         <Actions />
       </div>
       <!-- Pictures alone: they are its bubble, with its bar and its menu, so it can be edited and rewound as well. -->
@@ -275,15 +326,16 @@ function onKey(event: KeyboardEvent): void {
         <Images />
         <Actions />
       </div>
-      <template v-if="canEdit || rewindable" #actions>
+      <template v-if="canEdit || rewindable || canSave" #actions>
         <ContextMenuItem v-if="canEdit" @select="startEdit"><PencilIcon /> Bearbeiten und neu senden</ContextMenuItem>
+        <ContextMenuItem v-if="canSave" @select="ui.templateRequest = { edit: null, template: { text: item.text } }"><FilePlusIcon /> Als Vorlage speichern …</ContextMenuItem>
         <template v-if="rewindable">
           <ContextMenuItem @select="changes?.show({ promptId: item.id })"><FileDiffIcon /> Änderungen dieses Prompts</ContextMenuItem>
           <ContextMenuItem @select="changes?.rewind(item.id)"><RotateCcwIcon /> Dateien zurückspulen …</ContextMenuItem>
         </template>
       </template>
     </MessageMenu>
-    <div v-if="queued" class="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground">
+    <div v-if="queued" class="flex items-center gap-1.5 text-2xs text-muted-foreground">
       <span
         class="flex items-center gap-1"
         v-tooltip="
@@ -312,7 +364,7 @@ function onKey(event: KeyboardEvent): void {
         </button>
       </template>
     </div>
-    <span v-else-if="showProvider" class="flex items-center gap-1 text-[0.7rem] text-muted-foreground">
+    <span v-else-if="showProvider" class="flex items-center gap-1 text-2xs text-muted-foreground">
       an <ProviderIcon :provider="item.provider" class="size-3" />
     </span>
     <ImageViewer v-if="item.images?.length" v-model:index="viewing" :images="item.images" :source="imageSource" />

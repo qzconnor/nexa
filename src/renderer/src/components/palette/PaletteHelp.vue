@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { ChevronRightIcon, CircleHelpIcon, SearchIcon } from '@lucide/vue'
 import { ListboxContent, ListboxFilter, ListboxItem, ListboxRoot } from 'reka-ui'
-import { SHORTCUTS } from '@shared/shortcuts'
+import { computed } from 'vue'
+import { SHORTCUTS, type ShortcutId } from '@shared/shortcuts'
+import { Button } from '@/components/ui/button'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
+import { useUiStore } from '@/stores/ui'
 
 /** The help mode of the quick open (`?`): what each prefix does; choosing one types it. Below, the app's shortcuts. */
 const query = defineModel<string>('query', { required: true })
 
-const MODES = [
-  { prefix: '', label: 'Chats und Projekte suchen', detail: 'Titel, Projekte und der Verlauf der Chats', shortcut: SHORTCUTS.chats.keys, icon: SearchIcon },
-  { prefix: '>', label: 'Befehle anzeigen und ausführen', detail: 'Aktionen, der offene Chat, Einstellungen', shortcut: SHORTCUTS.commands.keys, icon: ChevronRightIcon },
+const { keysOf } = useShortcutKeys()
+const MODES = computed(() => [
+  { prefix: '', label: 'Chats und Projekte suchen', detail: 'Titel, Projekte und der Verlauf der Chats', shortcut: keysOf('chats'), icon: SearchIcon },
+  { prefix: '>', label: 'Befehle anzeigen und ausführen', detail: 'Aktionen, der offene Chat, Einstellungen', shortcut: keysOf('commands'), icon: ChevronRightIcon },
   { prefix: '?', label: 'Hilfe', detail: 'Diese Liste', shortcut: '', icon: CircleHelpIcon },
-]
+])
 
 /** Every shortcut but the two above: those a tooltip or menu can't show (Strg+Tab, Strg+1–9) included. */
-const KEYS = Object.values(SHORTCUTS).filter((s) => s !== SHORTCUTS.chats && s !== SHORTCUTS.commands)
+const KEYS = computed(() =>
+  (Object.keys(SHORTCUTS) as ShortcutId[])
+    .filter((id) => id !== 'chats' && id !== 'commands' && keysOf(id))
+    .map((id) => ({ label: SHORTCUTS[id].label, keys: keysOf(id) })),
+)
+
+const ui = useUiStore()
+function customize(): void {
+  ui.paletteOpen = false
+  ui.openSettings('shortcuts')
+}
 </script>
 
 <template>
@@ -49,8 +64,11 @@ const KEYS = Object.values(SHORTCUTS).filter((s) => s !== SHORTCUTS.chats && s !
     </ListboxContent>
     <!-- Only to read: nothing to pick, so outside the list. -->
     <section class="border-t px-3.5 pt-2.5 pb-3" aria-label="Tastenkürzel">
-      <h3 class="mb-1.5 text-xs font-medium text-muted-foreground">Tastenkürzel</h3>
-      <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[0.8rem]">
+      <div class="mb-1.5 flex items-center justify-between">
+        <h3 class="text-xs font-medium text-muted-foreground">Tastenkürzel</h3>
+        <Button variant="ghost" size="xs" class="-mr-2 text-muted-foreground" @click="customize">Anpassen …</Button>
+      </div>
+      <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-3sm">
         <template v-for="shortcut in KEYS" :key="shortcut.keys">
           <dt class="truncate">{{ shortcut.label }}</dt>
           <dd class="text-right text-xs text-muted-foreground tabular-nums">{{ shortcut.keys }}</dd>

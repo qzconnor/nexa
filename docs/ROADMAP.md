@@ -418,6 +418,19 @@
       Tastenkürzel schon tun (Umbenennen per Doppelklick, eigenes Fenster, Neustart, Suche mit Strg+F,
       Antwort kopieren, Ordner und Startbefehle in der Titelleiste)
 - [x] Aktivität am Knopf der eingeklappten Dateileiste in den Farben der Werkzeuge, wie im Claude Manager
+- [x] Seitenleiste, Ansicht „Zuletzt“: alle Chats nach Zeit (Heute, Gestern, Letzte 7 Tage, Älter), quer
+      über die Projekte
+- [x] Lesezeichen an Prompts und Antworten, mit Liste neben den gesendeten Prompts, auch über Chats hinweg
+- [x] Prompt-Vorlagen mit Platzhaltern: als eigener Befehl (`/name`), im „+“-Menü, `/templates` und
+      `/save-template`, verwaltet unter Einstellungen › Chat
+  - [ ] Vorlagen je Projekt, Platzhalter für Datei und Auswahl
+- [x] Tastenkürzel anpassen (Einstellungen › Tastenkürzel): eigene Tasten, abschalten, zurücksetzen
+- [x] Schmales Fenster: Dem Chat bleiben neben Terminal und Browser 360 px, unter 1000 px klappt die
+      Seitenleiste ein und öffnet sich über dem Chat
+- [x] Lange Prompts eingeklappt, Fehler der CLI als Karte, Dateien auf den ganzen Chat ziehen, zuletzt
+      benutzte Projekte und Kürzel auf der Startseite
+- [x] Oberfläche vereinheitlicht: Tooltips an allen Icon-Knöpfen, deutsche Texte auch für Screenreader,
+      Schriftgrößen als Tokens, mehr Kontrast; `ui-consistency.test.ts` achtet darauf
 - [x] Chat in eigenem Fenster: Das Hauptfenster hält den Chat nicht mehr ein zweites Mal (Speicher und
       Ruckler bei langen Chats)
 

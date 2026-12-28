@@ -133,23 +133,23 @@ function onSearchKey(event: KeyboardEvent): void {
       </div>
       <DropdownMenuSeparator />
       <div class="max-h-[min(24rem,60vh)] overflow-x-hidden overflow-y-auto">
-        <p v-if="loading && !plugins" class="px-2 py-3 text-[0.8rem] text-muted-foreground">Wird geladen …</p>
-        <p v-else-if="failed" class="px-2 py-3 text-[0.8rem] text-destructive">{{ failed }}</p>
-        <p v-else-if="plugins && !plugins.length" class="px-2 py-3 text-[0.8rem] text-muted-foreground">
+        <p v-if="loading && !plugins" class="px-2 py-3 text-3sm text-muted-foreground">Wird geladen …</p>
+        <p v-else-if="failed" class="px-2 py-3 text-3sm text-destructive">{{ failed }}</p>
+        <p v-else-if="plugins && !plugins.length" class="px-2 py-3 text-3sm text-muted-foreground">
           {{ PROVIDERS[provider].name }} hat für diesen Ordner keine Plugins installiert.
         </p>
-        <p v-else-if="!shown.length && plugins" class="px-2 py-3 text-[0.8rem] text-muted-foreground">Kein Treffer.</p>
+        <p v-else-if="!shown.length && plugins" class="px-2 py-3 text-3sm text-muted-foreground">Kein Treffer.</p>
         <DropdownMenuItem
           v-for="plugin in shown"
           :key="plugin.id"
           class="gap-2.5"
           :disabled="!!plugin.locked"
-          :title="tooltip(plugin)"
+          v-tooltip="tooltip(plugin)"
           @select="(event: Event) => { event.preventDefault(); void toggle(plugin) }"
         >
           <span class="flex min-w-0 flex-1 flex-col">
             <span :class="cn('truncate', !plugin.enabled && 'text-muted-foreground')">{{ plugin.name }}</span>
-            <span class="truncate text-[0.7rem] text-muted-foreground">{{ plugin.description || details(plugin) }}</span>
+            <span class="truncate text-2xs text-muted-foreground">{{ plugin.description || details(plugin) }}</span>
           </span>
           <Switch
             :model-value="plugin.enabled"
@@ -161,7 +161,7 @@ function onSearchKey(event: KeyboardEvent): void {
         </DropdownMenuItem>
       </div>
       <DropdownMenuSeparator />
-      <p class="px-2 py-1.5 text-[0.7rem] leading-snug text-muted-foreground">
+      <p class="px-2 py-1.5 text-2xs leading-snug text-muted-foreground">
         Gilt für {{ PROVIDERS[provider].name }} mit diesem Account, auch außerhalb von Nexa.
         <template v-if="provider === 'codex'">Laufende Chats übernehmen es mit dem nächsten Prompt.</template>
       </p>

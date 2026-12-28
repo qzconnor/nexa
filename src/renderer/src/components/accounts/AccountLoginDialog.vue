@@ -133,11 +133,11 @@ function retry(): void {
           </p>
           <div class="flex items-center gap-1 rounded-md border bg-(--code-bg) py-1 pr-1 pl-2.5">
             <code class="min-w-0 flex-1 truncate font-mono text-xs" v-tooltip="state.url">{{ state.url }}</code>
-            <Button variant="ghost" size="icon-xs" aria-label="Link kopieren" @click="copy">
+            <Button variant="ghost" size="icon-xs" aria-label="Link kopieren" v-tooltip="'Link kopieren'" @click="copy">
               <CheckIcon v-if="copied" class="text-success" />
               <CopyIcon v-else />
             </Button>
-            <Button variant="ghost" size="icon-xs" aria-label="Im Browser öffnen" @click="openLink">
+            <Button variant="ghost" size="icon-xs" aria-label="Im Browser öffnen" v-tooltip="'Im Browser öffnen'" @click="openLink">
               <ExternalLinkIcon />
             </Button>
           </div>

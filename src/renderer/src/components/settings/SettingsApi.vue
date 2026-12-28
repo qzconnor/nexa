@@ -61,7 +61,7 @@ function copyToken(): void {
         <p v-if="api.error" class="text-xs text-destructive">{{ api.error }}</p>
         <div v-if="api.token" class="flex items-center gap-1 rounded-md border bg-(--code-bg) py-1 pr-1 pl-2.5">
           <code class="selectable min-w-0 flex-1 truncate font-mono text-xs">Authorization: Bearer {{ api.token }}</code>
-          <Button variant="ghost" size="icon-xs" aria-label="Token kopieren" @click="copyToken">
+          <Button variant="ghost" size="icon-xs" aria-label="Token kopieren" v-tooltip="'Token kopieren'" @click="copyToken">
             <CheckIcon v-if="copied" class="text-success" />
             <CopyIcon v-else />
           </Button>

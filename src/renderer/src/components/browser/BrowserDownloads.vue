@@ -171,7 +171,7 @@ function act(download: BrowserDownload, action: BrowserDownloadAction) {
               </span>
               <span
                 :class="
-                  cn('truncate text-[11px] text-muted-foreground tabular-nums', (download.state === 'interrupted' || download.refused) && 'text-destructive')
+                  cn('truncate text-3sm text-muted-foreground tabular-nums', (download.state === 'interrupted' || download.refused) && 'text-destructive')
                 "
               >
                 {{ status(download) }}

@@ -19,7 +19,7 @@ const tint = (color: string, percent: number) => `color-mix(in oklab, ${color} $
 
 <template>
   <div class="text-foreground" :style="tokens" :data-preview-mode="theme.mode">
-    <div class="overflow-hidden rounded-lg border text-[11px] shadow-sm" style="background: var(--background)">
+    <div class="overflow-hidden rounded-lg border text-3sm shadow-sm" style="background: var(--background)">
       <!-- Title bar: logo and usage. -->
       <div class="flex h-7 items-center gap-1.5 px-2">
         <span class="size-3 rounded-[4px] bg-primary" />
@@ -37,7 +37,7 @@ const tint = (color: string, percent: number) => `color-mix(in oklab, ${color} $
         <!-- Sidebar: same colour as the title bar. -->
         <div class="relative flex w-28 shrink-0 flex-col gap-0.5 px-1.5 pb-2">
           <span class="flex items-center gap-1.5 rounded-md px-1.5 py-1"><SquarePenIcon class="size-3" /> Neuer Chat</span>
-          <span class="mt-1.5 px-1.5 text-[9px] tracking-wide text-muted-foreground uppercase">Projekte</span>
+          <span class="mt-1.5 px-1.5 text-2xs tracking-wide text-muted-foreground uppercase">Projekte</span>
           <span class="flex items-center gap-1.5 px-1.5 py-0.5"><FolderIcon class="size-3 text-muted-foreground" /> webapp</span>
           <span class="flex items-center gap-1.5 rounded-md bg-sidebar-accent px-1.5 py-1 font-medium">
             <span class="size-1.5 shrink-0 rounded-full bg-success" />
@@ -65,7 +65,7 @@ const tint = (color: string, percent: number) => `color-mix(in oklab, ${color} $
             <span class="flex items-center gap-1.5"><PencilLineIcon class="size-3 text-(--tool-write)" /> <b>Bearbeiten</b> <span class="font-mono text-muted-foreground">Login.vue</span></span>
           </div>
           <!-- A diff in the code colours. -->
-          <div class="overflow-hidden rounded-md border font-mono text-[10px] leading-[1.5]" style="background: var(--code-bg); color: var(--code-fg)">
+          <div class="overflow-hidden rounded-md border font-mono text-2xs leading-[1.5]" style="background: var(--code-bg); color: var(--code-fg)">
             <div class="flex justify-between border-b px-2 py-0.5 text-muted-foreground">
               <span>Login.vue</span><span><span :style="{ color: syn('green') }">+2</span> <span :style="{ color: syn('red') }">−1</span></span>
             </div>
@@ -74,7 +74,7 @@ const tint = (color: string, percent: number) => `color-mix(in oklab, ${color} $
             <div class="px-2" :style="{ background: tint(syn('green'), 14) }"><span :style="{ color: syn('magenta') }">const</span> tries = <span :style="{ color: syn('yellow') }">3</span> <span style="color: var(--syn-comment)">// Limit</span></div>
           </div>
           <div>Fertig: Das Formular prüft die Eingaben und meldet <span class="text-destructive">Fehler</span> direkt am Feld.</div>
-          <div class="text-[10px] text-muted-foreground">12 s · 8,4 k ein · 0,02 $</div>
+          <div class="text-2xs text-muted-foreground">12 s · 8,4 k ein · 0,02 $</div>
 
           <!-- Composer. -->
           <div class="mt-auto flex items-center gap-1.5 rounded-lg border bg-card px-2 py-1.5">

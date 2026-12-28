@@ -239,7 +239,7 @@ const openExternally = () => path.value && void window.api.app.openPath(path.val
             <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="Vorheriges Bild" v-tooltip="'Vorheriges Bild (←)'" @click="step(-1)">
               <ChevronLeftIcon />
             </Button>
-            <span class="min-w-10 text-center text-[0.8rem] text-muted-foreground tabular-nums">{{ (index ?? 0) + 1 }} / {{ images.length }}</span>
+            <span class="min-w-10 text-center text-3sm text-muted-foreground tabular-nums">{{ (index ?? 0) + 1 }} / {{ images.length }}</span>
             <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="Nächstes Bild" v-tooltip="'Nächstes Bild (→)'" @click="step(1)">
               <ChevronRightIcon />
             </Button>

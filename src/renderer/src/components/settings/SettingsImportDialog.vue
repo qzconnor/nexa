@@ -158,7 +158,7 @@ const applyText = computed(() => (chosenCount.value === 1 ? '1 Änderung überne
         <DialogDescription>{{ source }} Übernommen wird, was ausgewählt ist, alles andere bleibt, wie es ist.</DialogDescription>
       </DialogHeader>
 
-      <div v-if="sensitiveCount" class="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem]">
+      <div v-if="sensitiveCount" class="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-2sm">
         <ShieldAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" />
         <p>
           {{ sensitiveCount === 1 ? 'Eine Änderung bestimmt' : `${sensitiveCount} Änderungen bestimmen` }}, welches Programm startet oder was die
@@ -175,7 +175,7 @@ const applyText = computed(() => (chosenCount.value === 1 ? '1 Änderung überne
               <label
                 :class="
                   cn(
-                    'grid cursor-pointer grid-cols-[auto_minmax(0,17rem)_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-1.5 text-[0.85rem] hover:bg-accent/50',
+                    'grid cursor-pointer grid-cols-[auto_minmax(0,17rem)_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-1.5 text-2sm hover:bg-accent/50',
                     change.sensitive && 'bg-warning/10 hover:bg-warning/15',
                   )
                 "
@@ -213,7 +213,7 @@ const applyText = computed(() => (chosenCount.value === 1 ? '1 Änderung überne
           <h3 class="mb-1 px-2 text-xs font-medium text-muted-foreground">Eigene Themes</h3>
           <ul class="flex flex-col gap-0.5">
             <li v-for="theme in fileThemes" :key="theme.id">
-              <label class="grid cursor-pointer grid-cols-[auto_minmax(0,17rem)_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-1.5 text-[0.85rem] hover:bg-accent/50">
+              <label class="grid cursor-pointer grid-cols-[auto_minmax(0,17rem)_minmax(0,1fr)] items-start gap-x-3 rounded-md px-2 py-1.5 text-2sm hover:bg-accent/50">
                 <Checkbox
                   class="mt-0.5"
                   :model-value="selected.has(themeKey(theme.id))"

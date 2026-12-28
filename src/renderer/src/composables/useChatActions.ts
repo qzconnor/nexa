@@ -130,11 +130,14 @@ export function useChatActions(of?: string | null) {
    * folded to its strip, nor for an archived chat, which only its archive lists.
    */
   function showInSidebar(meta: SessionMeta): void {
-    if (!ui.sidebarOpen || isChatWindow || meta.archived) return
+    if (!ui.sidebarShown || isChatWindow || meta.archived) return
     if (ui.sidebarFilter === 'live' && !isLive(sessions.runtime(meta.id))) ui.sidebarFilter = 'all'
     if (ui.sidebarTag !== null && !hasTag(meta.tags, ui.sidebarTag)) ui.sidebarTag = null
-    if (device && ui.foldedDevices.has(device)) ui.toggleDevice(device)
-    reveal(meta)
+    // By time nothing is folded: the list only grows as far as the chat (SidebarRecent).
+    if (ui.sidebarFilter !== 'recent') {
+      if (device && ui.foldedDevices.has(device)) ui.toggleDevice(device)
+      reveal(meta)
+    }
     ui.sidebarReveal = { device, id: meta.id, at: Date.now() }
   }
 

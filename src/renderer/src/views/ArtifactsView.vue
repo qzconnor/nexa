@@ -238,7 +238,7 @@ function resetFilters(): void {
             <InputGroupAddon><SearchIcon /></InputGroupAddon>
             <InputGroupInput v-model="query" placeholder="Artefakte durchsuchen" aria-label="Artefakte durchsuchen" spellcheck="false" @keydown.esc="query = ''" />
             <InputGroupAddon v-if="query" align="inline-end">
-              <InputGroupButton size="icon-xs" aria-label="Suche leeren" @click="query = ''"><XIcon /></InputGroupButton>
+              <InputGroupButton size="icon-xs" aria-label="Suche leeren" v-tooltip="'Suche leeren'" @click="query = ''"><XIcon /></InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
           <SegmentedControl v-model="filter" :options="filterOptions" />

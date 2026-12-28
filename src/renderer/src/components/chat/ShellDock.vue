@@ -81,14 +81,14 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
 
 <template>
   <div ref="root" class="flex flex-col rounded-xl border bg-card/50 p-1.5 shadow-sm backdrop-blur-lg">
-    <div class="flex h-7 items-center gap-2 pr-0.5 pl-2 text-[0.8rem]">
+    <div class="flex h-7 items-center gap-2 pr-0.5 pl-2 text-3sm">
       <SquareTerminalIcon class="size-3.5 shrink-0 text-(--tool-run)" />
       <span class="font-medium">Shells</span>
       <span class="shrink-0 text-muted-foreground tabular-nums">
         {{ activeCount }} aktiv<template v-if="finished && !narrow"> · {{ finished }} beendet</template>
       </span>
       <!-- Folded, the one that runs still says which it is. -->
-      <span v-if="folded && running[0]" class="min-w-0 flex-1 truncate font-mono text-[0.74rem] text-muted-foreground">
+      <span v-if="folded && running[0]" class="min-w-0 flex-1 truncate font-mono text-3sm text-muted-foreground">
         {{ shellCommand(running[0]) }}
       </span>
       <button
@@ -99,7 +99,7 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
             !folded || !running[0] ? 'ml-auto' : '',
           )
         "
-        :aria-label="folded ? 'Shells ausklappen' : 'Shells einklappen'"
+        :aria-label="folded ? 'Shells ausklappen' : 'Shells einklappen'" v-tooltip="folded ? 'Shells ausklappen' : 'Shells einklappen'"
         :aria-expanded="!folded"
         @click="toggleFold"
       >
@@ -123,9 +123,9 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
             <XIcon v-else-if="startStatus === 'error'" class="size-3.5 text-destructive" />
             <CircleStopIcon v-else class="size-3.5 text-muted-foreground" />
           </span>
-          <span class="max-w-[40%] shrink-0 truncate text-[0.8rem] font-medium">{{ startCommandLabel(start) }}</span>
-          <span class="min-w-0 flex-1 truncate font-mono text-[0.74rem] text-muted-foreground">{{ startRun?.command ?? start.command }}</span>
-          <span class="shrink-0 text-[0.72rem] text-muted-foreground tabular-nums">{{ startElapsed }}</span>
+          <span class="max-w-[40%] shrink-0 truncate text-3sm font-medium">{{ startCommandLabel(start) }}</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-3sm text-muted-foreground">{{ startRun?.command ?? start.command }}</span>
+          <span class="shrink-0 text-2xs text-muted-foreground tabular-nums">{{ startElapsed }}</span>
           <ChevronRightIcon :class="cn(chevron, 'rotate-90')" />
         </button>
         <div :class="body">
@@ -153,7 +153,7 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
             v-if="shellPurpose(s)"
             :class="
               cn(
-                'truncate text-[0.8rem] font-medium',
+                'truncate text-3sm font-medium',
                 narrow ? 'min-w-0 flex-1' : 'max-w-[40%] shrink-0',
                 shellStatus(s) !== 'running' && ui.shellId !== s.id && 'text-muted-foreground',
               )
@@ -165,14 +165,14 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
             v-if="!narrow || !shellPurpose(s)"
             :class="
               cn(
-                'min-w-0 flex-1 truncate font-mono text-[0.74rem]',
+                'min-w-0 flex-1 truncate font-mono text-3sm',
                 (shellPurpose(s) || shellStatus(s) !== 'running') && 'text-muted-foreground',
               )
             "
           >
             {{ shellCommand(s) }}
           </span>
-          <span :class="cn('shrink-0 text-[0.72rem] text-muted-foreground tabular-nums', shellStatus(s) === 'error' && 'text-destructive')">
+          <span :class="cn('shrink-0 text-2xs text-muted-foreground tabular-nums', shellStatus(s) === 'error' && 'text-destructive')">
             <template v-if="!narrow && shellStatus(s) !== 'running'">{{ STATE[shellStatus(s)] }} · </template>{{ elapsed(s) }}
           </span>
           <ChevronRightIcon
@@ -187,12 +187,12 @@ const body = 'mt-0.5 mb-1.5 ml-[1.375rem] mr-1 animate-in duration-200 fade-in-0
       <button
         v-if="more || (showAll && list.length > MAX_ROWS)"
         type="button"
-        class="flex h-7 items-center rounded-lg px-2 text-left text-[0.78rem] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        class="flex h-7 items-center rounded-lg px-2 text-left text-3sm text-muted-foreground hover:bg-muted/60 hover:text-foreground"
         @click="showAll = !showAll"
       >
         {{ showAll ? 'Weniger zeigen' : `+ ${more} weitere` }}
       </button>
-      <p v-if="ui.shellId && !start && !list.some((s) => s.id === ui.shellId)" class="px-2 py-3 text-[0.8rem] text-muted-foreground">
+      <p v-if="ui.shellId && !start && !list.some((s) => s.id === ui.shellId)" class="px-2 py-3 text-3sm text-muted-foreground">
         Die Shell gibt es in diesem Chat nicht mehr.
       </p>
     </div>

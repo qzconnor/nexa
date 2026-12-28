@@ -42,7 +42,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     leave-active-class="transition duration-150"
   >
     <section v-for="question in questions" :key="question.id" class="frost-backing pointer-events-auto mb-2 rounded-xl" aria-label="Nebenfrage">
-      <div class="rounded-xl border bg-card/50 px-3 py-2 text-[0.85rem] leading-snug shadow-sm backdrop-blur-lg">
+      <div class="rounded-xl border bg-card/50 px-3 py-2 text-2sm leading-snug shadow-sm backdrop-blur-lg">
         <div class="flex items-start gap-2">
           <MessageCircleQuestionIcon class="mt-0.5 size-3.5 shrink-0 text-primary" />
           <p class="min-w-0 flex-1">
@@ -67,7 +67,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         </div>
         <div class="mt-1.5 max-h-64 overflow-y-auto pl-5.5">
           <p v-if="question.error" class="text-destructive">{{ question.error }}</p>
-          <Markdown v-else-if="question.answer" :text="question.answer.text" class="selectable text-[0.88rem]" />
+          <Markdown v-else-if="question.answer" :text="question.answer.text" class="selectable text-2sm" />
           <p v-else class="flex items-center gap-2 text-muted-foreground">
             <Spinner class="size-3.5" />
             {{ name }} antwortet …

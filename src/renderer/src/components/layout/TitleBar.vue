@@ -3,11 +3,11 @@ import { FolderIcon, PanelLeftIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { subfolderSegments } from '@shared/folders'
-import { SHORTCUTS } from '@shared/shortcuts'
 import AppLogo from '@/components/common/AppLogo.vue'
 import GitBranchChip from '@/components/common/GitBranchChip.vue'
 import { Button } from '@/components/ui/button'
 import { isChatWindow } from '@/lib/chat-window'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
 import { useShownDeviceStore } from '@/stores/device'
@@ -29,8 +29,9 @@ import TitleBarUsage from './TitleBarUsage.vue'
  */
 const app = useAppStore()
 const ui = useUiStore()
+const { withKeys } = useShortcutKeys()
 /** A chat's own window has no sidebar. */
-const sidebarOpen = computed(() => ui.sidebarOpen && !isChatWindow)
+const sidebarOpen = computed(() => ui.sidebarDocked && !isChatWindow)
 
 /** The device whose chat is open: another one's (Remote Control) names its project too, its folder lies there. */
 const shownDevice = useShownDeviceStore()
@@ -95,7 +96,7 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
     >
       <div class="flex items-center gap-2.5 transition-opacity in-data-unfocused:opacity-75">
         <AppLogo class="size-5" />
-        <span class="text-[0.95rem] font-semibold tracking-tight">Nexa</span>
+        <span class="text-md font-semibold tracking-tight">Nexa</span>
       </div>
       <Button
         v-if="!isChatWindow"
@@ -103,8 +104,8 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
         size="icon-sm"
         class="app-no-drag ml-2 text-muted-foreground"
         aria-label="Seitenleiste"
-        :aria-pressed="ui.sidebarOpen"
-        v-tooltip.bottom="`Seitenleiste ${ui.sidebarOpen ? 'einklappen' : 'ausklappen'} (${SHORTCUTS.sidebar.keys})`"
+        :aria-pressed="ui.sidebarShown"
+        v-tooltip.bottom="withKeys(`Seitenleiste ${ui.sidebarShown ? 'einklappen' : 'ausklappen'}`, 'sidebar')"
         @click="ui.toggleSidebar()"
       >
         <PanelLeftIcon />
@@ -130,7 +131,7 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
         <template v-if="project">
           <button
             type="button"
-            class="app-no-drag flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[0.8rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="app-no-drag flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             :aria-label="shownDevice.device ? `Projekt ${project.name}` : `Projektordner ${project.name} öffnen`"
             v-tooltip="shownDevice.device ? cwd : `${cwd} · Klicken öffnet den Ordner`"
             @click="openProject"
