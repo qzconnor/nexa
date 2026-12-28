@@ -3,6 +3,26 @@ import type { SessionRuntime } from '@shared/chat'
 /** What a chat shows at a glance: its CLI works, waits for the user, finished while elsewhere, or failed. */
 export type ChatState = 'running' | 'waiting' | 'unread' | 'error' | null
 
+/** The state in words, where its mark alone would leave it to the colour. */
+export const STATE_LABELS: Record<NonNullable<ChatState>, string> = {
+  running: 'Arbeitet',
+  waiting: 'Wartet auf dich',
+  unread: 'Neue Antwort',
+  error: 'Fehlgeschlagen',
+}
+
+/**
+ * Agents and shells its CLI runs in the background, also after the turn: they ask and answer later, so
+ * the chat shows that it isn't done, without hiding whether it is unread. Null: none.
+ */
+export function backgroundText(runtime: SessionRuntime): string | null {
+  const running = runtime.background
+  if (!running) return null
+  const agents = running.agents === 1 ? '1 Agent' : running.agents ? `${running.agents} Agents` : ''
+  const shells = running.shells === 1 ? '1 Shell' : running.shells ? `${running.shells} Shells` : ''
+  return `Im Hintergrund: ${[agents, shells].filter(Boolean).join(', ')}`
+}
+
 /**
  * The chat runs: its CLI is up, idle or not, until the chat ends or the app quits. A run comes up with
  * the first prompt, not when the chat is opened, so this is what the user set going. While it starts

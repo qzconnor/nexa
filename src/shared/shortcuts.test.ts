@@ -46,6 +46,11 @@ describe('matchAppShortcut', () => {
     expect(matchAppShortcut(key('ö', { ctrlKey: false }, 'Semicolon'))).toBeNull()
   })
 
+  it('folds the sidebar with Ctrl+B', () => {
+    expect(matchAppShortcut(key('b'))).toEqual({ action: 'toggle-sidebar' })
+    expect(matchAppShortcut(key('B', { shiftKey: true }))).toBeNull()
+  })
+
   it('scales the window with plus, minus and 0', () => {
     expect(matchAppShortcut(key('+', {}, 'BracketRight'))).toEqual({ action: 'zoom', step: 1 })
     // US layouts: the plus is Shift+=, and Ctrl+= zooms in browsers as well.
@@ -83,6 +88,7 @@ describe('SHORTCUTS', () => {
     expect(matchAppShortcut(press(SHORTCUTS.commands.keys))).toEqual({ action: 'palette', prefix: '>' })
     expect(matchAppShortcut(press(SHORTCUTS.settings.keys))).toEqual({ action: 'open-settings' })
     expect(matchAppShortcut(press(SHORTCUTS.terminal.keys))).toEqual({ action: 'toggle-terminal' })
+    expect(matchAppShortcut(press(SHORTCUTS.sidebar.keys))).toEqual({ action: 'toggle-sidebar' })
   })
 })
 

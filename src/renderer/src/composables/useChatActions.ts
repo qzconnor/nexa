@@ -1,7 +1,6 @@
 import { ancestorKeys, nestProjects, projectKey } from '@shared/project-tree'
 import { isSectionRoot, sectionIdOf } from '@shared/sections'
 import { hasTag } from '@shared/session-tags'
-import { SHORTCUTS } from '@shared/shortcuts'
 import type { Project, ProjectSection, SessionMeta, SessionMoveInput } from '@shared/types'
 import { toast } from 'vue-sonner'
 import type { ChatAction } from '@/lib/chat-menu'
@@ -75,9 +74,10 @@ export function useChatActions(of?: string | null) {
     ui.view = 'home'
   }
 
-  async function rename(meta: SessionMeta): Promise<void> {
-    const title = await ui.ask({ title: 'Chat umbenennen', input: { value: meta.title }, confirmText: 'Umbenennen' })
-    if (title && title !== meta.title) await attempt(() => sessions.update(meta.id, { title }))
+  /** To `title`, as typed in its row in the sidebar; without one a dialog asks for it. */
+  async function rename(meta: SessionMeta, title?: string): Promise<void> {
+    const next = title ?? (await ui.ask({ title: 'Chat umbenennen', input: { value: meta.title }, confirmText: 'Umbenennen' }))
+    if (next && next !== meta.title) await attempt(() => sessions.update(meta.id, { title: next }), 'Umbenennen ging nicht')
   }
 
   /** Into another project or a folder in it; the sidebar then shows it there, whatever was folded. */
@@ -96,6 +96,7 @@ export function useChatActions(of?: string | null) {
   function reveal(meta: SessionMeta): void {
     const project = projects.get(meta.projectId)
     if (!project) return
+    ui.wakeProject(`${device ?? ''}\n${project.id}`)
     const section = projects.sections.find((s) => s.id === sectionIdOf(project, projects.sections))
     if (section?.collapsed) void attempt(() => projects.updateSection(section.id, { collapsed: false }))
     if (project.collapsed) void attempt(() => projects.update(project.id, { collapsed: false }))
@@ -126,7 +127,7 @@ export function useChatActions(of?: string | null) {
    * The chat in the sidebar, where the user sees it (opened from the quick open): what hides it gives way
    * (a filter it doesn't pass, its device folded, what `reveal` opens, „N weitere“ in SidebarProject
    * and SidebarFolder), then its row scrolls into view and flashes (Sidebar). Not with the sidebar
-   * closed, nor for an archived chat, which the sidebar doesn't list.
+   * folded to its strip, nor for an archived chat, which only its archive lists.
    */
   function showInSidebar(meta: SessionMeta): void {
     if (!ui.sidebarOpen || isChatWindow || meta.archived) return
@@ -173,14 +174,14 @@ export function useChatActions(of?: string | null) {
   }
 
   /**
-   * Out of the sidebar, as deleting for 8 s to be brought back from the toast; after that the quick
-   * open still finds it, and its menus take it out of the archive.
+   * Into the archive at the end of the sidebar, for 8 s to be brought back from the toast; after that
+   * its menus take it out again.
    */
   async function archive(meta: SessionMeta): Promise<void> {
     const done = await attempt(() => sessions.update(meta.id, { archived: true }).then(() => true), 'Archivieren fehlgeschlagen')
     if (!done) return
     toast(`„${meta.title}“ archiviert`, {
-      description: `Die Schnellsuche (${SHORTCUTS.chats.keys}) findet den Chat weiterhin.`,
+      description: 'Er steht unter „Archiv“ am Ende der Seitenleiste.',
       duration: UNDO_MS,
       action: { label: 'Rückgängig', onClick: () => void unarchive(meta) },
     })

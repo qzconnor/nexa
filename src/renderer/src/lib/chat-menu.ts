@@ -25,6 +25,7 @@ import {
   Trash2Icon,
 } from '@lucide/vue'
 import type { Component } from 'vue'
+import { SHORTCUTS } from '@shared/shortcuts'
 import type { FoundPath } from './text-paths'
 
 /** A path such a menu offers (PathMenuItems). */
@@ -103,6 +104,8 @@ export interface ChatMenuEntry {
   action: ChatAction
   label: string
   icon: Component
+  /** The key that does it on the chat's row. */
+  keys?: string
   disabled?: boolean
   destructive?: boolean
 }
@@ -155,7 +158,7 @@ export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
     {
       label: 'Chat',
       entries: entries(
-        sidebar && { action: 'rename', label: 'Umbenennen', icon: PencilIcon },
+        sidebar && { action: 'rename', label: 'Umbenennen', icon: PencilIcon, keys: SHORTCUTS.renameChat.keys },
         { action: 'pin', label: state.pinned ? 'Lösen' : 'Anheften', icon: state.pinned ? PinOffIcon : PinIcon },
         { action: 'tags', label: 'Schlagwörter …', icon: TagIcon },
         // SessionMoveMenu, a submenu: it greys itself out while the chat works.
@@ -185,7 +188,7 @@ export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
         (header || state.connected) && { action: 'end', label: 'Chat beenden', icon: PowerIcon },
       ),
     },
-    { label: '', entries: [{ action: 'delete', label: 'Löschen', icon: Trash2Icon, destructive: true }] },
+    { label: '', entries: [{ action: 'delete', label: 'Löschen', icon: Trash2Icon, destructive: true, ...(sidebar && { keys: SHORTCUTS.deleteChat.keys }) }] },
   ]
   return groups.filter((group) => group.entries.length)
 }

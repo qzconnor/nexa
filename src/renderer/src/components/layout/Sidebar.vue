@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { CalendarClockIcon, ChartColumnIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
-import { computed, ref, watch, type Component } from 'vue'
+import { SettingsIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
 import { SHORTCUTS } from '@shared/shortcuts'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
@@ -14,22 +14,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useChatActions } from '@/composables/useChatActions'
 import { useClock } from '@/composables/useClock'
 import { useListKeys } from '@/composables/useListKeys'
+import { useSidebarNav } from '@/composables/useSidebarNav'
 import { liveCount } from '@/lib/chat-state'
+import { separatorValue } from '@/lib/separator-keys'
 import { chatKey } from '@/lib/session-tree'
+import { clampSidebarWidth, maxSidebarWidth, MIN_SIDEBAR_WIDTH } from '@/lib/sidebar-width'
 import { cn } from '@/lib/utils'
-import { useShownDeviceStore } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
-import { useInboxStore } from '@/stores/inbox'
 import { useProjectsStore } from '@/stores/projects'
-import { useScheduledStore } from '@/stores/scheduled'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
-import { PAGE_VIEWS, useUiStore, type SidebarFilter } from '@/stores/ui'
+import { useUiStore, type SidebarFilter } from '@/stores/ui'
 import { useUpdatesStore } from '@/stores/updates'
+import ChatPreview from './ChatPreview.vue'
 import DeviceScope from './DeviceScope.vue'
+import SidebarArchive from './SidebarArchive.vue'
 import SidebarDevice from './SidebarDevice.vue'
 import SidebarPinned from './SidebarPinned.vue'
 import SidebarTree from './SidebarTree.vue'
@@ -37,76 +38,21 @@ import SidebarTree from './SidebarTree.vue'
 /**
  * A new chat, the inbox, the artifacts and scheduled tasks, the pinned chats of all devices
  * (SidebarPinned), and the projects with their chats (SidebarTree): this device's, and below them those
- * of every other device it controls (Remote Control), each the same. A switch between the two narrows
- * the projects to the chats that run.
+ * of every other device it controls (Remote Control), each the same; at the end the archive. A switch
+ * above the list narrows it to the chats that run. The right edge drags it wider or narrower; folded, it
+ * is SidebarRail.
  */
-const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const updates = useUpdatesStore()
-const scheduled = useScheduledStore()
-const inbox = useInboxStore()
 const devices = useDevicesStore()
-const shown = useShownDeviceStore()
-const chat = useChatActions()
 
-/**
- * The updates are a section of the settings: an update the automatic check found pulses on their
- * button, release notes still unread after an update get a dot. Either way the button then opens the
- * updates. One the user looked for themselves gets neither (`foundByUser`): they know of it.
- */
-const settingsHint = computed(() =>
-  updates.hasUpdate
-    ? `Version ${updates.state.next} ist verfügbar`
-    : updates.unseen
-      ? `Neu in Version ${updates.state.current}`
-      : null,
-)
-const openSettings = () => ui.openSettings(updates.hasUpdate || updates.unseen ? 'updates' : undefined)
+const { settingsHint, openSettings, newChat, onStartPage, pages } = useSidebarNav()
 const now = useClock(60_000)
-
-const newChat = () => chat.newChat()
-/** The start page is where a new chat begins: its button shows it as the page on screen, as a chat's row does. */
-const onStartPage = computed(
-  () => !shown.device && !(ui.view === 'chat' && sessions.active) && !PAGE_VIEWS.includes(ui.view) && settings.settings.setup.done,
-)
 
 /** The pages as icons in one row, or each in a row with its name (Einstellungen › Darstellung › Seitenleiste). */
 const compact = computed(() => settings.settings.appearance.compactNav)
 watch(compact, (on) => ui.keepCompactNav(on), { immediate: true })
-
-interface PageButton {
-  view: (typeof PAGE_VIEWS)[number]
-  icon: Component
-  name: string
-  /** With what its marks say, for screen readers. */
-  label: string
-  /** Beside its name only where it says more. */
-  hint?: string
-  count?: number
-  waiting?: boolean
-}
-const pages = computed<PageButton[]>(() => [
-  {
-    view: 'inbox',
-    icon: InboxIcon,
-    name: 'Posteingang',
-    label: ['Posteingang', inbox.attention && `${inbox.attention} offen`, inbox.waiting && 'ein Chat wartet auf eine Antwort'].filter(Boolean).join(', '),
-    hint: `Was auf dich wartet · ${SHORTCUTS.nextWaiting.keys} springt zum nächsten Chat, der wartet`,
-    count: inbox.attention,
-    waiting: !!inbox.waiting,
-  },
-  { view: 'artifacts', icon: ShapesIcon, name: 'Artefakte', label: 'Artefakte' },
-  {
-    view: 'scheduled',
-    icon: CalendarClockIcon,
-    name: 'Geplant',
-    // What runs on its own is worth a glance: how many tasks are on.
-    label: scheduled.activeCount ? `Geplant, ${scheduled.activeCount} aktiv` : 'Geplant',
-    count: scheduled.activeCount,
-  },
-  { view: 'usage', icon: ChartColumnIcon, name: 'Verbrauch', label: 'Verbrauch' },
-])
 
 const FILTERS: { value: SidebarFilter; label: string }[] = [
   { value: 'all', label: 'Alle' },
@@ -197,10 +143,82 @@ watch(
     if (request) void reveal(request)
   },
 )
+
+// ── Width ──
+
+const aside = ref<HTMLElement | null>(null)
+const resizing = ref(false)
+let endResize: (() => void) | null = null
+/** As wide as it shows, for the handle to say; the default comes from the stylesheet (rem). */
+const shownWidth = () => aside.value?.getBoundingClientRect().width ?? 0
+const setWidth = (width: number) => (ui.sidebarWidth = clampSidebarWidth(width, window.innerWidth))
+
+/** The edge moved with the keyboard, 16 px a step; Enter puts it back as a double click does. */
+function onResizeKey(event: KeyboardEvent): void {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    ui.sidebarWidth = null
+    return
+  }
+  const value = shownWidth()
+  const width = separatorValue(event, true, { value, min: MIN_SIDEBAR_WIDTH, max: maxSidebarWidth(window.innerWidth), step: 16, initial: value })
+  if (width === null) return
+  event.preventDefault()
+  setWidth(width)
+}
+
+function onResizeStart(event: PointerEvent): void {
+  if (event.button !== 0 || !aside.value) return
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+  const { left, right } = aside.value.getBoundingClientRect()
+  // From where the line was gripped, so a click alone (the first of a double click) moves nothing.
+  const grip = event.clientX - right
+  resizing.value = true
+  // The browser's pages would take the pointer as it passes over them (main.css).
+  document.documentElement.dataset.resizing = 'col'
+  const move = (e: PointerEvent) => setWidth(e.clientX - grip - left)
+  const end = () => {
+    handle.removeEventListener('pointermove', move)
+    handle.removeEventListener('pointerup', end)
+    handle.removeEventListener('pointercancel', end)
+    resizing.value = false
+    delete document.documentElement.dataset.resizing
+    endResize = null
+  }
+  handle.addEventListener('pointermove', move)
+  handle.addEventListener('pointerup', end)
+  handle.addEventListener('pointercancel', end)
+  endResize = end
+}
+onBeforeUnmount(() => endResize?.())
 </script>
 
 <template>
-  <aside class="flex h-full w-(--sidebar-width) shrink-0 flex-col">
+  <aside ref="aside" aria-label="Seitenleiste" class="relative flex h-full w-(--sidebar-width) shrink-0 flex-col">
+    <!-- The page's edge is the line to drag; the page itself lies above its right half without the z-index. -->
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Breite der Seitenleiste ändern"
+      tabindex="0"
+      :aria-valuenow="ui.sidebarWidth ?? undefined"
+      :aria-valuemin="MIN_SIDEBAR_WIDTH"
+      class="group/handle absolute inset-y-0 -right-[5px] z-20 w-[9px] cursor-col-resize outline-none"
+      @pointerdown="onResizeStart"
+      @dblclick="ui.sidebarWidth = null"
+      @keydown="onResizeKey"
+    >
+      <div
+        :class="
+          cn(
+            'absolute top-3 bottom-0 left-[4px] w-px transition-colors group-hover/handle:bg-primary/60 group-focus-visible/handle:bg-primary',
+            resizing && 'bg-primary/60',
+          )
+        "
+      />
+    </div>
     <div :class="cn('flex flex-col p-2', compact ? 'gap-1.5' : 'gap-1')">
       <Button
         :variant="compact ? 'outline' : 'ghost'"
@@ -251,23 +269,18 @@ watch(
       </template>
     </div>
 
-    <!-- The scroll bar's gutter always: „Aktiv“ is often short enough to need none, and the switch and rows
-         would grow and shrink by its width with every change. The gutter is the right margin then.
-         `relative`: absolutely placed elements in the rows (the devices' sr-only state) belong to the list
-         and scroll and clip with it, instead of hanging below the window. -->
-    <nav ref="nav" class="relative min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
-      <SidebarPinned :now="now" />
-      <!-- For the projects below, on every device; the pinned above stay as they are. -->
+    <div class="px-2 pt-1 pb-1">
+      <!-- Above the list instead of in it: always in sight, however far the chats are scrolled. -->
       <!-- A click keeps the focus where it was (the composer): held by the switch, the next key press
            would show its focus ring. Tab still reaches it, with the ring. -->
-      <div class="mt-2 flex items-center gap-1">
+      <div class="flex items-center gap-1">
         <SegmentedControl
           v-model="ui.sidebarFilter"
           :options="FILTERS"
           block
           size="sm"
           class="min-w-0 flex-1"
-          aria-label="Welche Chats die Projekte zeigen"
+          aria-label="Welche Chats die Seitenleiste zeigt"
           @mousedown.prevent
         >
           <template #option="{ option }">
@@ -315,10 +328,19 @@ watch(
           <XIcon class="size-3" />
         </button>
       </div>
+    </div>
+
+    <!-- The scroll bar's gutter always: „Aktiv“ is often short enough to need none, and the rows would grow
+         and shrink by its width with every change. The gutter is the right margin then.
+         `relative`: absolutely placed elements in the rows (the sr-only states) belong to the list and
+         scroll and clip with it, instead of hanging below the window. -->
+    <nav ref="nav" class="relative min-h-0 flex-1 overflow-y-auto pb-2 pl-2 [scrollbar-gutter:stable]">
+      <SidebarPinned :now="now" />
       <SidebarTree :now="now" />
       <DeviceScope v-for="d in devices.devices" :key="d.id" :device="d.id">
         <SidebarDevice :device="d" :now="now" />
       </DeviceScope>
+      <SidebarArchive :now="now" />
     </nav>
 
     <div class="flex flex-col gap-0.5 p-2">
@@ -337,5 +359,6 @@ watch(
         <span v-else-if="updates.unseen" class="mr-1 size-2 rounded-full bg-success" aria-hidden="true" />
       </Button>
     </div>
+    <ChatPreview />
   </aside>
 </template>

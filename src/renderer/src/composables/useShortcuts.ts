@@ -19,6 +19,8 @@ import { useChatActions } from './useChatActions'
 
 /** A chat's row in the sidebar (SidebarSession), with its device and id (`data-chat-key`). */
 const CHAT_ROW = '[data-chat-row]'
+/** The archive at its end: put away, its chats aren't stepped through. */
+const ARCHIVE = '[data-archive]'
 
 /**
  * The window's keyboard shortcuts (src/shared/shortcuts.ts). `ready`: the window shows its content;
@@ -42,7 +44,7 @@ export function useShortcuts(ready: Ref<boolean>): void {
    * then each other device's.
    */
   function chatOrder(): string[] {
-    const rows = [...document.querySelectorAll<HTMLElement>(CHAT_ROW)].filter((row) => row.getClientRects().length > 0)
+    const rows = [...document.querySelectorAll<HTMLElement>(CHAT_ROW)].filter((row) => row.getClientRects().length > 0 && !row.closest(ARCHIVE))
     if (rows.length) return [...new Set(rows.map((row) => row.dataset.chatKey!).filter(Boolean))]
     return allChats().map((c) => c.key)
   }
@@ -125,6 +127,10 @@ export function useShortcuts(ready: Ref<boolean>): void {
         if (id) terminals.toggle(id)
         return
       }
+      case 'toggle-sidebar':
+        // A chat's own window has none.
+        if (!isChatWindow) ui.toggleSidebar()
+        return
       case 'next-waiting': {
         if (isChatWindow) return
         // Asked for here: a chat's own window has no inbox to keep up to date.

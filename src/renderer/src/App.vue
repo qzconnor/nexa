@@ -8,6 +8,7 @@ import EditMenu from '@/components/common/EditMenu.vue'
 import AppSkeleton from '@/components/layout/AppSkeleton.vue'
 import DeviceScope from '@/components/layout/DeviceScope.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
+import SidebarRail from '@/components/layout/SidebarRail.vue'
 import TitleBar from '@/components/layout/TitleBar.vue'
 import CommandPalette from '@/components/palette/CommandPalette.vue'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -230,16 +231,17 @@ onMounted(async () => {
 
 <template>
   <TooltipProvider :delay-duration="400">
-    <div v-if="ready" class="flex h-full flex-col">
+    <div v-if="ready" class="flex h-full flex-col" :style="ui.sidebarStyle">
       <TitleBar />
       <div class="flex min-h-0 flex-1">
         <Sidebar v-if="sidebarShown" />
+        <SidebarRail v-else-if="!isChatWindow" />
         <!-- The page sits as a panel in the window's frame (title bar and sidebar share its colour). -->
         <main
           :class="
             cn(
               'relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t bg-surface',
-              sidebarShown && 'rounded-tl-xl border-l',
+              !isChatWindow && 'rounded-tl-xl border-l',
             )
           "
         >

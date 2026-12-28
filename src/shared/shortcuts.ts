@@ -17,6 +17,8 @@ export type AppShortcut =
   | { action: 'zoom'; step: 1 | -1 | 0 }
   /** The user's terminal beside the open chat, shown or hidden. */
   | { action: 'toggle-terminal' }
+  /** The sidebar wide or as a narrow strip. */
+  | { action: 'toggle-sidebar' }
   /** The next chat that waits for the user (a question, a permission, a plan), as the inbox lists them. */
   | { action: 'next-waiting' }
 
@@ -39,10 +41,13 @@ export const SHORTCUTS = {
   chats: { keys: 'Strg+Umschalt+A', label: 'Chats und Projekte suchen' },
   commands: { keys: 'Strg+Umschalt+P', label: 'Befehle anzeigen und ausführen' },
   settings: { keys: 'Strg+,', label: 'Einstellungen' },
+  sidebar: { keys: 'Strg+B', label: 'Seitenleiste ein- und ausklappen' },
   terminal: { keys: 'Strg+Ö', label: 'Terminal ein- und ausblenden' },
   zoom: { keys: 'Strg+Plus / Minus / 0', label: 'Skalierung größer, kleiner, 100 %' },
   find: { keys: 'Strg+F', label: 'Im Chat suchen' },
   files: { keys: 'Strg+Umschalt+E', label: 'Dateien des Chats ein- und ausblenden' },
+  renameChat: { keys: 'F2', label: 'Chat umbenennen, in der Seitenleiste' },
+  deleteChat: { keys: 'Entf', label: 'Chat löschen, in der Seitenleiste' },
 } as const satisfies Record<string, ShortcutLabel>
 
 /**
@@ -51,7 +56,7 @@ export const SHORTCUTS = {
  * Claude Manager). Ctrl+, opens the settings, Ctrl+Shift+A and Ctrl+Shift+P the quick open (as in
  * VS Code). Ctrl+plus/minus/0 scale the window like a browser's zoom. Ctrl+Ö (German layouts) and
  * Ctrl+` show or hide the terminal, as VS Code does. Ctrl+Shift+J goes to the next chat that waits
- * for the user (as in the Claude Manager). Plain Ctrl+letter combinations stay with the fields
+ * for the user (as in the Claude Manager). Ctrl+B folds the sidebar, as in VS Code. Other plain Ctrl+letter combinations stay with the fields
  * (Ctrl+A, Ctrl+Z …).
  */
 export function matchAppShortcut(e: ShortcutKey): AppShortcut | null {
@@ -70,6 +75,7 @@ export function matchAppShortcut(e: ShortcutKey): AppShortcut | null {
   }
   const digit = chatDigit(e)
   if (digit) return { action: 'select-chat', index: digit === 9 ? -1 : digit - 1 }
+  if (key === 'b') return { action: 'toggle-sidebar' }
   if (key === ',') return { action: 'open-settings' }
   if (key === 'ö' || key === '`' || e.code === 'Backquote') return { action: 'toggle-terminal' }
   return null

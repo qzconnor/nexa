@@ -293,9 +293,10 @@ const switchChoices = computed(() => {
           <HistoryIcon />
           Sessions der CLIs übernehmen…
         </CommandItem>
-        <CommandItem value="toggle-sidebar" filter-text="Seitenleiste ein- ausblenden Sidebar Projekte" @select="run(() => ui.toggleSidebar())">
+        <CommandItem value="toggle-sidebar" filter-text="Seitenleiste ein- ausklappen ausblenden Sidebar Symbolleiste Projekte" @select="run(() => ui.toggleSidebar())">
           <PanelLeftIcon />
-          {{ ui.sidebarOpen ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden' }}
+          {{ ui.sidebarOpen ? 'Seitenleiste einklappen' : 'Seitenleiste ausklappen' }}
+          <CommandShortcut>{{ SHORTCUTS.sidebar.keys }}</CommandShortcut>
         </CommandItem>
         <CommandItem value="refresh-usage" filter-text="Usage aktualisieren Limits Verbrauch CLIs neu suchen" @select="run(() => providers.refresh())">
           <RefreshCwIcon />

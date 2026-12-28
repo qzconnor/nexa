@@ -116,6 +116,8 @@
   --caption-buttons-width: 140px;
   /* Nav rail with labels, used when the tabs are in the sidebar. */
   --sidebar-width: 17rem;
+  /* Folded to icons: their middle is that of the logo in the title bar (its padding and half its width, twice). */
+  --sidebar-rail-width: calc(1.5rem + 1.25rem);
 }
 
 /* Windows and Linux: Chromium draws the caption buttons, on Linux as wide as the theme wants them, and

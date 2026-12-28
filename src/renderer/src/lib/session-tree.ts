@@ -170,6 +170,33 @@ export function pinnedChats(sessions: readonly SessionMeta[], projectIds: Readon
   return sessions.filter((m) => m.pinned && !m.archived && projectIds.has(m.projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
+/** The archived chats of the projects shown, for the end of the sidebar. */
+export function archivedChats(sessions: readonly SessionMeta[], projectIds: ReadonlySet<string>): SessionMeta[] {
+  return sessions.filter((m) => m.archived && projectIds.has(m.projectId))
+}
+
+/** So long without a new prompt or answer, a project counts as quiet. */
+export const QUIET_MS = 30 * 86_400_000
+/** Fewer than that aren't worth folding away: the line that stands for them takes room too. */
+const MIN_QUIET = 3
+
+/** A project nothing happened in for `QUIET_MS`, nor was it added since. */
+export function isQuiet(entry: ProjectEntry, now: number): boolean {
+  const since = now - QUIET_MS
+  return entry.project.createdAt < since && chatsIn(entry.tree).every((m) => m.updatedAt < since)
+}
+
+/**
+ * The items of a separator (its projects, or the nodes of their tree) without those `quiet` says can fold
+ * away. All stay when only a few would go, or when nothing else would be left under the heading (`others`:
+ * it has chats of its own).
+ */
+export function withoutQuiet<T>(items: readonly T[], quiet: (item: T) => boolean, others: boolean): { shown: T[]; quiet: T[] } {
+  const away = items.filter(quiet)
+  if (away.length < MIN_QUIET || (away.length === items.length && !others)) return { shown: [...items], quiet: [] }
+  return { shown: items.filter((item) => !away.includes(item)), quiet: away }
+}
+
 /** A chat named across devices: `<device>:<id>`, this device's with an empty device. */
 export const chatKey = (device: string | null, id: string): string => `${device ?? ''}:${id}`
 

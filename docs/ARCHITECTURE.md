@@ -1021,6 +1021,20 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   (`ScheduledTaskDialog`, `scheduled.dialog`) hat unter den Anweisungen CLI, Account, Freigaben und Modell
   wie der Composer, dazu Projekt, Zeitplan mit Vorschau des nächsten Laufs, erweiterte Einstellungen und
   die letzten Läufe. `stores/scheduled.ts` hält die Liste aktuell (`event:scheduled-changed`).
+- **Seitenleiste, Breite und Leiste**: `ui.sidebarWidth` (`nexa.sidebarWidth` im `localStorage`, null: die
+  17rem des Stylesheets) setzt `--sidebar-width` am Fensterinhalt (`ui.sidebarStyle`), den Titelleiste und
+  Seitenleiste teilen. Eingeklappt (`ui.sidebarOpen`, Strg+B; im Terminal geht Strg+B an die Shell) steht
+  `SidebarRail` an ihrer Stelle: die Seiten aus `useSidebarNav` und die angehefteten, laufenden, wartenden
+  und ungelesenen Chats mit Initialen.
+- **Karte zum Chat** (`ChatPreview`, `lib/chat-preview.ts`): eine für alle Zeilen, nach 600 ms auf einer
+  Zeile; ganzer Titel, Zustand in Worten, letzte Worte, Ordner, CLI, Account. Die Zeichen in der Zeile
+  haben deshalb keine eigenen Tooltips.
+- **Projekte ohne neue Chats** (`isQuiet`, `withoutQuiet` in `lib/session-tree.ts`): seit 30 Tagen nichts
+  passiert, nicht neu angelegt, kein Chat mit Zustand. Ab drei stehen sie je Trenner hinter einer Zeile
+  (`ui.quietShown` merkt, wo sie offen sind). Ein Projekt, dessen Chat seit dem Start geöffnet oder gezeigt
+  wurde, bleibt (`ui.awakeProjects`). Unter einem Filter gilt das nicht.
+- **Archiv** (`SidebarArchive`): die archivierten Chats aller geladenen Geräte am Ende, zugeklappt, je 20;
+  sie zählen nicht für Strg+Tab und Strg+1–9.
 - **Seitenleiste bei vielen Chats**: Main schickt bei jeder Änderung die ganze Chat-Liste. `keepSame`
   (`lib/kept-identity.ts`) behält die Einträge, die gleich geblieben sind, `projectEntries`
   (`lib/session-tree.ts`) den Baum jedes Projekts ohne Änderung: Neu gezeichnet wird nur, woran sich etwas
