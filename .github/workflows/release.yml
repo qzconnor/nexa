@@ -1,6 +1,7 @@
 # Every push to main: semantic-release decides the next version from the commits. The Windows
 # installer and the Linux packages are built with it, each on its own system, and semantic-release
 # publishes them together as one GitHub release – the apps update themselves from there.
+# No tests here: main only takes pull requests, and ci.yml has checked those.
 name: Release
 
 on:
@@ -60,7 +61,6 @@ jobs:
           cache: npm
       # postinstall downloads the Electron binary; nx.exe is built with the .NET Framework's csc.
       - run: npm ci
-      - run: npm test
       # The version in package.json stays unchanged in the repository, only the build gets the new one.
       - run: npm version ${{ needs.version.outputs.version }} --no-git-tag-version --allow-same-version
       - run: npm run release:build
@@ -93,7 +93,6 @@ jobs:
       - run: apt-get update && apt-get install -y rpm
       # postinstall downloads the Electron binary.
       - run: npm ci
-      - run: npm test
       - run: npm version ${{ needs.version.outputs.version }} --no-git-tag-version --allow-same-version
       - run: npm run release:build:linux
       - uses: actions/upload-artifact@v4
