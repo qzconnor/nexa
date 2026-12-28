@@ -408,6 +408,10 @@
 - [x] Seitenleiste ruhiger: Seiten als Symbolreihe unter „Neuer Chat“ (abschaltbar), ein Symbol je Projekt (der Pfeil beim
       Darüberfahren), gelesene Chats gedämpft, Akzentstreifen am offenen Chat, „Projektordner öffnen“ im
       Kontextmenü eines Chats
+- [x] Seitenleiste bedienen: Breite ziehbar (Doppelklick setzt zurück), Strg+B klappt sie zu einer schmalen
+      Leiste mit Symbolen und den wichtigen Chats ein, „Alle“/„Aktiv“ immer im Blick (auch für „Angeheftet“),
+      Projekte ohne neue Chats seit 30 Tagen hinter einer Zeile, Karte zum Chat beim Darüberfahren, „Archiv“
+      am Ende, F2 (Umbenennen in der Zeile) und Entf
 - [x] Branch-Chip: Liste der Branches beim Darüberfahren (nur zum Ansehen), ein Klick öffnet den
       ausgecheckten Branch beim Hoster statt der Startseite des Repositorys
 - [x] Menü „Mehr“ im Kopf des Chats entschlackt: ohne Überschriften und ohne, was eigene Knöpfe und

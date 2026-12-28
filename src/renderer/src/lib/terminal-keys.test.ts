@@ -34,6 +34,7 @@ describe('terminalKey', () => {
   it('sends everything else to the shell', () => {
     expect(terminalKey(key('r'), false)).toBeNull()
     expect(terminalKey(key('w'), false)).toBeNull()
+    expect(terminalKey(key('b'), false)).toBeNull()
     expect(terminalKey(key('a', { ctrlKey: false }), false)).toBeNull()
     expect(terminalKey(key('c', { altKey: true }), true)).toBeNull()
   })

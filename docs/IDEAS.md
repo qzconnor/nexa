@@ -295,12 +295,11 @@ Schon gut gelöst:
 | U13 | Schriftgrößen als Tokens | M |
 
 **U1 – Schmales Fenster: dem Chat bleibt Platz**
-- Die Seitenleiste ist fest 17rem breit und klappt nie ein. Es gibt keine Breakpoints.
+- Die Seitenleiste klappt nie von selbst ein. Es gibt keine Breakpoints.
 - Terminal und Browser halten je für sich 360 px frei, zusammen nicht. Bei 1366 px mit Seitenleiste und
   beiden Panels schrumpft der Chat auf 0; bei 1100 px wird der Browser rechts abgeschnitten.
 - Vorschlag: Panels gemeinsam begrenzen (Chat mindestens 360 px) oder als Tabs in ein rechtes Panel legen.
-  Unter etwa 1000 px die Seitenleiste als Overlay. Strg+B für die Seitenleiste, Breite ziehbar
-  (`lib/separator-keys.ts`).
+  Unter etwa 1000 px die Seitenleiste als Overlay. (Strg+B und die ziehbare Breite gibt es.)
 
 **U3 – Drag & Drop ins Eingabefeld für alle Dateien**
 - Seit der Durchsicht vom Dezember werden andere Dateien als Bilder beim Ziehen und Einfügen zur

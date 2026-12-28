@@ -23,6 +23,7 @@ const parts = computed(() => menuParts(props.kind))
         <component :is="parts.Item" v-else :variant="entry.destructive ? 'destructive' : 'default'" :disabled="entry.disabled" @select="emit('select', entry.action)">
           <component :is="entry.icon" />
           {{ entry.label }}
+          <component :is="parts.Shortcut" v-if="entry.keys" class="tracking-normal">{{ entry.keys }}</component>
         </component>
       </template>
     </component>

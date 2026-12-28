@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { Project, SessionMeta } from '@shared/types'
-import { chatsIn, foldersOf, movePinned, orderPinned, pinnedChats, projectEntries, projectTree, type CachedEntry } from './session-tree'
+import {
+  archivedChats,
+  chatsIn,
+  foldersOf,
+  isQuiet,
+  movePinned,
+  orderPinned,
+  pinnedChats,
+  projectEntries,
+  projectTree,
+  QUIET_MS,
+  withoutQuiet,
+  type CachedEntry,
+} from './session-tree'
 
 const meta = (id: string, updatedAt: number, cwd?: string, pinned?: boolean): SessionMeta => ({
   id,
@@ -16,6 +29,39 @@ const meta = (id: string, updatedAt: number, cwd?: string, pinned?: boolean): Se
   cli: {},
   ...(cwd ? { cwd } : {}),
   ...(pinned ? { pinned } : {}),
+})
+
+describe('archivedChats', () => {
+  it('takes the archived ones of the projects shown', () => {
+    const chats = [meta('a', 1), { ...meta('b', 2), archived: true }, { ...meta('c', 3), archived: true, projectId: 'gone' }]
+    expect(archivedChats(chats, new Set(['p'])).map((m) => m.id)).toEqual(['b'])
+  })
+})
+
+describe('quiet projects', () => {
+  const now = QUIET_MS * 10
+  const entry = (createdAt: number, ...updated: number[]) => {
+    const project: Project = { id: 'p', name: 'p', path: '/p', createdAt, updatedAt: 0 }
+    return { project, count: updated.length, tree: projectTree('p', '/p', updated.map((at, i) => meta(`${i}`, at))) }
+  }
+
+  it('are those nothing happened in for long, new ones without a chat not among them', () => {
+    expect(isQuiet(entry(0, 1, 2), now)).toBe(true)
+    expect(isQuiet(entry(0), now)).toBe(true)
+    expect(isQuiet(entry(0, 1, now - 5), now)).toBe(false)
+    expect(isQuiet(entry(now - 5), now)).toBe(false)
+  })
+
+  it('fold away from three on, in the order of the rest', () => {
+    const quiet = (n: number) => n < 10
+    expect(withoutQuiet([1, 20, 2, 30, 3], quiet, false)).toEqual({ shown: [20, 30], quiet: [1, 2, 3] })
+    expect(withoutQuiet([1, 20, 2], quiet, false)).toEqual({ shown: [1, 20, 2], quiet: [] })
+  })
+
+  it('stay where nothing else would be left', () => {
+    expect(withoutQuiet([1, 2, 3], () => true, false).shown).toEqual([1, 2, 3])
+    expect(withoutQuiet([1, 2, 3], () => true, true).shown).toEqual([])
+  })
 })
 
 describe('projectTree', () => {

@@ -194,6 +194,7 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
         class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem]"
         :title="project.path"
         @click="toggle"
+        @keydown.f2.exact.prevent="rename"
       >
         <SidebarFoldIcon :open="open" />
         <span class="truncate font-medium">{{ project.name }}</span>

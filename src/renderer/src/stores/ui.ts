@@ -1,11 +1,12 @@
 import { useEventListener } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { SettingsImportPreview } from '@shared/settings-transfer'
 import type { ThemeContent } from '@shared/themes/types'
 import type { PromptTarget } from '@shared/types'
 import { isChatWindow } from '@/lib/chat-window'
 import type { SettingsAnchor } from '@/lib/settings-index'
+import { parseSidebarWidth } from '@/lib/sidebar-width'
 import { useChatWindowsStore } from './chat-windows'
 
 export type MainView = 'chat' | 'home' | 'inbox' | 'artifacts' | 'scheduled' | 'usage'
@@ -89,6 +90,11 @@ function remember(key: string, value: string): void {
 export const useUiStore = defineStore('ui', () => {
   const view = ref<MainView>('home')
   const sidebarOpen = ref(stored('nexa.sidebar', 'open') === 'open')
+  /** The sidebar as wide as the user dragged it (px); null: as the stylesheet has it. */
+  const sidebarWidth = ref(parseSidebarWidth(stored('nexa.sidebarWidth', '')))
+  watch(sidebarWidth, (width) => remember('nexa.sidebarWidth', width === null ? '' : String(width)))
+  /** For the window's root, whose title bar and sidebar share the width; in a window grown narrow the page keeps its room. */
+  const sidebarStyle = computed(() => (sidebarWidth.value === null ? undefined : { '--sidebar-width': `min(${sidebarWidth.value}px, 45vw)` }))
   /** Whether the sidebar's pages were icons in a row last (`appearance.compactNav`): the skeleton shows before the settings are there. */
   const compactNavAtStart = stored('nexa.compactNav', 'on') === 'on'
   const keepCompactNav = (on: boolean) => remember('nexa.compactNav', on ? 'on' : 'off')
@@ -121,6 +127,19 @@ export const useUiStore = defineStore('ui', () => {
     else next.add(key)
     closedGroups.value = next
     remember('nexa.closedGroups', JSON.stringify([...next]))
+  }
+  /** Separators whose projects without new chats show all the same (`quietProjects`, SidebarTree), by device and separator. */
+  const quietShown = ref(new Set<string>(parseList(stored('nexa.quietShown', '[]'))))
+  function toggleQuiet(key: string): void {
+    const next = new Set(quietShown.value)
+    if (!next.delete(key)) next.add(key)
+    quietShown.value = next
+    remember('nexa.quietShown', JSON.stringify([...next]))
+  }
+  /** Projects a chat was opened in or shown since the start, by device and project: they stay in sight, however old their chats. */
+  const awakeProjects = ref(new Set<string>())
+  function wakeProject(key: string): void {
+    if (!awakeProjects.value.has(key)) awakeProjects.value = new Set([...awakeProjects.value, key])
   }
   /** The pinned chats on top of the sidebar; they are there to be seen, so open until folded. */
   const pinnedOpen = ref(stored<'open' | 'folded'>('nexa.pinned', 'open') === 'open')
@@ -313,6 +332,12 @@ export const useUiStore = defineStore('ui', () => {
   return {
     view,
     sidebarOpen,
+    sidebarWidth,
+    sidebarStyle,
+    quietShown,
+    toggleQuiet,
+    awakeProjects,
+    wakeProject,
     compactNavAtStart,
     keepCompactNav,
     agentId,

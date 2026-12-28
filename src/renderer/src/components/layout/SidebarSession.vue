@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { CalendarClockIcon, MonitorIcon, PinIcon, SquareArrowOutUpRightIcon, TagIcon } from '@lucide/vue'
-import { computed, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import type { SessionMeta } from '@shared/types'
 import AccountDot from '@/components/accounts/AccountDot.vue'
 import ChatMenuItems from '@/components/chat/ChatMenuItems.vue'
 import MenuAt from '@/components/common/MenuAt.vue'
-import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import { Spinner } from '@/components/ui/spinner'
 import { useChatActions } from '@/composables/useChatActions'
 import { useSessionDrag } from '@/composables/useSessionDrag'
-import { chatMenu } from '@/lib/chat-menu'
+import { chatMenu, type ChatAction } from '@/lib/chat-menu'
+import { hideChatPreview, previewChat } from '@/lib/chat-preview'
+import { backgroundText, STATE_LABELS } from '@/lib/chat-state'
 import { formatAge } from '@/lib/format'
 import { chatKey } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
@@ -18,9 +19,11 @@ import { useChatWindowsStore } from '@/stores/chat-windows'
 import { useDevice } from '@/stores/device'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import SessionMark from './SessionMark.vue'
 
 /**
- * A chat in the sidebar: its state at a glance, its name and age; renaming and the like on right-click.
+ * A chat in the sidebar: its state at a glance, its name and age; renaming and the like on right-click,
+ * F2 and Delete on the row. Resting on it shows the rest (ChatPreview), so its marks have no tooltips.
  * Dragged onto another project or a folder in it, it moves there (see Sidebar).
  */
 const props = defineProps<{
@@ -41,25 +44,18 @@ const chatWindows = useChatWindowsStore()
 const device = useDevice()
 /** In a window of its own: a click brings that window to the front. */
 const ownWindow = computed(() => !device && chatWindows.hasWindow(props.meta.id))
-/** Where it works, and on which device when it is another's. */
-const placeTitle = computed(() => (props.deviceName && props.meta.cwd ? `${props.deviceName}: ${props.meta.cwd}` : props.meta.cwd))
-
-/** Whose login the chat runs with; only worth naming while its CLI has more than one account. */
-const account = computed(() => (accounts.ofProvider(props.meta.provider).length > 1 ? accounts.get(accounts.sessionAccount(props.meta)) : undefined))
-/** Its dot only for another account than new chats get: on every row it would drown the dots of unread chats. */
-const accountDot = computed(() => (account.value && account.value.id !== accounts.defaultId(props.meta.provider) ? account.value : undefined))
 
 /**
- * Agents and shells its CLI runs in the background, also after the turn: they ask and answer later, so
- * the chat shows that it isn't done, without hiding whether it is unread.
+ * Whose login the chat runs with, as a dot: only while its CLI has more than one account, and only for
+ * another one than new chats get. On every row it would drown the dots of unread chats.
  */
-const background = computed(() => {
-  const running = sessions.runtime(props.meta.id).background
-  if (!running) return null
-  const agents = running.agents === 1 ? '1 Agent' : running.agents ? `${running.agents} Agents` : ''
-  const shells = running.shells === 1 ? '1 Shell' : running.shells ? `${running.shells} Shells` : ''
-  return `Im Hintergrund: ${[agents, shells].filter(Boolean).join(', ')}`
+const accountDot = computed(() => {
+  if (accounts.ofProvider(props.meta.provider).length < 2) return undefined
+  const id = accounts.sessionAccount(props.meta)
+  return id === accounts.defaultId(props.meta.provider) ? undefined : accounts.get(id)
 })
+
+const background = computed(() => backgroundText(sessions.runtime(props.meta.id)))
 
 const chat = useChatActions()
 const drag = useSessionDrag()
@@ -86,6 +82,58 @@ const menu = computed(() =>
   }),
 )
 
+// ── Renaming, in the row itself ──
+
+/** What is typed; null: not being renamed. */
+const typed = ref<string | null>(null)
+const row = ref<HTMLButtonElement | null>(null)
+const field = ref<HTMLInputElement | null>(null)
+
+async function startRename(): Promise<void> {
+  hideChatPreview()
+  typed.value = props.meta.title
+  await nextTick()
+  field.value?.focus()
+  field.value?.select()
+}
+
+/** `keyboard`: ended with a key, the row has the focus again, for the arrows to go on. */
+async function endRename(save: boolean, keyboard = false): Promise<void> {
+  // Enter takes the field away, whose blur then ends here a second time.
+  if (typed.value === null) return
+  const title = typed.value.trim()
+  typed.value = null
+  if (save && title) void chat.rename(props.meta, title)
+  if (!keyboard) return
+  await nextTick()
+  row.value?.focus()
+}
+
+/** Picked in the menu, it starts once the menu has closed: closing gives the focus back to the row. */
+let renameNext = false
+function runMenu(action: ChatAction): void {
+  if (action === 'rename') renameNext = true
+  else chat.runMenu(props.meta, action)
+}
+function menuClosed(event: Event): void {
+  if (!renameNext) return
+  renameNext = false
+  event.preventDefault()
+  void startRename()
+}
+
+/** Gone at once, to be brought back from the toast; the focus goes to the row that takes its place. */
+function removeByKey(event: KeyboardEvent): void {
+  // Held down it would go through the list.
+  if (event.repeat) return
+  const rows = [...(row.value?.closest('nav')?.querySelectorAll<HTMLElement>('[data-list-row]') ?? [])]
+  const at = rows.indexOf(row.value!)
+  ;(rows[at + 1] ?? rows[at - 1])?.focus()
+  void chat.remove(props.meta)
+}
+
+onBeforeUnmount(hideChatPreview)
+
 function startDrag(event: DragEvent): void {
   if (!drag || !event.dataTransfer) return
   drag.dragging.value = props.meta.id
@@ -101,9 +149,26 @@ function endDrag(): void {
 </script>
 
 <template>
+  <!-- A field can't be in a button: while it is renamed, the row is a plain box with the same measures. -->
+  <div v-if="typed !== null" class="flex min-w-0 items-center gap-1.5 rounded-lg bg-sidebar-accent px-2 py-1.5 text-[0.85rem] ring-1 ring-ring">
+    <SessionMark :state="state" :provider="meta.provider" />
+    <!-- Its keys end here: Escape would otherwise also stop the agent of the open chat. -->
+    <input
+      ref="field"
+      v-model="typed"
+      aria-label="Name des Chats"
+      spellcheck="false"
+      class="min-w-0 flex-1 bg-transparent outline-none"
+      @keydown.enter.stop.prevent="!$event.isComposing && endRename(true, true)"
+      @keydown.esc.stop.prevent="endRename(false, true)"
+      @blur="endRename(true)"
+    />
+  </div>
   <!-- While its CLI works, the chat stays where it is: it can't be dragged then. -->
   <!-- A row for the arrow keys (useListKeys); its place counts for Ctrl+1–9 (useShortcuts). -->
   <button
+    v-else
+    ref="row"
     type="button"
     data-list-row
     data-chat-row
@@ -122,52 +187,33 @@ function endDrag(): void {
     "
     @click="open"
     @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
+    @keydown.f2.exact.prevent="startRename"
+    @keydown.delete.exact="$event.key === 'Delete' && removeByKey($event)"
+    @mouseenter="previewChat($event.currentTarget as HTMLElement, device, meta.id)"
+    @mouseleave="hideChatPreview"
     @dragstart="startDrag"
     @dragend="endDrag"
   >
     <!-- The account's color sits on the logo as a badge: the titles stay in line with the chats of one account. -->
-    <span v-tooltip="account ? `Account: ${account.name}` : undefined" class="relative flex size-3.5 shrink-0 items-center justify-center">
-      <Spinner v-if="state === 'running'" class="size-3 text-primary" />
-      <span v-else-if="state === 'waiting'" class="pulse-ring size-2 rounded-full bg-warning" />
-      <span v-else-if="state === 'unread'" class="size-2 rounded-full bg-primary" />
-      <span v-else-if="state === 'error'" class="size-2 rounded-full bg-destructive" />
-      <ProviderIcon v-else :provider="meta.provider" class="size-3 opacity-60" />
+    <span class="relative flex shrink-0">
+      <SessionMark :state="state" :provider="meta.provider" />
       <AccountDot v-if="accountDot" :color="accountDot.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
     </span>
     <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
-    <MonitorIcon
-      v-if="deviceName"
-      v-tooltip="`Auf ${deviceName}`"
-      :aria-label="`Auf ${deviceName}`"
-      class="size-3 shrink-0 text-muted-foreground"
-    />
-    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] font-normal text-muted-foreground" :title="placeTitle">{{ place }}</span>
+    <span v-if="state" class="sr-only">{{ STATE_LABELS[state] }}</span>
+    <MonitorIcon v-if="deviceName" :aria-label="`Auf ${deviceName}`" class="size-3 shrink-0 text-muted-foreground" />
+    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] font-normal text-muted-foreground">{{ place }}</span>
     <!-- Up there under „Angeheftet“ the pin would say it twice. -->
     <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
-    <span v-if="background" v-tooltip="background" :aria-label="background" class="flex size-3 shrink-0 items-center justify-center">
+    <span v-if="background" :aria-label="background" role="img" class="flex size-3 shrink-0 items-center justify-center">
       <Spinner class="size-2.5 text-muted-foreground" />
     </span>
-    <TagIcon
-      v-if="meta.tags?.length"
-      v-tooltip="meta.tags.join(', ')"
-      :aria-label="`Schlagwörter: ${meta.tags.join(', ')}`"
-      class="size-3 shrink-0 text-muted-foreground"
-    />
-    <CalendarClockIcon
-      v-if="meta.scheduledTask"
-      v-tooltip="`Geplante Aufgabe: ${meta.scheduledTask.name}`"
-      aria-label="Von einer geplanten Aufgabe"
-      class="size-3 shrink-0 text-muted-foreground"
-    />
-    <SquareArrowOutUpRightIcon
-      v-if="ownWindow"
-      v-tooltip="'In eigenem Fenster: Klicken holt es nach vorn'"
-      aria-label="In eigenem Fenster"
-      class="size-3 shrink-0 text-muted-foreground"
-    />
+    <TagIcon v-if="meta.tags?.length" :aria-label="`Schlagwörter: ${meta.tags.join(', ')}`" class="size-3 shrink-0 text-muted-foreground" />
+    <CalendarClockIcon v-if="meta.scheduledTask" aria-label="Von einer geplanten Aufgabe" class="size-3 shrink-0 text-muted-foreground" />
+    <SquareArrowOutUpRightIcon v-if="ownWindow" aria-label="In eigenem Fenster" class="size-3 shrink-0 text-muted-foreground" />
     <span class="shrink-0 text-[0.7rem] font-normal text-muted-foreground tabular-nums">{{ age }}</span>
   </button>
-  <MenuAt v-if="menuAt" :at="menuAt" class="w-56">
-    <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="(action) => chat.runMenu(meta, action)" />
+  <MenuAt v-if="menuAt" :at="menuAt" class="w-56" @close-auto-focus="menuClosed">
+    <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="runMenu" />
   </MenuAt>
 </template>

@@ -44,7 +44,7 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
 
 <template>
   <div class="h-full" role="status" aria-label="Nexa wird geladen">
-    <div class="flex h-full flex-col" aria-hidden="true" inert>
+    <div class="flex h-full flex-col" :style="ui.sidebarStyle" aria-hidden="true" inert>
       <div class="app-drag flex h-(--titlebar-height) shrink-0 items-center gap-1 pr-(--caption-buttons-width) pl-3">
         <div
           :class="
@@ -92,11 +92,13 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
               </Button>
             </template>
           </div>
-          <!-- The same gutter as the list's, so the switch is as wide as it will be. -->
-          <div class="min-h-0 flex-1 overflow-hidden pb-2 pl-2 [scrollbar-gutter:stable]">
-            <div class="mt-2 flex h-[24px] items-center rounded-lg bg-muted p-[2px]">
+          <div class="px-2 pt-1 pb-1">
+            <div class="flex h-[24px] items-center rounded-lg bg-muted p-[2px]">
               <span v-for="i in 2" :key="i" class="flex flex-1 justify-center"><Skeleton class="h-2.5 w-11 bg-foreground/10" /></span>
             </div>
+          </div>
+          <!-- The same gutter as the list's. -->
+          <div class="min-h-0 flex-1 overflow-hidden pb-2 pl-2 [scrollbar-gutter:stable]">
             <div class="flex items-center gap-1 pt-2.5 pr-1 pb-1 pl-2">
               <span class="flex-1"><Skeleton class="h-2.5 w-15" /></span>
               <Button variant="ghost" size="icon-xs"><FolderPlusIcon /></Button>
@@ -110,7 +112,14 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
             <Button variant="ghost" class="justify-start gap-2 px-2.5"><SettingsIcon /> <Skeleton class="h-3.5 w-[5.5rem]" /></Button>
           </div>
         </div>
-        <div :class="cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t bg-surface', sidebar && 'rounded-tl-xl border-l')">
+        <!-- As SidebarRail, whose chats come with the rest. -->
+        <div v-else-if="!isChatWindow" class="flex h-full w-(--sidebar-rail-width) shrink-0 flex-col items-center gap-1 py-2">
+          <Button variant="outline" size="icon" class="bg-sidebar-accent dark:bg-sidebar-accent"><SquarePenIcon /></Button>
+          <Button v-for="page in PAGES" :key="page.width" variant="ghost" size="icon" class="text-muted-foreground"><component :is="page.icon" /></Button>
+          <div class="flex-1" />
+          <Button variant="ghost" size="icon"><SettingsIcon /></Button>
+        </div>
+        <div :class="cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t bg-surface', !isChatWindow && 'rounded-tl-xl border-l')">
           <div v-if="!isChatWindow" class="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-6 py-10">
             <div class="flex flex-col items-center gap-3 text-center">
               <AppLogo class="size-12" />

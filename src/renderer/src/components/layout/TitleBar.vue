@@ -3,6 +3,7 @@ import { FolderIcon, PanelLeftIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { subfolderSegments } from '@shared/folders'
+import { SHORTCUTS } from '@shared/shortcuts'
 import AppLogo from '@/components/common/AppLogo.vue'
 import GitBranchChip from '@/components/common/GitBranchChip.vue'
 import { Button } from '@/components/ui/button'
@@ -103,7 +104,7 @@ const showBranch = computed(() => devices.can(shownDevice.device, 'read'))
         class="app-no-drag ml-2 text-muted-foreground"
         aria-label="Seitenleiste"
         :aria-pressed="ui.sidebarOpen"
-        v-tooltip.bottom="ui.sidebarOpen ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'"
+        v-tooltip.bottom="`Seitenleiste ${ui.sidebarOpen ? 'einklappen' : 'ausklappen'} (${SHORTCUTS.sidebar.keys})`"
         @click="ui.toggleSidebar()"
       >
         <PanelLeftIcon />

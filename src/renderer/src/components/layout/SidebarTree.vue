@@ -14,7 +14,8 @@ import { provideSessionDrag } from '@/composables/useSessionDrag'
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { isLive } from '@/lib/chat-state'
 import { attempt } from '@/lib/errors'
-import { chatsIn, foldersOf, nestEntries, projectEntries, projectTree, type CachedEntry, type ProjectEntry, type ProjectNode } from '@/lib/session-tree'
+import { keepSet } from '@/lib/kept-identity'
+import { chatsIn, foldersOf, isQuiet, nestEntries, projectEntries, projectTree, withoutQuiet, type CachedEntry, type ProjectEntry, type ProjectNode } from '@/lib/session-tree'
 import { cn } from '@/lib/utils'
 import { useDevice } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
@@ -32,7 +33,7 @@ import SidebarProjectNode from './SidebarProjectNode.vue'
  * in the sidebar, and below it the same for every other one it controls. The pinned chats of all of
  * them show together above (SidebarPinned).
  */
-defineProps<{ now: number }>()
+const props = defineProps<{ now: number }>()
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
@@ -52,6 +53,8 @@ interface SectionGroup {
   count: number
   /** Them, for what they do while it is folded. */
   chats: SessionMeta[]
+  /** The projects without new chats folded away below the others; `projects` and `tree` are without them. */
+  quiet: number
 }
 
 /**
@@ -72,7 +75,7 @@ const toggleSection = (section: ProjectSection) =>
 
 const entryCache = new Map<string, CachedEntry>()
 /** Every separator with its projects and their chats, in the folders they work in (lib/session-tree.ts). */
-const groups = computed<SectionGroup[]>(() => {
+const allGroups = computed<SectionGroup[]>(() => {
   const entries = projectEntries(projects.projects, sessions.metas, filtered.value ? shows : null, entryCache)
     // Filtered, a project without a chat the filter leaves is left out, as the other chats are.
     .filter((e) => !filtered.value || e.count)
@@ -87,19 +90,47 @@ const groups = computed<SectionGroup[]>(() => {
       tree: nested.value ? nestEntries(rest, section.path ?? null) : null,
       count: own.reduce((sum, e) => sum + e.count, 0),
       chats: own.flatMap((e) => chatsIn(e.tree)),
+      quiet: 0,
     }
   })
   return filtered.value ? all.filter((g) => g.count) : all
 })
 
+// Projects nothing happened in for long fold away under each separator, behind a line that brings them
+// back where they were. Not one whose chat does something, nor one a chat was opened in since the start.
+const awakeKey = (projectId: string) => `${device ?? ''}\n${projectId}`
+const quietKey = (section: ProjectSection) => `${device ?? ''}\n${section.id}`
+/** The same set as long as the same ones are in it: the clock ticks, the tree doesn't change with it. */
+const quietProjects = computed<Set<string>>((old) => {
+  const entries = filtered.value ? [] : allGroups.value.flatMap((g) => g.projects)
+  const quiet = entries.filter(
+    (e) => !ui.awakeProjects.has(awakeKey(e.project.id)) && isQuiet(e, props.now) && !chatsIn(e.tree).some((m) => chat.state(m.id)),
+  )
+  return keepSet(old, new Set(quiet.map((e) => e.project.id)))
+})
+/** As they show; `quiet` counts those of a separator also while they are opened, for the line that folds them again. */
+const groups = computed<SectionGroup[]>(() =>
+  allGroups.value.map((group) => {
+    const isAway = (e: ProjectEntry) => quietProjects.value.has(e.project.id)
+    const flat = withoutQuiet(group.projects, isAway, !!group.root)
+    const tree = group.tree && withoutQuiet(group.tree, (node) => projectsOf(node).every((item) => isAway(item.entry)), !!group.root)
+    const quiet = tree ? tree.quiet.reduce((sum, node) => sum + projectsOf(node).length, 0) : flat.quiet.length
+    if (!quiet) return group
+    if (ui.quietShown.has(quietKey(group.section))) return { ...group, quiet }
+    return { ...group, quiet, projects: flat.shown, tree: tree ? tree.shown : null }
+  }),
+)
+
 // The folders of the chat on screen open, so it shows where it is (also when opened from elsewhere).
 watch(
   () => sessions.active,
   (meta) => {
+    if (meta) ui.wakeProject(awakeKey(meta.projectId))
     const project = meta?.cwd ? projects.get(meta.projectId) : undefined
     if (!meta || !project) return
     for (const id of foldersOf(projectTree(project.id, project.path, sessions.byProject(project.id)), meta.id)) ui.toggleFolder(id, true)
   },
+  { immediate: true },
 )
 
 /** The folder a separator stands for, as the Claude Manager shows a workspace: where it lies. */
@@ -469,7 +500,17 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
           </div>
           <div v-if="lineBeforeProject(group.section.id, null)" class="pointer-events-none mx-1 h-0.5 rounded-full bg-primary" />
         </template>
-        <p v-if="!group.root && !group.projects.length" class="px-2 py-1 text-xs text-muted-foreground">
+        <button
+          v-if="group.quiet"
+          type="button"
+          data-list-row
+          class="rounded-lg py-1 pr-2 pl-7 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+          v-tooltip="'Projekte, in denen seit 30 Tagen nichts passiert ist'"
+          @click="ui.toggleQuiet(quietKey(group.section))"
+        >
+          {{ ui.quietShown.has(quietKey(group.section)) ? 'Projekte ohne neue Chats einklappen' : `${group.quiet} ${group.quiet === 1 ? 'Projekt' : 'Projekte'} ohne neue Chats` }}
+        </button>
+        <p v-if="!group.root && !group.projects.length && !group.quiet" class="px-2 py-1 text-xs text-muted-foreground">
           {{
             group.section.id === DEFAULT_SECTION_ID && !projects.projects.length
               ? 'Noch keine Projekte. Ein Projekt ist ein Ordner, in dem die Agents arbeiten.'
