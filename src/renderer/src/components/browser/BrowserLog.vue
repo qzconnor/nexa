@@ -110,7 +110,7 @@ watch(
                 v-tooltip="'Heikler Zugriff: reicht über die Seite hinaus'"
               />{{ entry.label }}
             </span>
-            <span class="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+            <span class="shrink-0 text-2xs text-muted-foreground tabular-nums">
               <template v-if="duration(entry.durationMs)">{{ duration(entry.durationMs) }} · </template>{{ time(entry.at) }}
             </span>
           </div>

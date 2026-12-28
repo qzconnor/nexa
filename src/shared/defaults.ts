@@ -1,6 +1,7 @@
 import { systemAccountId } from './accounts'
 import { defaultSync } from './remote-sync'
 import { DEFAULT_THEME_ID } from './themes/builtin'
+import { CUSTOM_SHORTCUTS, type ShortcutSettings } from './shortcuts'
 import type { AppSettings, ProviderSettings } from './types'
 import { DEFAULT_ZOOM } from './zoom'
 
@@ -93,7 +94,9 @@ export function defaultSettings(): AppSettings {
       autoSwitch: false,
       continuePrompt: DEFAULT_CONTINUE_PROMPT,
       keepLoginsFresh: true,
+      templates: [],
     },
+    shortcuts: Object.fromEntries(CUSTOM_SHORTCUTS.map((id) => [id, ''])) as ShortcutSettings,
     tools: {
       renderTools: true,
       browserTools: true,

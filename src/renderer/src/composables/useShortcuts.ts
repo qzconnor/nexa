@@ -28,7 +28,7 @@ const ARCHIVE = '[data-archive]'
  */
 export function useShortcuts(ready: Ref<boolean>): void {
   const sessions = useSessionsStore()
-  const settings = useSettingsStore()
+  const settings = useSettingsStore(null)
   const ui = useUiStore()
   const terminals = useTerminalsStore()
   const shown = useShownDeviceStore()
@@ -146,7 +146,7 @@ export function useShortcuts(ready: Ref<boolean>): void {
 
   useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     if (!ready.value || event.defaultPrevented) return
-    const shortcut = matchAppShortcut(event)
+    const shortcut = matchAppShortcut(event, settings.settings.shortcuts)
     if (!shortcut) return
     // A dialog that asks something keeps the keyboard; over the settings, the quick open is fine.
     // Scaling works everywhere: it changes nothing a dialog is about.

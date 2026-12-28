@@ -63,8 +63,8 @@ async function newChat(): Promise<void> {
       <button
         type="button"
         data-list-row
-        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
-        :title="node.worktree ? `Worktree · ${node.path}` : node.path"
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-2sm text-muted-foreground hover:text-foreground"
+        v-tooltip="node.worktree ? `Worktree · ${node.path}` : node.path"
         :aria-expanded="open"
         @click="toggle"
       >
@@ -72,14 +72,14 @@ async function newChat(): Promise<void> {
         <span class="truncate">{{ node.name }}</span>
         <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
           <SidebarGroupState v-if="!open" :chats="chatsIn(node)" />
-          <span class="text-[0.7rem] tabular-nums group-hover/folder:hidden">{{ node.count }}</span>
+          <span class="text-2xs tabular-nums group-hover/folder:hidden">{{ node.count }}</span>
         </span>
       </button>
       <Button
         variant="ghost"
         size="icon-xs"
         class="mr-1 hidden group-hover/folder:inline-flex focus-visible:inline-flex"
-        :aria-label="`Neuer Chat in ${node.name}`"
+        :aria-label="`Neuer Chat in ${node.name}`" v-tooltip="`Neuer Chat in ${node.name}`"
         @click="newChat"
       >
         <PlusIcon />

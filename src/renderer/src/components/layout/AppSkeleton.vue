@@ -30,7 +30,7 @@ import { useUiStore } from '@/stores/ui'
  * window shows only after that. The bars are as wide as the texts they stand for.
  */
 const ui = useUiStore()
-const sidebar = ui.sidebarOpen && !isChatWindow
+const sidebar = ui.sidebarDocked && !isChatWindow
 const compact = ui.compactNavAtStart
 const PAGES = [
   { icon: InboxIcon, width: 'w-[5.1rem]' },
@@ -94,7 +94,7 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
           </div>
           <div class="px-2 pt-1 pb-1">
             <div class="flex h-[24px] items-center rounded-lg bg-muted p-[2px]">
-              <span v-for="i in 2" :key="i" class="flex flex-1 justify-center"><Skeleton class="h-2.5 w-11 bg-foreground/10" /></span>
+              <span v-for="i in 3" :key="i" class="flex flex-1 justify-center"><Skeleton class="h-2.5 w-11 bg-foreground/10" /></span>
             </div>
           </div>
           <!-- The same gutter as the list's. -->
@@ -103,7 +103,7 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
               <span class="flex-1"><Skeleton class="h-2.5 w-15" /></span>
               <Button variant="ghost" size="icon-xs"><FolderPlusIcon /></Button>
             </div>
-            <div v-for="(width, i) in PROJECTS" :key="i" class="mb-0.5 flex items-center gap-1.5 px-2 py-1.5 text-[0.85rem]">
+            <div v-for="(width, i) in PROJECTS" :key="i" class="mb-0.5 flex items-center gap-1.5 px-2 py-1.5 text-2sm">
               <FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
               <span class="flex h-[1lh] items-center"><Skeleton :class="cn('h-3', width)" /></span>
             </div>
@@ -132,7 +132,7 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
                 <Skeleton class="h-3 w-40" />
               </Button>
               <div class="flex flex-col rounded-2xl border bg-card shadow-lg shadow-black/5">
-                <div class="flex min-h-12 px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed">
+                <div class="flex min-h-12 px-4 pt-3.5 pb-2 text-md leading-relaxed">
                   <span class="flex h-[1lh] items-center"><Skeleton class="h-3.5 w-56" /></span>
                 </div>
                 <div class="flex items-center gap-1 px-2 pb-2">

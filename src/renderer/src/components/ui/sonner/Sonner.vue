@@ -37,14 +37,14 @@ const toastOptions = computed<ToasterProps['toastOptions']>(() => ({
   ...props.toastOptions,
   classes: {
     toast: cn(
-      'group/toast toast-surface grid w-(--width) grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start rounded-xl border py-2 pr-2 pl-3 font-sans text-[0.8rem] text-card-foreground shadow-lg shadow-black/15 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+      'group/toast toast-surface grid w-(--width) grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start rounded-xl border py-2 pr-2 pl-3 font-sans text-3sm text-card-foreground shadow-lg shadow-black/15 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
       // Collapsed stack: the toasts behind show only their edge.
       'data-[expanded=false]:data-[front=false]:*:opacity-0',
     ),
     icon: 'col-start-1 row-start-1 mr-2.5 flex h-6 items-center [&_svg]:size-3.5',
     content: 'col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 py-0.5',
     title: 'leading-5 font-medium',
-    description: 'text-[0.78rem] leading-snug text-muted-foreground wrap-anywhere',
+    description: 'text-3sm leading-snug text-muted-foreground wrap-anywhere',
     actionButton: cn(buttonVariants({ variant: 'outline', size: 'xs' }), buttonPlace),
     // No toast in Nexa has both; they would share the place.
     cancelButton: cn(buttonVariants({ variant: 'ghost', size: 'xs' }), buttonPlace),

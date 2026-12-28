@@ -91,19 +91,19 @@ const typeLabel = computed(() => ({ add: 'neu', update: '', delete: 'gelöscht' 
 
 <template>
   <div ref="root" :class="cn('overflow-hidden rounded-md border bg-(--code-bg)/50 text-(--code-fg)', props.class)">
-    <div v-if="bare && change.movePath" class="truncate border-b px-3 py-1.5 font-mono text-xs text-muted-foreground" :title="change.movePath">
+    <div v-if="bare && change.movePath" class="truncate border-b px-3 py-1.5 font-mono text-xs text-muted-foreground" v-tooltip="change.movePath">
       → {{ relative(change.movePath) }}
     </div>
     <div v-else-if="!bare" class="flex items-center gap-2 border-b px-3 py-1.5 text-xs">
-      <span class="shrink-0 font-mono" :title="change.path">{{ baseName(change.path) }}</span>
-      <span class="min-w-0 truncate text-muted-foreground" :title="change.path">{{ change.movePath ? `→ ${relative(change.movePath)}` : shown }}</span>
-      <span v-if="typeLabel" class="rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ typeLabel }}</span>
+      <span class="shrink-0 font-mono" v-tooltip="change.path">{{ baseName(change.path) }}</span>
+      <span class="min-w-0 truncate text-muted-foreground" v-tooltip="change.path">{{ change.movePath ? `→ ${relative(change.movePath)}` : shown }}</span>
+      <span v-if="typeLabel" class="rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ typeLabel }}</span>
       <span class="ml-auto shrink-0 font-mono tabular-nums">
         <span class="text-(--syn-green)">+{{ stats.added }}</span>
         <span class="ml-1.5 text-(--syn-red)">−{{ stats.removed }}</span>
       </span>
     </div>
-    <div class="syntax overflow-auto font-mono text-[0.78rem] leading-[1.45]" :style="{ maxHeight: maxHeight ?? '22rem' }">
+    <div class="syntax overflow-auto font-mono text-3sm leading-[1.45]" :style="{ maxHeight: maxHeight ?? '22rem' }">
       <table class="w-full border-collapse">
         <tbody>
           <tr v-for="(line, i) in visibleLines" :key="i" class="diff-line" :data-kind="line.kind">

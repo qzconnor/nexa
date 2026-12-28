@@ -135,7 +135,7 @@ const tip = computed(() => {
 
 <template>
   <div ref="root" class="relative h-full min-h-0 w-full" @pointermove="onMove" @pointerleave="hover = null">
-    <svg v-if="w > 0 && h > 0" :width="width" :height="height" class="block overflow-visible text-[10px]" role="img" aria-label="Verlauf und Prognose des Limitfensters">
+    <svg v-if="w > 0 && h > 0" :width="width" :height="height" class="block overflow-visible text-2xs" role="img" aria-label="Verlauf und Prognose des Limitfensters">
       <!-- Grid: every quarter, the limit itself stronger. -->
       <g>
         <template v-for="p in [0, 25, 50, 75]" :key="p">

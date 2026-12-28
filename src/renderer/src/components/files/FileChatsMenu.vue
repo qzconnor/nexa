@@ -61,7 +61,7 @@ function onOpen(open: boolean): void {
         <ContextMenuItem
           v-for="hit in hits"
           :key="hit.sessionId"
-          :title="`${sessions.get(hit.sessionId)!.title}\nzuletzt geändert ${formatDateTime(hit.at)}`"
+          v-tooltip="`${sessions.get(hit.sessionId)!.title}\nzuletzt geändert ${formatDateTime(hit.at)}`"
           @select="chat.open(hit.sessionId)"
         >
           <ProviderIcon :provider="sessions.get(hit.sessionId)!.provider" class="size-3.5 shrink-0" />

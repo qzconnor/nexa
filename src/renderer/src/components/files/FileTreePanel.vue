@@ -1009,7 +1009,7 @@ const iconButton =
 
     <!-- The folder, like a section of VS Code's Explorer, with the tree's actions. -->
     <div class="flex h-[38px] shrink-0 items-center gap-0.5 pr-2 pl-3">
-      <span class="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase" v-tooltip="target.root">
+      <span class="min-w-0 flex-1 truncate text-3sm font-semibold tracking-wider text-muted-foreground uppercase" v-tooltip="target.root">
         {{ rootName }}
       </span>
       <Tooltip>
@@ -1037,7 +1037,7 @@ const iconButton =
       <FilterButton v-if="noRepo" />
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
-          <button type="button" aria-label="Weitere Aktionen" :class="iconButton">
+          <button type="button" aria-label="Weitere Aktionen" v-tooltip="'Weitere Aktionen'" :class="iconButton">
             <EllipsisIcon class="size-[16px]" />
           </button>
         </DropdownMenuTrigger>
@@ -1045,11 +1045,11 @@ const iconButton =
           <template v-if="canWrite">
             <DropdownMenuItem @select="create('file', '')">
               <FilePlusIcon />
-              Neue Datei…
+              Neue Datei …
             </DropdownMenuItem>
             <DropdownMenuItem @select="create('folder', '')">
               <FolderPlusIcon />
-              Neuer Ordner…
+              Neuer Ordner …
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </template>
@@ -1087,7 +1087,7 @@ const iconButton =
         <span
           v-for="item in summary"
           :key="item.status"
-          :class="cn('font-mono text-[11px] font-medium tabular-nums', STATUS_CLASS[item.status])"
+          :class="cn('font-mono text-3sm font-medium tabular-nums', STATUS_CLASS[item.status])"
         >
           {{ STATUS_LETTER[item.status] }}{{ item.count }}
         </span>
@@ -1137,7 +1137,7 @@ const iconButton =
         <button
           v-if="query"
           type="button"
-          aria-label="Suche leeren"
+          aria-label="Suche leeren" v-tooltip="'Suche leeren'"
           class="mr-1 flex size-[20px] shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           @click="query = ''"
         >
@@ -1157,11 +1157,11 @@ const iconButton =
       </label>
       <p
         v-if="contentShown && contentStatus"
-        :class="cn('px-2.5 pt-1.5 text-[11px]', content.error.value ? 'text-destructive' : 'text-muted-foreground')"
+        :class="cn('px-2.5 pt-1.5 text-3sm', content.error.value ? 'text-destructive' : 'text-muted-foreground')"
       >
         {{ contentStatus }}
       </p>
-      <p v-else-if="searching && searchResult" class="px-2.5 pt-1.5 text-[11px] text-muted-foreground">
+      <p v-else-if="searching && searchResult" class="px-2.5 pt-1.5 text-3sm text-muted-foreground">
         {{
           searchResult.matches === 0
             ? 'Keine Datei passt.'
@@ -1171,7 +1171,7 @@ const iconButton =
         }}
         <template v-if="model.search?.truncated && !filtered"> · nicht alle Dateien durchsucht</template>
       </p>
-      <p v-else-if="filtered && filteredPaths.length && !contentShown" class="flex items-center gap-1.5 px-2.5 pt-1.5 text-[11px] text-muted-foreground">
+      <p v-else-if="filtered && filteredPaths.length && !contentShown" class="flex items-center gap-1.5 px-2.5 pt-1.5 text-3sm text-muted-foreground">
         <!-- Something goes on: the dot glows while the agent is at a file. -->
         <span v-if="filters.activity" class="relative flex size-[6px] shrink-0" aria-hidden="true">
           <span v-if="touched" class="absolute inset-0 animate-ping rounded-full bg-success/60 motion-reduce:hidden" />
@@ -1192,7 +1192,7 @@ const iconButton =
       <!-- A filter is on, but there is nothing to show: all files, until something comes up. -->
       <p
         v-else-if="filterOn && !filteredPaths.length && !contentShown"
-        class="flex items-center gap-1.5 px-2.5 pt-1.5 text-[11px] text-muted-foreground"
+        class="flex items-center gap-1.5 px-2.5 pt-1.5 text-3sm text-muted-foreground"
         v-tooltip="'Tut sich etwas, zeigt der Baum nur das'"
       >
         <span class="size-[6px] shrink-0 rounded-full bg-muted-foreground/40" aria-hidden="true" />
@@ -1308,7 +1308,7 @@ const iconButton =
                   <ArrowUpRightIcon v-if="view.row.entry.link && !view.row.entry.broken" class="ml-1 size-3 shrink-0 text-muted-foreground" />
                   <span
                     v-if="view.state && (view.state.added || view.state.removed)"
-                    class="ml-2 shrink-0 font-mono text-[0.75rem] tabular-nums"
+                    class="ml-2 shrink-0 font-mono text-3sm tabular-nums"
                   >
                     <span v-if="view.state.added" class="text-success">+{{ view.state.added }}</span>
                     <span v-if="view.state.added && view.state.removed">&nbsp;</span>
@@ -1343,7 +1343,7 @@ const iconButton =
                   </span>
                   <span
                     v-else-if="view.state"
-                    :class="cn('ml-2 w-[12px] shrink-0 text-center font-mono text-[0.75rem] font-semibold', STATUS_CLASS[view.state.status])"
+                    :class="cn('ml-2 w-[12px] shrink-0 text-center font-mono text-3sm font-semibold', STATUS_CLASS[view.state.status])"
                     v-tooltip="STATUS_LABEL[view.state.status] + (view.state.staged ? ', vorgemerkt' : '')"
                   >
                     {{ STATUS_LETTER[view.state.status] }}
@@ -1412,24 +1412,24 @@ const iconButton =
           </ContextMenuItem>
           <ContextMenuItem :variant="menuState.status === 'deleted' ? 'default' : 'destructive'" @select="onGit('discard', menuTarget.path)">
             <Undo2Icon />
-            {{ menuState.status === 'deleted' ? 'Wiederherstellen…' : 'Änderungen verwerfen…' }}
+            {{ menuState.status === 'deleted' ? 'Wiederherstellen …' : 'Änderungen verwerfen …' }}
           </ContextMenuItem>
         </template>
         <template v-if="canWrite">
           <ContextMenuSeparator />
           <ContextMenuItem @select="create('file', menuFolder)">
             <FilePlusIcon />
-            Neue Datei…
+            Neue Datei …
           </ContextMenuItem>
           <ContextMenuItem @select="create('folder', menuFolder)">
             <FolderPlusIcon />
-            Neuer Ordner…
+            Neuer Ordner …
           </ContextMenuItem>
         </template>
         <template v-if="canWrite && menuTarget.path && !isGone(menuTarget.path)">
           <ContextMenuItem @select="rename(menuTarget.path, menuTarget.dir)">
             <PencilIcon />
-            Umbenennen…
+            Umbenennen …
             <ContextMenuShortcut>F2</ContextMenuShortcut>
           </ContextMenuItem>
           <ContextMenuItem variant="destructive" @select="trash(menuTarget.path, menuTarget.dir)">

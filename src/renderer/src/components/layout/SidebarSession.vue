@@ -150,7 +150,7 @@ function endDrag(): void {
 
 <template>
   <!-- A field can't be in a button: while it is renamed, the row is a plain box with the same measures. -->
-  <div v-if="typed !== null" class="flex min-w-0 items-center gap-1.5 rounded-lg bg-sidebar-accent px-2 py-1.5 text-[0.85rem] ring-1 ring-ring">
+  <div v-if="typed !== null" class="flex min-w-0 items-center gap-1.5 rounded-lg bg-sidebar-accent px-2 py-1.5 text-2sm ring-1 ring-ring">
     <SessionMark :state="state" :provider="meta.provider" />
     <!-- Its keys end here: Escape would otherwise also stop the agent of the open chat. -->
     <input
@@ -178,7 +178,7 @@ function endDrag(): void {
     :draggable="sortable || (!!drag && !(state === 'running' || state === 'waiting'))"
     :class="
       cn(
-        'group/session pointer-events-auto relative flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[0.85rem] transition-colors hover:bg-sidebar-accent/60',
+        'group/session pointer-events-auto relative flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-2sm transition-colors hover:bg-sidebar-accent/60',
         // What the user has read steps back behind what works, waits or is new.
         state || active ? 'font-medium' : 'text-foreground/70 hover:text-foreground',
         active && 'bg-sidebar-accent before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
@@ -202,7 +202,7 @@ function endDrag(): void {
     <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
     <span v-if="state" class="sr-only">{{ STATE_LABELS[state] }}</span>
     <MonitorIcon v-if="deviceName" :aria-label="`Auf ${deviceName}`" class="size-3 shrink-0 text-muted-foreground" />
-    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] font-normal text-muted-foreground">{{ place }}</span>
+    <span v-if="place" class="max-w-[30%] shrink truncate text-2xs font-normal text-muted-foreground">{{ place }}</span>
     <!-- Up there under „Angeheftet“ the pin would say it twice. -->
     <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
     <span v-if="background" :aria-label="background" role="img" class="flex size-3 shrink-0 items-center justify-center">
@@ -211,7 +211,7 @@ function endDrag(): void {
     <TagIcon v-if="meta.tags?.length" :aria-label="`Schlagwörter: ${meta.tags.join(', ')}`" class="size-3 shrink-0 text-muted-foreground" />
     <CalendarClockIcon v-if="meta.scheduledTask" aria-label="Von einer geplanten Aufgabe" class="size-3 shrink-0 text-muted-foreground" />
     <SquareArrowOutUpRightIcon v-if="ownWindow" aria-label="In eigenem Fenster" class="size-3 shrink-0 text-muted-foreground" />
-    <span class="shrink-0 text-[0.7rem] font-normal text-muted-foreground tabular-nums">{{ age }}</span>
+    <span class="shrink-0 text-2xs font-normal text-muted-foreground tabular-nums">{{ age }}</span>
   </button>
   <MenuAt v-if="menuAt" :at="menuAt" class="w-56" @close-auto-focus="menuClosed">
     <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="runMenu" />

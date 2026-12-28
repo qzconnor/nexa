@@ -72,8 +72,8 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
         type="button"
         data-list-row
         :aria-expanded="open"
-        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-[0.85rem] text-muted-foreground hover:text-foreground"
-        :title="node.path"
+        class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-2sm text-muted-foreground hover:text-foreground"
+        v-tooltip="node.path"
         @click="toggle"
       >
         <SidebarFoldIcon :open="open" />
@@ -82,7 +82,7 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
       </button>
       <!-- Folded, the number of chats below; on hover in its place the button for a new one. -->
       <span class="relative mr-1 flex size-6 shrink-0 items-center justify-center">
-        <span v-if="!open && subtree.count" class="text-[0.7rem] text-muted-foreground tabular-nums transition-opacity group-hover/pgroup:opacity-0">
+        <span v-if="!open && subtree.count" class="text-2xs text-muted-foreground tabular-nums transition-opacity group-hover/pgroup:opacity-0">
           {{ subtree.count }}
         </span>
         <DropdownMenu>
@@ -91,7 +91,7 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
               variant="ghost"
               size="icon-xs"
               class="absolute inset-0 opacity-0 group-hover/pgroup:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-              :aria-label="`Neuer Chat in ${node.name}`"
+              :aria-label="`Neuer Chat in ${node.name}`" v-tooltip="`Neuer Chat in ${node.name}`"
             >
               <PlusIcon />
             </Button>

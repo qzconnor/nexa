@@ -71,7 +71,7 @@ const remove = (word: string) => void attempt(() => window.api.spellcheck.remove
           @keydown.enter.prevent="add"
         />
         <InputGroupAddon align="inline-end">
-          <InputGroupButton size="icon-xs" :disabled="!valid" aria-label="Hinzufügen" @click="add"><PlusIcon /></InputGroupButton>
+          <InputGroupButton size="icon-xs" :disabled="!valid" aria-label="Hinzufügen" v-tooltip="'Hinzufügen'" @click="add"><PlusIcon /></InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
       <ul v-if="shown.length" class="-mx-1 max-h-64 overflow-y-auto">
@@ -89,7 +89,7 @@ const remove = (word: string) => void attempt(() => window.api.spellcheck.remove
           </Button>
         </li>
       </ul>
-      <p v-else class="px-2 py-3 text-center text-[0.8rem] text-muted-foreground">
+      <p v-else class="px-2 py-3 text-center text-3sm text-muted-foreground">
         {{ list === 'dictionary' ? 'Noch keine Wörter aufgenommen.' : 'Noch keine Wörter ignoriert.' }}
       </p>
     </PopoverContent>

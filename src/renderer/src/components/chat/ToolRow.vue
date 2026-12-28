@@ -132,7 +132,7 @@ const numbered = computed(() => {
 <template>
   <ToolMenu :tool="tool">
     <div class="group/tool">
-      <div :class="cn('flex w-full min-w-0 items-center rounded-md text-[0.85rem] transition-colors', expandable && 'hover:bg-muted/60')">
+      <div :class="cn('flex w-full min-w-0 items-center rounded-md text-2sm transition-colors', expandable && 'hover:bg-muted/60')">
         <button
           type="button"
           :disabled="!expandable"
@@ -144,17 +144,17 @@ const numbered = computed(() => {
           <component :is="meta.icon" v-else :class="cn('size-3.5 shrink-0', meta.color)" />
           <span :class="cn('shrink-0 font-medium', running && 'text-shimmer')">{{ title }}</span>
           <template v-if="singleFile">
-            <span class="max-w-[60%] shrink-0 truncate font-mono text-[0.78rem]" :title="single!.path">{{ singleFile.name }}</span>
-            <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ singleFile.label }}</span>
-            <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-[0.72rem] text-muted-foreground" :title="single!.path">{{ singleFile.dir }}</span>
+            <span class="max-w-[60%] shrink-0 truncate font-mono text-3sm" v-tooltip="single!.path">{{ singleFile.name }}</span>
+            <span v-if="singleFile.label" class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ singleFile.label }}</span>
+            <span v-if="singleFile.dir" class="min-w-0 truncate font-mono text-2xs text-muted-foreground" v-tooltip="single!.path">{{ singleFile.dir }}</span>
           </template>
           <span
             v-else-if="detail"
-            :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-[0.8rem]' : 'font-mono text-[0.78rem]')"
-            :title="nexa?.plumbing ? detail : tool.detail"
+            :class="cn('min-w-0 truncate text-muted-foreground', nexa?.plumbing ? 'text-3sm' : 'font-mono text-3sm')"
+            v-tooltip="nexa?.plumbing ? detail : tool.detail"
             >{{ detail }}</span
           >
-          <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-[0.7rem] text-muted-foreground">{{ tool.server }}</span>
+          <span v-if="tool.server && tool.tool === 'mcp' && !nexa" class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ tool.server }}</span>
         </button>
         <!--
           Beside the row's button, not in it: the chip of a shell in the background is a button of its own,
@@ -167,7 +167,7 @@ const numbered = computed(() => {
             type="button"
             :class="
               cn(
-                'flex items-center gap-1.5 rounded-full border px-2 py-px text-[0.7rem] outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                'flex items-center gap-1.5 rounded-full border px-2 py-px text-2xs outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
                 ui.shellId === tool.id && 'bg-muted text-foreground',
               )
             "
@@ -209,22 +209,22 @@ const numbered = computed(() => {
         </template>
         <pre
           v-else-if="inputText && tool.tool !== 'read'"
-          class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)"
+          class="selectable max-h-48 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-3sm whitespace-pre-wrap text-(--code-fg)"
         ><span v-if="tool.tool === 'bash'" class="text-(--syn-comment) select-none">$ </span>{{ inputText }}</pre>
-        <div v-if="numbered" class="selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) py-2 font-mono text-[0.78rem] text-(--code-fg)">
+        <div v-if="numbered" class="selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) py-2 font-mono text-3sm text-(--code-fg)">
           <!-- A row per line, so a copy has its line breaks; the numbers stay out of it. -->
           <div v-for="line in numbered.lines" :key="line.n" class="flex gap-3 px-3">
             <span class="shrink-0 text-right text-(--syn-comment) tabular-nums select-none" :style="{ width: `${numbered.digits}ch` }">{{ line.n }}</span>
             <span class="min-w-0 flex-1 break-words whitespace-pre-wrap">{{ line.text }}</span>
           </div>
           <p v-if="numbered.more" class="px-3 pt-1 text-(--syn-comment) select-none">… {{ numbered.more }} weitere Zeilen</p>
-          <p v-if="numbered.note" class="mx-3 mt-2 border-t pt-2 font-sans text-[0.75rem] whitespace-pre-wrap text-muted-foreground">{{ numbered.note }}</p>
+          <p v-if="numbered.note" class="mx-3 mt-2 border-t pt-2 font-sans text-3sm whitespace-pre-wrap text-muted-foreground">{{ numbered.note }}</p>
         </div>
         <pre
           v-else-if="shownOutput"
           :class="
             cn(
-              'selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-(--code-fg)',
+              'selectable max-h-72 overflow-auto rounded-md border bg-(--code-bg) px-3 py-2 font-mono text-3sm whitespace-pre-wrap text-(--code-fg)',
               failed && 'border-destructive/40',
             )
           "

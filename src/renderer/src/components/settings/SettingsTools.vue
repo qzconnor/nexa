@@ -170,8 +170,8 @@ async function clearBrowserData(): Promise<void> {
           :label="tool.label"
           :description="tool.description"
         >
-          <Badge v-if="tool.asks" variant="outline" title="Davor fragt dich die CLI, je nach Freigaben des Chats.">fragt nach</Badge>
-          <Badge v-if="tool.confirms" variant="outline" title="Davor fragt dich Nexa im Chat, immer.">fragt dich</Badge>
+          <Badge v-if="tool.asks" variant="outline" v-tooltip="'Davor fragt dich die CLI, je nach Freigaben des Chats.'">fragt nach</Badge>
+          <Badge v-if="tool.confirms" variant="outline" v-tooltip="'Davor fragt dich Nexa im Chat, immer.'">fragt dich</Badge>
           <code class="font-mono text-xs text-muted-foreground">{{ tool.name }}</code>
           <Switch
             :model-value="toolOn(tool.name)"
@@ -197,7 +197,7 @@ async function clearBrowserData(): Promise<void> {
               <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" :aria-label="`${group.label}: Werkzeuge zeigen`">
                 <ChevronRightIcon :class="cn('size-4 shrink-0 text-muted-foreground transition-transform', groupOpen(group) && 'rotate-90')" />
                 <span class="flex min-w-0 flex-col">
-                  <span class="text-[0.95rem] font-semibold">{{ group.label }}</span>
+                  <span class="text-md font-semibold">{{ group.label }}</span>
                   <span class="text-xs text-muted-foreground">
                     {{ group.tools.map((tool) => tool.label).join(', ') }}
                     <template v-if="onCount(group) < group.tools.length"> · {{ onCount(group) }} von {{ group.tools.length }} an</template>
@@ -216,8 +216,8 @@ async function clearBrowserData(): Promise<void> {
           <CollapsibleContent>
             <div class="mt-1 flex flex-col gap-3 border-t pt-3 pb-1 pl-6">
               <SettingField v-for="tool in group.tools" :key="tool.name" :anchor="`tools.tool.${tool.name}`" :label="tool.label" :description="tool.description">
-                <Badge v-if="tool.asks" variant="outline" title="Davor fragt dich die CLI, je nach Freigaben des Chats.">fragt nach</Badge>
-                <Badge v-if="tool.confirms" variant="outline" title="Davor fragt dich Nexa im Chat, immer.">fragt dich</Badge>
+                <Badge v-if="tool.asks" variant="outline" v-tooltip="'Davor fragt dich die CLI, je nach Freigaben des Chats.'">fragt nach</Badge>
+                <Badge v-if="tool.confirms" variant="outline" v-tooltip="'Davor fragt dich Nexa im Chat, immer.'">fragt dich</Badge>
                 <code class="font-mono text-xs text-muted-foreground">{{ tool.name }}</code>
                 <Switch
                   :model-value="toolOn(tool.name)"

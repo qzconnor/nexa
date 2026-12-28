@@ -49,7 +49,7 @@ const cell = (value: unknown) => (value === null || value === undefined ? '' : t
         )
       "
     />
-    <div class="min-w-0 text-[0.9rem]">
+    <div class="min-w-0 text-md">
       <div v-if="spec.title" class="mb-0.5 font-medium">{{ spec.title }}</div>
       <Markdown :text="spec.text" />
     </div>
@@ -57,14 +57,14 @@ const cell = (value: unknown) => (value === null || value === undefined ? '' : t
 
   <figure v-else class="my-2 overflow-hidden rounded-xl border bg-card/60">
     <figcaption v-if="title || description" class="border-b px-4 py-2.5">
-      <div v-if="title" class="text-[0.9rem] font-medium">{{ title }}</div>
-      <div v-if="description" class="text-[0.8rem] text-muted-foreground">{{ description }}</div>
+      <div v-if="title" class="text-md font-medium">{{ title }}</div>
+      <div v-if="description" class="text-3sm text-muted-foreground">{{ description }}</div>
     </figcaption>
     <div :class="spec.type === 'table' ? '' : 'px-4 py-3'">
       <ChartBlock v-if="spec.type === 'chart'" :spec="spec" />
       <DiagramBlock v-else-if="spec.type === 'diagram'" :spec="spec" />
       <div v-else-if="spec.type === 'table'" class="selectable max-h-[28rem] overflow-auto">
-        <table class="w-full border-collapse text-[0.84rem]">
+        <table class="w-full border-collapse text-2sm">
           <thead class="sticky top-0 bg-card">
             <tr>
               <th
@@ -91,14 +91,14 @@ const cell = (value: unknown) => (value === null || value === undefined ? '' : t
       </div>
       <div v-else-if="spec.type === 'stats'" class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
         <div v-for="stat in spec.items" :key="stat.label" class="flex flex-col gap-0.5 rounded-lg border bg-background/40 px-3 py-2.5">
-          <span class="text-[0.75rem] text-muted-foreground">{{ stat.label }}</span>
+          <span class="text-3sm text-muted-foreground">{{ stat.label }}</span>
           <span class="flex items-center gap-1.5 text-xl font-semibold tabular-nums">
             {{ stat.value }}
             <TrendingUpIcon v-if="stat.trend === 'up'" class="size-4 text-success" />
             <TrendingDownIcon v-else-if="stat.trend === 'down'" class="size-4 text-destructive" />
             <MinusIcon v-else-if="stat.trend === 'flat'" class="size-4 text-muted-foreground" />
           </span>
-          <span v-if="stat.hint" class="text-[0.72rem] text-muted-foreground">{{ stat.hint }}</span>
+          <span v-if="stat.hint" class="text-2xs text-muted-foreground">{{ stat.hint }}</span>
         </div>
       </div>
       <Markdown v-else-if="spec.type === 'code'" :text="codeText" />

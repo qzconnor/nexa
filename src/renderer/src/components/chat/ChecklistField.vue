@@ -45,16 +45,16 @@ function set(values: readonly string[], on: boolean): void {
         v-if="rows.length > 8"
         v-model="query"
         placeholder="Filtern"
-        class="h-7 min-w-0 flex-1 bg-background/60 text-[0.8rem]"
+        class="h-7 min-w-0 flex-1 bg-background/60 text-3sm"
         :aria-label="`${field.label} filtern`"
       />
-      <span class="ml-auto shrink-0 px-1 text-[0.75rem] text-muted-foreground tabular-nums">{{ model.length }} von {{ rows.length }}</span>
+      <span class="ml-auto shrink-0 px-1 text-3sm text-muted-foreground tabular-nums">{{ model.length }} von {{ rows.length }}</span>
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        class="h-7 px-2 text-[0.75rem]"
-        :title="filtered ? 'Alle gefilterten abhaken' : 'Alle abhaken'"
+        class="h-7 px-2 text-3sm"
+        v-tooltip="filtered ? 'Alle gefilterten abhaken' : 'Alle abhaken'"
         @click="set(shown.map((row) => row.value), true)"
       >
         Alle
@@ -63,22 +63,22 @@ function set(values: readonly string[], on: boolean): void {
         type="button"
         variant="ghost"
         size="sm"
-        class="h-7 px-2 text-[0.75rem]"
-        :title="filtered ? 'Bei allen gefilterten den Haken entfernen' : 'Alle Haken entfernen'"
+        class="h-7 px-2 text-3sm"
+        v-tooltip="filtered ? 'Bei allen gefilterten den Haken entfernen' : 'Alle Haken entfernen'"
         @click="set(shown.map((row) => row.value), false)"
       >
         Keine
       </Button>
     </div>
     <div :id="id" class="flex max-h-80 flex-col gap-0.5 overflow-y-auto pr-1">
-      <label v-for="row in shown" :key="row.value" class="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-[0.85rem] hover:bg-accent/40">
+      <label v-for="row in shown" :key="row.value" class="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-2sm hover:bg-accent/40">
         <Checkbox class="mt-0.5" :model-value="ticked.has(row.value)" @update:model-value="(on) => set([row.value], on === true)" />
         <span class="flex min-w-0 flex-col">
           <span class="break-all">{{ row.value }}</span>
-          <span v-if="row.detail" class="break-all text-[0.75rem] text-muted-foreground">{{ row.detail }}</span>
+          <span v-if="row.detail" class="break-all text-3sm text-muted-foreground">{{ row.detail }}</span>
         </span>
       </label>
-      <span v-if="!shown.length" class="px-1 py-2 text-[0.8rem] text-muted-foreground">Keine Zeile passt zum Filter.</span>
+      <span v-if="!shown.length" class="px-1 py-2 text-3sm text-muted-foreground">Keine Zeile passt zum Filter.</span>
     </div>
   </div>
 </template>

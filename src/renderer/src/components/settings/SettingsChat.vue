@@ -4,7 +4,7 @@ import { SETTING_RANGES } from '@shared/defaults'
 import type { AppSettings, DeepPartial, UserShell } from '@shared/types'
 import { languageName, MAX_SPELLCHECK_LANGUAGES, shortLanguageNames, spellcheckLanguages } from '@shared/spellcheck'
 import { voiceAvailable, VOICE_LANGUAGES, voiceLanguage as resolveVoiceLanguage, voiceLanguageLabel } from '@shared/voice'
-import { ChevronDownIcon } from '@lucide/vue'
+import { ChevronDownIcon, PlusIcon } from '@lucide/vue'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -21,6 +21,7 @@ import SettingField from './SettingField.vue'
 import SettingsSection from './SettingsSection.vue'
 import SliderControl from './SliderControl.vue'
 import SpellWordsPopover from './SpellWordsPopover.vue'
+import TemplateList from './TemplateList.vue'
 
 const store = useSettingsStore()
 const ui = useUiStore()
@@ -251,6 +252,17 @@ function cleanUp(): void {
       >
         <Switch :model-value="s.chat.shellContinues" @update:model-value="(v: boolean) => update({ chat: { shellContinues: v } })" />
       </SettingField>
+    </SettingsSection>
+
+    <SettingsSection
+      anchor="chat.templates"
+      title="Prompt-Vorlagen"
+      description="Texte, die du oft schreibst, als Befehl im Eingabefeld: „/“ und der Name setzt sie ein. Platzhalter füllst du beim Senden aus."
+    >
+      <template #actions>
+        <Button variant="outline" size="sm" @click="ui.templateRequest = { edit: null, template: {} }"><PlusIcon /> Neue Vorlage</Button>
+      </template>
+      <TemplateList />
     </SettingsSection>
 
     <SettingsSection anchor="chat.voice" title="Spracheingabe" :description="voiceDescription">

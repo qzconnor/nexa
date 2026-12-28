@@ -8,6 +8,7 @@ import EditMenu from '@/components/common/EditMenu.vue'
 import AppSkeleton from '@/components/layout/AppSkeleton.vue'
 import DeviceScope from '@/components/layout/DeviceScope.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
+import SidebarOverlay from '@/components/layout/SidebarOverlay.vue'
 import SidebarRail from '@/components/layout/SidebarRail.vue'
 import TitleBar from '@/components/layout/TitleBar.vue'
 import CommandPalette from '@/components/palette/CommandPalette.vue'
@@ -87,6 +88,7 @@ const dialogs = useIdleDialogs(
     { component: defineAsyncComponent(() => import('@/components/layout/StartCommandsDialog.vue')), wanted: () => ui.startCommandsProject !== null },
     { component: defineAsyncComponent(() => import('@/components/layout/ChatCleanupDialog.vue')), wanted: () => ui.cleanupProject !== undefined },
     { component: defineAsyncComponent(() => import('@/components/layout/ChatTagsDialog.vue')), wanted: () => ui.tagsRequest !== null },
+    { component: defineAsyncComponent(() => import('@/components/layout/TemplateDialog.vue')), wanted: () => ui.templateRequest !== null },
     { component: defineAsyncComponent(() => import('@/components/layout/WorktreeDialog.vue')), wanted: () => ui.worktreeRequest !== null },
     { component: defineAsyncComponent(() => import('@/components/settings/SettingsImportDialog.vue')), wanted: () => ui.settingsImport !== null },
     ...(isChatWindow ? [] : [{ component: defineAsyncComponent(() => import('@/components/scheduled/ScheduledTaskDialog.vue')), wanted: () => scheduled.dialog !== null }]),
@@ -107,7 +109,7 @@ watch(
   { immediate: true },
 )
 
-const sidebarShown = computed(() => ui.sidebarOpen && !isChatWindow)
+const sidebarDocked = computed(() => ui.sidebarDocked && !isChatWindow)
 const serverLink = useServerLinkStore()
 
 if (isChatWindow) {
@@ -233,8 +235,8 @@ onMounted(async () => {
   <TooltipProvider :delay-duration="400">
     <div v-if="ready" class="flex h-full flex-col" :style="ui.sidebarStyle">
       <TitleBar />
-      <div class="flex min-h-0 flex-1">
-        <Sidebar v-if="sidebarShown" />
+      <div class="relative flex min-h-0 flex-1">
+        <Sidebar v-if="sidebarDocked" />
         <SidebarRail v-else-if="!isChatWindow" />
         <!-- The page sits as a panel in the window's frame (title bar and sidebar share its colour). -->
         <main
@@ -265,6 +267,7 @@ onMounted(async () => {
           <!-- The pages of the chats' browsers, placed over the open chat's browser panel. -->
           <BrowserLayer />
         </main>
+        <SidebarOverlay v-if="ui.sidebarOverlay && !isChatWindow" />
       </div>
     </div>
     <div v-else-if="fatal" class="app-drag flex h-full items-center justify-center">

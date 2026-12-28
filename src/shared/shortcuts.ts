@@ -1,4 +1,5 @@
 import { zoomKey, type ShortcutKey } from './browser'
+import { chordLabel, chordOf, chordProblem } from './chord'
 
 /**
  * The window's keyboard shortcuts. Those of the browser beside a chat are `matchBrowserShortcut`'s;
@@ -30,7 +31,7 @@ export interface ShortcutLabel {
 
 /**
  * The shortcuts as tooltips, menus and the quick open name them, in the order its help lists them;
- * `matchAppShortcut` below, the chat's own last (ChatView). One place, so no label goes stale.
+ * `matchDefault` below, the chat's own last (ChatView). With the user's own keys: `shortcutKeys`.
  */
 export const SHORTCUTS = {
   newChat: { keys: 'Strg+Umschalt+T', label: 'Neuer Chat' },
@@ -49,6 +50,91 @@ export const SHORTCUTS = {
   renameChat: { keys: 'F2', label: 'Chat umbenennen, in der Seitenleiste' },
   deleteChat: { keys: 'Entf', label: 'Chat löschen, in der Seitenleiste' },
 } as const satisfies Record<string, ShortcutLabel>
+export type ShortcutId = keyof typeof SHORTCUTS
+
+// ── The user's own keys (Einstellungen › Tastenkürzel) ──
+
+/**
+ * The shortcuts one can give other keys, with those they have by default. The others are ranges (Strg+1–9,
+ * the scale) or keys of a row in the sidebar.
+ */
+export const DEFAULT_CHORDS = {
+  newChat: 'Ctrl+Shift+T',
+  nextChat: 'Ctrl+Tab',
+  previousChat: 'Ctrl+Shift+Tab',
+  nextWaiting: 'Ctrl+Shift+J',
+  chats: 'Ctrl+Shift+A',
+  commands: 'Ctrl+Shift+P',
+  settings: 'Ctrl+,',
+  sidebar: 'Ctrl+B',
+  terminal: 'Ctrl+Ö',
+  files: 'Ctrl+Shift+E',
+  find: 'Ctrl+F',
+} as const satisfies Partial<Record<ShortcutId, string>>
+export type CustomShortcut = keyof typeof DEFAULT_CHORDS
+export const CUSTOM_SHORTCUTS = Object.keys(DEFAULT_CHORDS) as CustomShortcut[]
+
+/** By shortcut: `''` its default keys, `'none'` switched off, else a combination (shared/chord.ts). */
+export type ShortcutSettings = Record<CustomShortcut, string>
+export const SHORTCUT_OFF = 'none'
+
+export const isShortcutSetting = (value: unknown): boolean => value === '' || value === SHORTCUT_OFF || (typeof value === 'string' && chordProblem(value) === null)
+
+export const isCustom = (id: string): id is CustomShortcut => id in DEFAULT_CHORDS
+
+/** The combination a shortcut has now; null while it is off. */
+export function chordFor(id: CustomShortcut, own: ShortcutSettings): string | null {
+  return own[id] === SHORTCUT_OFF ? null : own[id] || DEFAULT_CHORDS[id]
+}
+
+/** The keys of a shortcut as the app shows them; '' while it is off. */
+export function shortcutKeys(id: ShortcutId, own: ShortcutSettings): string {
+  if (!isCustom(id) || !own[id]) return SHORTCUTS[id].keys
+  const chord = chordFor(id, own)
+  return chord ? chordLabel(chord) : ''
+}
+
+/** Whether a key press is this shortcut; for those the open chat handles itself (`find`, `files`). */
+export function isShortcut(e: ShortcutKey, id: CustomShortcut, own: ShortcutSettings): boolean {
+  return chordOf(e) === (chordFor(id, own) ?? undefined)
+}
+
+/** The other shortcut that has a combination already; null when it is free. */
+export function chordOwner(chord: string, except: CustomShortcut, own: ShortcutSettings): CustomShortcut | null {
+  return CUSTOM_SHORTCUTS.find((id) => id !== except && chordFor(id, own) === chord) ?? null
+}
+
+/** What the window's shortcuts do; the chat's own (`find`, `files`) are its matter. */
+const ACTIONS: Partial<Record<CustomShortcut, AppShortcut>> = {
+  newChat: { action: 'new-chat' },
+  nextChat: { action: 'cycle-chat', step: 1 },
+  previousChat: { action: 'cycle-chat', step: -1 },
+  nextWaiting: { action: 'next-waiting' },
+  chats: { action: 'palette', prefix: '' },
+  commands: { action: 'palette', prefix: '>' },
+  settings: { action: 'open-settings' },
+  sidebar: { action: 'toggle-sidebar' },
+  terminal: { action: 'toggle-terminal' },
+}
+const sameAction = (a: AppShortcut, b: AppShortcut) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * The window's shortcut a key press is, with the user's own keys: those first, then the default ones,
+ * as far as they weren't given other keys or switched off.
+ */
+export function matchAppShortcut(e: ShortcutKey, own?: ShortcutSettings): AppShortcut | null {
+  if (e.type !== 'keydown') return null
+  const chord = own ? chordOf(e) : null
+  const ids = CUSTOM_SHORTCUTS.filter((id) => ACTIONS[id])
+  const mine = own && chord ? ids.find((id) => own[id] === chord) : undefined
+  if (mine) return ACTIONS[mine]!
+  const found = matchDefault(e)
+  if (!found || !own) return found
+  const id = ids.find((i) => sameAction(ACTIONS[i]!, found))
+  // Its keys were given away, or are another one's now (the chat's own search, say).
+  if (id && own[id]) return null
+  return chord && CUSTOM_SHORTCUTS.some((i) => own[i] === chord) ? null : found
+}
 
 /**
  * Like a browser's tabs: Ctrl+Tab and Ctrl+Shift+Tab go to the next and the previous chat, Ctrl+1–8
@@ -59,8 +145,8 @@ export const SHORTCUTS = {
  * for the user (as in the Claude Manager). Ctrl+B folds the sidebar, as in VS Code. Other plain Ctrl+letter combinations stay with the fields
  * (Ctrl+A, Ctrl+Z …).
  */
-export function matchAppShortcut(e: ShortcutKey): AppShortcut | null {
-  if (e.type !== 'keydown' || e.altKey) return null
+function matchDefault(e: ShortcutKey): AppShortcut | null {
+  if (e.altKey) return null
   if (!(e.ctrlKey || e.metaKey)) return null
   if (e.key === 'Tab') return { action: 'cycle-chat', step: e.shiftKey ? -1 : 1 }
   const zoom = zoomKey(e)

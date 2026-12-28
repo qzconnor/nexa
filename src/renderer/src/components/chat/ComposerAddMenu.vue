@@ -2,6 +2,7 @@
 import {
   BlocksIcon,
   ChevronRightIcon,
+  FileTextIcon,
   FolderPlusIcon,
   LoaderCircleIcon,
   LogInIcon,
@@ -15,6 +16,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { ProviderId } from '@shared/chat'
+import type { PromptTemplate } from '@shared/prompt-templates'
 import { PROVIDERS } from '@shared/providers'
 import type { McpServerInfo } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -42,8 +44,8 @@ import ComposerPluginsMenu from './ComposerPluginsMenu.vue'
  * commands, and in a chat its CLI's MCP servers („Konnektoren“) to switch on and off for the project,
  * connect anew or sign in to, and its plugins.
  */
-const props = defineProps<{ sessionId?: string; provider: ProviderId; disabled?: boolean }>()
-const emit = defineEmits<{ files: []; folder: []; commands: [] }>()
+const props = defineProps<{ sessionId?: string; provider: ProviderId; templates?: readonly PromptTemplate[]; disabled?: boolean }>()
+const emit = defineEmits<{ files: []; folder: []; commands: []; template: [template: PromptTemplate]; manageTemplates: [] }>()
 const cliConfig = useCliConfigStore()
 /** A chat of another device: its servers and plugins are there, its settings and folders too. */
 const device = useDevice()
@@ -317,6 +319,21 @@ function onSearchKey(event: KeyboardEvent): void {
       </DropdownMenuItem>
       <DropdownMenuItem v-if="sessionId && !device" @select="emit('folder')"><FolderPlusIcon /> Ordner hinzufügen</DropdownMenuItem>
       <DropdownMenuItem @select="emit('commands')"><SquareSlashIcon /> Slash-Befehle</DropdownMenuItem>
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger><FileTextIcon /> Vorlagen</DropdownMenuSubTrigger>
+        <DropdownMenuSubContent class="w-72">
+          <div v-if="templates?.length" class="max-h-[min(24rem,60vh)] overflow-x-hidden overflow-y-auto">
+            <DropdownMenuItem v-for="template in templates" :key="template.name" @select="emit('template', template)">
+              <span class="flex min-w-0 flex-col">
+                <span class="truncate">/{{ template.name }}</span>
+                <span class="truncate text-2xs text-muted-foreground">{{ template.description || template.text }}</span>
+              </span>
+            </DropdownMenuItem>
+          </div>
+          <DropdownMenuSeparator v-if="templates?.length" />
+          <DropdownMenuItem @select="emit('manageTemplates')"><SlidersHorizontalIcon /> {{ templates?.length ? 'Vorlagen verwalten' : 'Erste Vorlage anlegen …' }}</DropdownMenuItem>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
       <template v-if="sessionId">
         <DropdownMenuSeparator />
         <DropdownMenuSub v-model:open="connectorsOpen">
@@ -334,12 +351,12 @@ function onSearchKey(event: KeyboardEvent): void {
             </div>
             <DropdownMenuSeparator />
             <div class="max-h-[min(24rem,60vh)] overflow-x-hidden overflow-y-auto">
-              <p v-if="loading && !servers" class="px-2 py-3 text-[0.8rem] text-muted-foreground">Wird geladen …</p>
-              <p v-else-if="failed" class="px-2 py-3 text-[0.8rem] text-destructive">{{ failed }}</p>
-              <p v-else-if="servers && !servers.length" class="px-2 py-3 text-[0.8rem] text-muted-foreground">
+              <p v-if="loading && !servers" class="px-2 py-3 text-3sm text-muted-foreground">Wird geladen …</p>
+              <p v-else-if="failed" class="px-2 py-3 text-3sm text-destructive">{{ failed }}</p>
+              <p v-else-if="servers && !servers.length" class="px-2 py-3 text-3sm text-muted-foreground">
                 {{ PROVIDERS[provider].name }} hat keine MCP-Server eingerichtet.
               </p>
-              <p v-else-if="!shown.length && servers" class="px-2 py-3 text-[0.8rem] text-muted-foreground">Kein Treffer.</p>
+              <p v-else-if="!shown.length && servers" class="px-2 py-3 text-3sm text-muted-foreground">Kein Treffer.</p>
               <template v-for="row in rows" :key="row.type === 'server' ? `server:${row.server.name}` : 'unused'">
                 <DropdownMenuItem
                   v-if="row.type === 'unused'"
@@ -349,19 +366,19 @@ function onSearchKey(event: KeyboardEvent): void {
                 >
                   <ChevronRightIcon :class="cn('transition-transform', showUnused && 'rotate-90')" />
                   <span class="flex-1">{{ showUnused ? 'Ungenutzte Konnektoren ausblenden' : 'Ungenutzte Konnektoren zeigen' }}</span>
-                  <span class="text-[0.75rem] tabular-nums">{{ row.count }}</span>
+                  <span class="text-3sm tabular-nums">{{ row.count }}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   v-else
                   class="gap-2.5"
-                  :title="switchesEverywhere(row.server) ? `${statusText(row.server)}. Der Schalter gilt in allen Projekten und im Terminal.` : statusText(row.server)"
+                  v-tooltip="switchesEverywhere(row.server) ? `${statusText(row.server)}. Der Schalter gilt in allen Projekten und im Terminal.` : statusText(row.server)"
                   @select="(event: Event) => { event.preventDefault(); void toggle(row.server) }"
                   @keydown.right.prevent="runAction(row.server)"
                 >
                   <span :class="cn('size-2 shrink-0 rounded-full', row.server.enabled ? STATUS[row.server.status].dot : 'bg-muted-foreground/30')" />
                   <span class="flex min-w-0 flex-1 flex-col">
                     <span :class="cn('truncate', !row.server.enabled && 'text-muted-foreground')">{{ label(row.server) }}</span>
-                    <span class="truncate text-[0.7rem] text-muted-foreground">{{ statusText(row.server) }}</span>
+                    <span class="truncate text-2xs text-muted-foreground">{{ statusText(row.server) }}</span>
                   </span>
                   <LoaderCircleIcon v-if="working.has(row.server.name)" class="size-3.5 shrink-0 animate-spin text-muted-foreground" />
                   <!-- Out of the Tab order like the rest of the menu: → on the row does the same (Enter switches). -->
@@ -390,7 +407,7 @@ function onSearchKey(event: KeyboardEvent): void {
             </div>
             <DropdownMenuSeparator />
             <DropdownMenuItem v-if="!device" @select="manageConnectors"><SlidersHorizontalIcon /> Konnektoren verwalten</DropdownMenuItem>
-            <p class="px-2 py-1.5 text-[0.7rem] leading-snug text-muted-foreground">
+            <p class="px-2 py-1.5 text-2xs leading-snug text-muted-foreground">
               Schalter gelten für alle Chats des Projekts.
               <template v-if="provider === 'codex'">Codex übernimmt sie mit dem nächsten Prompt.</template>
             </p>

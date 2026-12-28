@@ -117,7 +117,7 @@ const copyAll = () => void attempt(() => navigator.clipboard.writeText(paths.val
 <template>
   <template v-if="paths.length">
     <ContextMenuSeparator />
-    <ContextMenuLabel class="px-2 text-[0.7rem]">{{ paths.length === 1 ? 'Pfad' : `Pfade (${paths.length})` }}</ContextMenuLabel>
+    <ContextMenuLabel class="px-2 text-2xs">{{ paths.length === 1 ? 'Pfad' : `Pfade (${paths.length})` }}</ContextMenuLabel>
     <PathMenuEntry v-for="path in inline" :key="path.absolute ?? path.text" :path="path" />
     <ContextMenuSub v-if="more.length">
       <ContextMenuSubTrigger class="text-muted-foreground">Weitere Pfade ({{ more.length }})</ContextMenuSubTrigger>

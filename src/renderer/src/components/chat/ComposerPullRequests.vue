@@ -98,7 +98,7 @@ function openUrl(url: string): void {
             </template>
           </span>
         </span>
-        <span v-if="pr.branch === branch" class="mt-0.5 shrink-0 rounded-sm bg-muted px-1.5 py-px text-[0.7rem] text-muted-foreground">Dieser Branch</span>
+        <span v-if="pr.branch === branch" class="mt-0.5 shrink-0 rounded-sm bg-muted px-1.5 py-px text-2xs text-muted-foreground">Dieser Branch</span>
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem v-if="webUrl" @select="openUrl(`${webUrl}/pulls`)"><ExternalLinkIcon /> Alle auf GitHub</DropdownMenuItem>

@@ -143,7 +143,7 @@ async function mergeIntoTwin(): Promise<void> {
         <Button v-else-if="!isDefault" size="sm" variant="ghost" @click="makeDefault">Als Vorgabe</Button>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
-            <Button variant="ghost" size="icon-sm" aria-label="Account-Aktionen"><EllipsisIcon /></Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Account-Aktionen" v-tooltip="'Account-Aktionen'"><EllipsisIcon /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-56">
             <DropdownMenuItem :disabled="isDefault" @select="makeDefault"><StarIcon /> Als Vorgabe verwenden</DropdownMenuItem>
@@ -168,7 +168,7 @@ async function mergeIntoTwin(): Promise<void> {
           <span :class="cn('tabular-nums', usageTextClass[usageLevel(w.usedPercent)])">{{ clampPercent(w.usedPercent) }} %</span>
         </div>
         <Progress :model-value="clampPercent(w.usedPercent)" :class="cn('h-1', usageFillClass[usageLevel(w.usedPercent)])" />
-        <UsageResetLine :window="w" :now="now" class="text-[0.7rem]" />
+        <UsageResetLine :window="w" :now="now" class="text-2xs" />
       </div>
     </div>
     <p v-else-if="usage?.message" class="pl-5.5 text-xs text-muted-foreground">{{ usage.message }}</p>

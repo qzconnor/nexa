@@ -56,10 +56,10 @@ const chipTooltip = (label: string, count: number, shown: boolean) =>
   `${label}: ${files(count)} · ${shown ? 'ausblenden' : 'wieder zeigen'}`
 
 const chip =
-  'flex h-[20px] cursor-pointer items-center gap-1 rounded-md px-[6px] font-mono text-[11px] font-medium tabular-nums transition-[background-color,opacity] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50'
+  'flex h-[20px] cursor-pointer items-center gap-1 rounded-md px-[6px] font-mono text-3sm font-medium tabular-nums transition-[background-color,opacity] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50'
 const chipShown = 'bg-foreground/8 ring-1 ring-foreground/12'
 const chipHidden = 'opacity-45 hover:opacity-80'
-const caption = 'text-[11px] text-muted-foreground'
+const caption = 'text-3sm text-muted-foreground'
 /** The kinds beside a filter, at the right edge. */
 const chips = 'ml-auto flex min-h-[20px] flex-wrap items-center justify-end gap-1 transition-opacity'
 </script>
@@ -121,7 +121,7 @@ const chips = 'ml-auto flex min-h-[20px] flex-wrap items-center justify-end gap-
       <button
         type="button"
         :disabled="recorded === 0"
-        class="h-[20px] shrink-0 cursor-pointer rounded-md px-[6px] text-[11px] text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+        class="h-[20px] shrink-0 cursor-pointer rounded-md px-[6px] text-3sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
         v-tooltip="recorded === 0 ? 'Der Agent ist gerade an keiner Datei' : `Vergisst sofort die ${files(recorded)}, an denen der Agent gerade war`"
         @click="fileTree.clearActivity(sessionId)"
       >

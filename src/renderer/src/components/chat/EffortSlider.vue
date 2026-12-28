@@ -78,7 +78,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <div :class="cn('flex min-w-0 flex-col gap-1', disabled && 'pointer-events-none opacity-50')">
-    <div class="flex justify-between text-[0.72rem] text-muted-foreground">
+    <div class="flex justify-between text-2xs text-muted-foreground">
       <span>Schneller</span>
       <span>Gründlicher</span>
     </div>
@@ -123,7 +123,7 @@ function onKeydown(event: KeyboardEvent): void {
         :style="{ left: at(index) }"
       />
     </div>
-    <div class="grid text-center text-[0.75rem]" :style="{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }">
+    <div class="grid text-center text-3sm" :style="{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }">
       <button
         v-for="(effort, i) in efforts"
         :key="effort"
@@ -135,6 +135,6 @@ function onKeydown(event: KeyboardEvent): void {
         {{ effortLabel(effort) }}
       </button>
     </div>
-    <p class="min-h-4 text-[0.75rem] text-muted-foreground">{{ description }}</p>
+    <p class="min-h-4 text-3sm text-muted-foreground">{{ description }}</p>
   </div>
 </template>

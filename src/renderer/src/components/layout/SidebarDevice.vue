@@ -64,7 +64,7 @@ function hide(): void {
               <HoverCardTrigger as-child>
                 <span class="flex min-w-0 items-center gap-1.5">
                   <DeviceIcon :kind="kind" :online="device.online" ring="ring-sidebar" class="size-3.5 text-muted-foreground" />
-                  <span class="truncate text-[0.8rem] font-medium">{{ device.name }}</span>
+                  <span class="truncate text-3sm font-medium">{{ device.name }}</span>
                   <span class="sr-only">{{ device.online ? 'Verbunden' : 'Nicht verbunden' }}</span>
                 </span>
               </HoverCardTrigger>

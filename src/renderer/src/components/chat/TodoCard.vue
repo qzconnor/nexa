@@ -14,14 +14,14 @@ const done = computed(() => props.item.entries.filter((e) => e.status === 'compl
 
 <template>
   <div :class="cn('rounded-xl border', compact ? 'bg-card/50 px-3 py-2 shadow-sm backdrop-blur-lg' : 'my-2 bg-card/60 px-4 py-3')">
-    <div class="mb-1.5 flex items-center gap-2 text-[0.82rem] font-medium">
+    <div class="mb-1.5 flex items-center gap-2 text-3sm font-medium">
       <ListChecksIcon class="size-3.5 text-muted-foreground" />
       Aufgaben
       <span class="font-normal text-muted-foreground tabular-nums">{{ done }}/{{ item.entries.length }}</span>
     </div>
-    <p v-if="item.explanation && !compact" class="mb-2 text-[0.82rem] text-muted-foreground">{{ item.explanation }}</p>
+    <p v-if="item.explanation && !compact" class="mb-2 text-3sm text-muted-foreground">{{ item.explanation }}</p>
     <ul class="flex flex-col gap-1">
-      <li v-for="(entry, i) in item.entries" :key="i" class="flex items-start gap-2 text-[0.85rem]">
+      <li v-for="(entry, i) in item.entries" :key="i" class="flex items-start gap-2 text-2sm">
         <span
           :class="
             cn(

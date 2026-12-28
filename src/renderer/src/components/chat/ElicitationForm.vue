@@ -57,7 +57,7 @@ const complete = computed(() => fields.value.every((f) => !f.required || (values
 
 <template>
   <div class="flex flex-col gap-3">
-    <p class="text-[0.88rem] whitespace-pre-wrap">{{ request.message }}</p>
+    <p class="text-2sm whitespace-pre-wrap">{{ request.message }}</p>
     <template v-if="request.url">
       <div class="flex flex-wrap items-center gap-2">
         <Button size="sm" @click="openPage">
@@ -71,8 +71,8 @@ const complete = computed(() => fields.value.every((f) => !f.required || (values
     </template>
     <form v-else class="flex flex-col gap-3" @submit.prevent="submit">
       <label v-for="field in fields" :key="field.key" class="flex flex-col gap-1">
-        <span class="text-[0.82rem] font-medium">{{ field.title }}<span v-if="field.required" class="text-destructive"> *</span></span>
-        <span v-if="field.description" class="text-[0.75rem] text-muted-foreground">{{ field.description }}</span>
+        <span class="text-3sm font-medium">{{ field.title }}<span v-if="field.required" class="text-destructive"> *</span></span>
+        <span v-if="field.description" class="text-3sm text-muted-foreground">{{ field.description }}</span>
         <Switch v-if="field.type === 'boolean'" :model-value="!!values[field.key]" @update:model-value="(v: boolean) => (values[field.key] = v)" />
         <Select v-else-if="field.type === 'enum'" v-model="values[field.key] as string">
           <SelectTrigger class="w-full bg-background/60" :aria-label="field.title"><SelectValue placeholder="Auswählen" /></SelectTrigger>

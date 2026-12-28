@@ -74,7 +74,7 @@ function pickModel(id: string): void {
 </script>
 
 <template>
-  <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-3 px-4 pt-1 pb-3.5 text-[0.82rem]">
+  <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-3 px-4 pt-1 pb-3.5 text-3sm">
     <span class="text-muted-foreground">Modell</span>
     <div class="flex min-w-0 items-center gap-2">
       <DropdownMenu @update:open="openModels">
@@ -178,7 +178,7 @@ function pickModel(id: string): void {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <span class="text-[0.75rem] text-muted-foreground">{{ PERMISSION_MODES[mode].description }}</span>
+      <span class="text-3sm text-muted-foreground">{{ PERMISSION_MODES[mode].description }}</span>
     </div>
   </div>
 </template>

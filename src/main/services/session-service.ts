@@ -41,6 +41,7 @@ import type { McpAppRef, McpAppToolResult } from '@shared/mcp-apps'
 import { nexaCategoryOn, nexaToolOn } from '@shared/nexa-tools'
 import { enabledProviders, PROVIDERS, supportedMode } from '@shared/providers'
 import { redactSecrets } from '@shared/redact'
+import { cleanBookmarks } from '@shared/bookmarks'
 import { cleanTags } from '@shared/session-tags'
 import { wslLocation } from '@shared/wsl'
 import { plainOutput } from '@shared/terminal'
@@ -2625,6 +2626,11 @@ export class SessionService extends TypedEmitter<Events> {
       const tags = cleanTags(patch.tags)
       if (tags.length) meta.tags = tags
       else delete meta.tags
+    }
+    if (Array.isArray(patch.bookmarks)) {
+      const bookmarks = cleanBookmarks(patch.bookmarks)
+      if (bookmarks.length) meta.bookmarks = bookmarks
+      else delete meta.bookmarks
     }
     if (Array.isArray(patch.dirs)) {
       const dirs = newDirs

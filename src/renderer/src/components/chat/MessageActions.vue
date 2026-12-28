@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { CheckIcon, CopyIcon, EllipsisIcon, TextQuoteIcon } from '@lucide/vue'
-import { onBeforeUnmount, ref } from 'vue'
+import { BookmarkIcon, CheckIcon, CopyIcon, EllipsisIcon, TextQuoteIcon } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import type { Bookmark } from '@shared/bookmarks'
 import { buttonVariants } from '@/components/ui/button'
+import { useBookmarks } from '@/composables/useBookmarks'
 import { quoteMarkdown } from '@/lib/chat-menu'
 import { cn } from '@/lib/utils'
 import { useComposerStore } from '@/stores/composer'
@@ -18,6 +20,8 @@ const props = defineProps<{
   quoteInto?: string
   /** „…“ for the menu around it: its way there for the keyboard, and for whoever doesn't think of a right-click. */
   more?: boolean
+  /** The bookmark the message would be; without one it can't be marked. */
+  bookmark?: Bookmark
 }>()
 defineSlots<{ default?(): unknown }>()
 
@@ -25,6 +29,8 @@ defineSlots<{ default?(): unknown }>()
 const BUTTON = cn(buttonVariants({ variant: 'ghost', size: 'icon-xs' }))
 
 const composer = useComposerStore()
+const bookmarks = useBookmarks()
+const marked = computed(() => !!props.bookmark && !!bookmarks?.has(props.bookmark.itemId))
 const copied = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 async function copy(): Promise<void> {
@@ -58,6 +64,18 @@ function openMenu(event: MouseEvent): void {
     </button>
     <button v-if="quoteInto && text.trim()" type="button" data-slot="button" :class="BUTTON" aria-label="Zitieren" v-tooltip="'Ins Eingabefeld zitieren'" @click="quote">
       <TextQuoteIcon />
+    </button>
+    <button
+      v-if="bookmark && bookmarks?.enabled"
+      type="button"
+      data-slot="button"
+      :class="BUTTON"
+      aria-label="Lesezeichen"
+      :aria-pressed="marked"
+      v-tooltip="marked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen'"
+      @click="bookmarks.toggle(bookmark)"
+    >
+      <BookmarkIcon :class="marked ? 'fill-primary text-primary' : undefined" />
     </button>
     <slot />
     <button v-if="more" type="button" data-slot="button" :class="BUTTON" aria-label="Weitere Aktionen" aria-haspopup="menu" v-tooltip="'Weitere Aktionen'" @click="openMenu">

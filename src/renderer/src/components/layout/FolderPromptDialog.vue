@@ -110,20 +110,20 @@ function onKeydown(event: KeyboardEvent): void {
       <p v-else-if="failed" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ failed }}</p>
       <div v-else-if="info" class="flex flex-col gap-3">
         <div>
-          <div class="text-[0.8rem] font-medium">Ordner</div>
-          <div class="mt-0.5 font-mono text-[0.78rem] break-all text-muted-foreground">{{ info.path }}</div>
+          <div class="text-3sm font-medium">Ordner</div>
+          <div class="mt-0.5 font-mono text-3sm break-all text-muted-foreground">{{ info.path }}</div>
         </div>
         <div class="flex flex-col gap-1.5">
-          <label for="folder-prompt" class="text-[0.8rem] font-medium">Prompt</label>
+          <label for="folder-prompt" class="text-3sm font-medium">Prompt</label>
           <Textarea
             id="folder-prompt"
             data-markdown
             v-model="text"
-            class="max-h-[50vh] min-h-36 font-mono text-[0.82rem]"
+            class="max-h-[50vh] min-h-36 font-mono text-3sm"
             placeholder="z. B. Nutze nur Open-Source-Bibliotheken."
             @keydown="onKeydown"
           />
-          <p class="text-[0.75rem] text-muted-foreground">
+          <p class="text-3sm text-muted-foreground">
             Steht als <code class="font-mono">{{ info.file }}</code> im Ordner.
           </p>
         </div>

@@ -67,7 +67,7 @@ async function startAll(): Promise<void> {
         <PlayIcon v-else />
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="truncate">{{ startCommandLabel(c) }}</span>
-          <span v-if="c.name" class="truncate font-mono text-[0.72rem] text-muted-foreground">{{ c.command }}</span>
+          <span v-if="c.name" class="truncate font-mono text-2xs text-muted-foreground">{{ c.command }}</span>
         </span>
         <span
           v-if="status(c) && STATE[status(c)!]"

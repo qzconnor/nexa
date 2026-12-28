@@ -237,7 +237,7 @@ async function submit(): Promise<void> {
                 :aria-invalid="!!secretError || undefined"
               />
               <InputGroupAddon align="inline-end">
-                <InputGroupButton size="icon-xs" :aria-label="showSecret ? 'Verbergen' : 'Anzeigen'" @click="showSecret = !showSecret">
+                <InputGroupButton size="icon-xs" :aria-label="showSecret ? 'Verbergen' : 'Anzeigen'" v-tooltip="showSecret ? 'Verbergen' : 'Anzeigen'" @click="showSecret = !showSecret">
                   <EyeOffIcon v-if="showSecret" />
                   <EyeIcon v-else />
                 </InputGroupButton>

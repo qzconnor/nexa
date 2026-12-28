@@ -118,14 +118,14 @@ function drop(event: DragEvent): void {
         @click="ui.pinnedOpen = !ui.pinnedOpen"
       >
         <PinIcon class="size-3 shrink-0 text-muted-foreground" />
-        <span class="truncate text-[0.72rem] font-medium tracking-wide text-muted-foreground uppercase">Angeheftet</span>
+        <span class="truncate text-2xs font-medium tracking-wide text-muted-foreground uppercase">Angeheftet</span>
         <ChevronRightIcon
           :class="
             cn('size-3 shrink-0 text-muted-foreground transition-[transform,opacity]', ui.pinnedOpen && 'rotate-90 opacity-0 group-hover/pinned:opacity-100')
           "
         />
       </button>
-      <span class="mr-1.5 text-[0.7rem] text-muted-foreground/70 tabular-nums">{{ rows.length }}</span>
+      <span class="mr-1.5 text-2xs text-muted-foreground tabular-nums">{{ rows.length }}</span>
     </div>
     <div v-if="ui.pinnedOpen" ref="list" class="flex flex-col gap-px" @dragleave="leave" @drop="drop">
       <div

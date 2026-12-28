@@ -411,12 +411,12 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
               data-list-row
               :aria-expanded="sectionOpen(group.section)"
               class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              :title="group.section.path"
+              v-tooltip="group.section.path"
               @click="toggleSection(group.section)"
             >
-              <span class="shrink-0 truncate text-[0.72rem] font-medium tracking-wide text-muted-foreground uppercase">{{ group.section.name }}</span>
+              <span class="shrink-0 truncate text-2xs font-medium tracking-wide text-muted-foreground uppercase">{{ group.section.name }}</span>
               <!-- Cut at the start: the end of a path tells it apart. -->
-              <span v-if="parentOf(group.section)" class="min-w-0 truncate text-[0.7rem] text-muted-foreground/70" dir="rtl">
+              <span v-if="parentOf(group.section)" class="min-w-0 truncate text-2xs text-muted-foreground" dir="rtl">
                 <bdi dir="ltr">{{ parentOf(group.section) }}</bdi>
               </span>
               <ChevronRightIcon
@@ -429,7 +429,7 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
               />
             </button>
             <SidebarGroupState v-if="!sectionOpen(group.section)" :chats="group.chats" class="mr-1" />
-            <span v-if="group.count" class="text-[0.7rem] text-muted-foreground/70 tabular-nums">{{ group.count }}</span>
+            <span v-if="group.count" class="text-2xs text-muted-foreground tabular-nums">{{ group.count }}</span>
             <Button
               v-if="!device"
               variant="ghost"
@@ -461,7 +461,7 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
           <ContextMenuItem @select="newSection(group.section)"><PlusIcon /> Neuer Trenner</ContextMenuItem>
           <template v-if="group.section.id !== DEFAULT_SECTION_ID">
             <ContextMenuSeparator />
-            <ContextMenuItem class="text-destructive" @select="removeSection(group.section)"><Trash2Icon /> Trenner entfernen</ContextMenuItem>
+            <ContextMenuItem variant="destructive" @select="removeSection(group.section)"><Trash2Icon /> Trenner entfernen</ContextMenuItem>
           </template>
         </ContextMenuContent>
       </ContextMenu>

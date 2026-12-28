@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MonitorIcon, TriangleAlertIcon } from '@lucide/vue'
+import { FolderIcon, MonitorIcon, TriangleAlertIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import type { PermissionMode, ProviderId } from '@shared/chat'
 import { PROVIDERS, supportedMode } from '@shared/providers'
@@ -10,9 +10,14 @@ import Composer from '@/components/chat/Composer.vue'
 import EnvironmentPicker from '@/components/common/EnvironmentPicker.vue'
 import ProjectPicker from '@/components/common/ProjectPicker.vue'
 import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { attempt } from '@/lib/errors'
-import { andList } from '@/lib/format'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
+import { cn } from '@/lib/utils'
+import { andList, formatAge } from '@/lib/format'
+import { recentProjects } from '@/lib/recent-projects'
+import { useClock } from '@/composables/useClock'
 import { provideProjectPath } from '@/composables/useProjectPath'
 import { useAccountsStore } from '@/stores/accounts'
 import { useComposerStore } from '@/stores/composer'
@@ -143,6 +148,29 @@ watch(picked, (p) => {
 })
 const openingEnvironment = ref(false)
 
+const { keysOf } = useShortcutKeys()
+/** What isn't to be seen on the page: the searches and the commands of the composer. */
+const hints = computed(() =>
+  [
+    { keys: keysOf('chats'), label: 'Chats suchen' },
+    { keys: keysOf('commands'), label: 'Befehle' },
+    { keys: '/', label: 'Skills und Vorlagen' },
+    { keys: '@', label: 'Dateien' },
+    { keys: '!', label: 'Shell' },
+  ].filter((hint) => hint.keys),
+)
+
+const RECENT_PROJECTS = 6
+const now = useClock(60_000)
+/** The projects worked in last, to pick with one click; the one picked is among them and marked. */
+const recent = computed(() =>
+  recentProjects(
+    projects.projects.filter((p) => inEnvironment(p.path)),
+    sessions.metas,
+    RECENT_PROJECTS,
+  ),
+)
+
 /** Another environment: its first project, or the folder dialog in it when it has none yet. */
 async function pickEnvironment(distro: string | null): Promise<void> {
   environment.value = distro
@@ -219,6 +247,13 @@ async function start(first: (id: string) => Promise<unknown>, failed: string): P
   }
 }
 
+const composerRef = ref<InstanceType<typeof Composer> | null>(null)
+/** A click picks the project; the next thing is the prompt. */
+function pickRecent(id: string): void {
+  ui.homeProjectId = id
+  composerRef.value?.focus()
+}
+
 /** The start page's draft, per device whose start page it is. */
 const draftKey = computed(() => (device ? `home:${device}` : 'home'))
 
@@ -238,7 +273,7 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+  <div data-drop-zone class="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
     <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-8 px-6 py-10">
       <div class="flex flex-col items-center gap-3 text-center">
         <AppLogo class="size-12" />
@@ -262,6 +297,7 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
           <Spinner v-if="starting || openingEnvironment" class="size-4 text-muted-foreground" />
         </div>
         <Composer
+          ref="composerRef"
           :provider="provider"
           :account="account"
           :model="model"
@@ -293,6 +329,35 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
           </template>
         </div>
       </div>
+
+      <!-- With one project there is nothing to pick. -->
+      <section v-if="recent.length > 1" aria-labelledby="recent-projects" class="flex flex-col gap-2">
+        <h2 id="recent-projects" class="text-xs font-medium text-muted-foreground">Zuletzt genutzte Projekte</h2>
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">
+          <button
+            v-for="r in recent"
+            :key="r.project.id"
+            type="button"
+            :aria-pressed="r.project.id === project?.id"
+            v-tooltip.bottom="r.project.path"
+            :class="
+              cn(
+                'flex min-w-0 items-center gap-2 rounded-lg border bg-card/40 px-3 py-2 text-left text-2sm transition-colors outline-none hover:bg-card focus-visible:ring-3 focus-visible:ring-ring/50',
+                r.project.id === project?.id && 'border-primary/50 bg-primary/5',
+              )
+            "
+            @click="pickRecent(r.project.id)"
+          >
+            <FolderIcon :class="cn('size-3.5 shrink-0 text-muted-foreground', r.project.id === project?.id && 'text-primary')" />
+            <span class="min-w-0 flex-1 truncate font-medium">{{ r.project.name }}</span>
+            <span class="shrink-0 text-2xs text-muted-foreground tabular-nums">{{ formatAge(r.usedAt, now) }}</span>
+          </button>
+        </div>
+      </section>
+
+      <p class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-3sm text-muted-foreground">
+        <span v-for="hint in hints" :key="hint.label" class="flex items-center gap-1.5"><Kbd>{{ hint.keys }}</Kbd> {{ hint.label }}</span>
+      </p>
     </div>
   </div>
 </template>

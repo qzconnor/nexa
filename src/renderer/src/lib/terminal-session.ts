@@ -3,6 +3,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { useSettingsStore } from '@/stores/settings'
 import { terminalKey } from './terminal-keys'
 
 /** How a terminal looks: the theme's palette and the code font of the settings. */
@@ -146,7 +147,7 @@ export class TerminalSession {
   }
 
   private onKey(event: KeyboardEvent): boolean {
-    const action = terminalKey(event, this.term.hasSelection())
+    const action = terminalKey(event, this.term.hasSelection(), useSettingsStore(null).settings.shortcuts)
     if (!action) return true
     if (action === 'copy') {
       event.preventDefault()

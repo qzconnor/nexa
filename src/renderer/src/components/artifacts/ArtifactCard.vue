@@ -99,13 +99,13 @@ const audience = computed(() => (props.artifact.audience ? AUDIENCES[props.artif
       <div v-if="artifact.kind === 'document' || artifact.pinned" class="absolute top-2 left-2 flex items-center gap-1">
         <span
           v-if="artifact.pinned"
-          class="flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-[0.7rem] font-medium backdrop-blur"
+          class="flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-2xs font-medium backdrop-blur"
           v-tooltip="'Auf claude.ai angepinnt'"
         >
           <PinIcon class="size-3" />
           Angepinnt
         </span>
-        <span v-if="artifact.kind === 'document'" class="flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-[0.7rem] font-medium backdrop-blur">
+        <span v-if="artifact.kind === 'document'" class="flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-2xs font-medium backdrop-blur">
           <FileTextIcon class="size-3" />
           Dokument
         </span>
@@ -115,7 +115,7 @@ const audience = computed(() => (props.artifact.audience ? AUDIENCES[props.artif
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="Aktionen"
+            aria-label="Aktionen" v-tooltip="'Aktionen'"
             class="absolute top-2 right-2 z-10 bg-background/85 text-muted-foreground opacity-0 backdrop-blur group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-background data-[state=open]:opacity-100"
           >
             <EllipsisIcon />
@@ -147,7 +147,7 @@ const audience = computed(() => (props.artifact.audience ? AUDIENCES[props.artif
 
     <div class="flex min-w-0 items-center gap-2 px-3.5 py-3">
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 class="truncate text-sm leading-5 font-medium" :title="artifact.description ?? artifact.title">
+        <h3 class="truncate text-sm leading-5 font-medium" v-tooltip="artifact.description ?? artifact.title">
           <!-- Covers the whole card: a click anywhere opens it, the buttons lie above it. -->
           <button type="button" data-open class="cursor-pointer text-left outline-none after:absolute after:inset-0 after:content-['']" @click="emit('open')">
             {{ artifact.title }}

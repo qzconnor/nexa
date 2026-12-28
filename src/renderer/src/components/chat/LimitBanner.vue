@@ -148,7 +148,7 @@ async function continueWith(accountId: string): Promise<void> {
   <div v-if="resume || atLimit" class="frost-backing pointer-events-auto mb-2 rounded-xl" role="status">
     <div
       :class="
-        cn('rounded-xl border px-3 py-1.5 text-[0.8rem] leading-snug', resume ? 'border-primary/30 bg-primary/10' : 'border-warning/30 bg-warning/10')
+        cn('rounded-xl border px-3 py-1.5 text-3sm leading-snug', resume ? 'border-primary/30 bg-primary/10' : 'border-warning/30 bg-warning/10')
       "
     >
       <div class="flex items-center gap-2">

@@ -1,6 +1,9 @@
 import type { ChatItem, ContextUsage, PermissionMode, ProviderId, SessionRuntime } from './chat'
 import type { WorktreeBaseChoice } from './files'
+import type { Bookmark } from './bookmarks'
+import type { PromptTemplate } from './prompt-templates'
 import type { SyncSettings } from './remote-sync'
+import type { ShortcutSettings } from './shortcuts'
 
 export type { DeepPartial } from './utils'
 
@@ -143,6 +146,8 @@ export interface ChatSettings {
    * chat switches to them at once.
    */
   keepLoginsFresh: boolean
+  /** The user's prompt templates (shared/prompt-templates.ts), in the order they made them. */
+  templates: PromptTemplate[]
 }
 
 export type UserShell = 'powershell' | 'gitbash' | 'cmd'
@@ -287,6 +292,8 @@ export interface AppSettings {
     /** The first start's setup (which CLIs to use) is through; until then it takes the start page's place. */
     done: boolean
   }
+  /** The user's own keys for the app's shortcuts. */
+  shortcuts: ShortcutSettings
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -343,9 +350,9 @@ export interface CommandOption {
   aliases?: string[]
   /**
    * A prompt of an MCP server, a skill (Codex), a command or skill of Claude Code, or a command Nexa
-   * runs itself (renderer `lib/chat-commands.ts`).
+   * runs itself (renderer `lib/chat-commands.ts`), or a prompt template of the user.
    */
-  kind: 'mcp' | 'skill' | 'command' | 'app'
+  kind: 'mcp' | 'skill' | 'command' | 'app' | 'template'
   /** What goes into the prompt: `/name` for Claude Code, `$name` for a skill of Codex. */
   insert: string
   /** Codex: the skill's file, sent with the prompt that names it. */
@@ -623,6 +630,8 @@ export interface SessionMeta {
   archived?: boolean
   /** The user's tags (shared/session-tags.ts); missing: none. */
   tags?: string[]
+  /** Messages the user marked (shared/bookmarks.ts), the oldest first; missing: none. */
+  bookmarks?: Bookmark[]
   /** First words of the last prompt or answer, for the sidebar. */
   preview?: string
   /**
@@ -723,6 +732,8 @@ export interface SessionUpdateInput {
   archived?: boolean
   /** The chat's tags (all of them; empty: none). */
   tags?: string[]
+  /** Its bookmarks (all of them; empty: none). */
+  bookmarks?: Bookmark[]
   /** The folders added to the chat (all of them; empty: none). */
   dirs?: string[]
 }

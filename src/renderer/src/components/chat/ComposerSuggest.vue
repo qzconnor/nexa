@@ -36,12 +36,12 @@ function keyOf(item: Suggestion): string {
   return item.type === 'chat' ? `chat:${item.chat.id}` : item.path
 }
 
-const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
+const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill', template: 'Vorlage' }
 </script>
 
 <template>
   <div class="overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg shadow-black/15" @mousedown.prevent>
-    <div class="flex items-center gap-2 px-3 pt-2 pb-1 text-[0.72rem] text-muted-foreground">
+    <div class="flex items-center gap-2 px-3 pt-2 pb-1 text-2xs text-muted-foreground">
       <span class="font-medium">{{ TITLES[kind] }}</span>
       <Spinner v-if="loading" class="size-3" />
       <span class="ml-auto flex items-center gap-1">
@@ -49,7 +49,7 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
       </span>
     </div>
     <div ref="list" role="listbox" :aria-label="TITLES[kind]" class="max-h-72 overflow-y-auto px-1 pb-1">
-      <div v-if="!items.length" class="px-2 py-2 text-[0.82rem] text-muted-foreground">
+      <div v-if="!items.length" class="px-2 py-2 text-3sm text-muted-foreground">
         {{ loading ? 'Wird geladen …' : EMPTY[kind] }}
       </div>
       <div
@@ -60,7 +60,7 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
         :data-index="index"
         :class="
           cn(
-            'flex min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-[0.85rem]',
+            'flex min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-2sm',
             index === active ? 'bg-accent text-accent-foreground' : 'text-foreground/90',
           )
         "
@@ -69,9 +69,9 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
       >
         <template v-if="item.type === 'command'">
           <span class="max-w-[50%] shrink-0 truncate font-medium">{{ item.option.insert }}</span>
-          <span v-if="item.option.argumentHint" class="max-w-[25%] shrink-0 truncate text-[0.78rem] text-muted-foreground">{{ item.option.argumentHint }}</span>
-          <span class="min-w-0 flex-1 truncate text-[0.8rem] text-muted-foreground">{{ item.option.description }}</span>
-          <span v-if="BADGES[item.option.kind]" class="shrink-0 rounded border px-1 text-[0.68rem] text-muted-foreground">
+          <span v-if="item.option.argumentHint" class="max-w-[25%] shrink-0 truncate text-3sm text-muted-foreground">{{ item.option.argumentHint }}</span>
+          <span class="min-w-0 flex-1 truncate text-3sm text-muted-foreground">{{ item.option.description }}</span>
+          <span v-if="BADGES[item.option.kind]" class="shrink-0 rounded border px-1 text-2xs text-muted-foreground">
             {{ BADGES[item.option.kind] }}
           </span>
         </template>
@@ -79,7 +79,7 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
           <ProviderIcon :provider="item.chat.provider" class="size-3.5 shrink-0" />
           <span class="min-w-0 truncate">
             <span class="font-medium">{{ item.chat.title }}</span>
-            <span v-if="item.chat.project" class="ml-2 text-[0.78rem] text-muted-foreground">{{ item.chat.project }}</span>
+            <span v-if="item.chat.project" class="ml-2 text-3sm text-muted-foreground">{{ item.chat.project }}</span>
           </span>
         </template>
         <template v-else>
@@ -89,7 +89,7 @@ const BADGES: Partial<Record<string, string>> = { mcp: 'MCP', skill: 'Skill' }
           />
           <span class="min-w-0 truncate">
             <span class="font-medium">{{ baseName(item.path) }}{{ item.dir ? '/' : '' }}</span>
-            <span v-if="parentPath(item.path)" class="ml-2 text-[0.78rem] text-muted-foreground">{{ parentPath(item.path) }}</span>
+            <span v-if="parentPath(item.path)" class="ml-2 text-3sm text-muted-foreground">{{ parentPath(item.path) }}</span>
           </span>
         </template>
       </div>

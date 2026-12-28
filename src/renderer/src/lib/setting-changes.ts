@@ -1,14 +1,17 @@
 import { PROVIDER_IDS, type ProviderId } from '@shared/chat'
 import { nexaToolLabel } from '@shared/nexa-tools'
+import type { PromptTemplate } from '@shared/prompt-templates'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
 import { SYNC_GROUPS } from '@shared/remote-sync'
 import type { SettingChange, SettingsFileTheme, SettingsImportPreview, SkippedSetting } from '@shared/settings-transfer'
+import { chordLabel } from '@shared/chord'
+import { CUSTOM_SHORTCUTS, SHORTCUT_OFF, SHORTCUTS } from '@shared/shortcuts'
 import { languageName } from '@shared/spellcheck'
 import { VOICE_LANGUAGES } from '@shared/voice'
 import { formatArgs } from './args'
 import { effortLabel } from './effort'
 import { formatActivityTime } from './file-tree'
-import { settingsIndex, type SettingsAnchor, type SettingsEntry } from './settings-index'
+import { settingsIndex, shortcutAnchor, type SettingsAnchor, type SettingsEntry } from './settings-index'
 
 /**
  * Names and values of the settings as the settings dialog shows them, for the import's list of
@@ -59,12 +62,14 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'chat.releaseIdleMinutes': { anchor: 'chat.releaseIdleMinutes', label: 'CLI nach Ruhe beenden' },
   'chat.shell': { anchor: 'chat.shell' },
   'chat.shellContinues': { anchor: 'chat.shellContinues' },
+  'chat.templates': { anchor: 'chat.templates' },
   'chat.voiceMicrophone': { anchor: 'chat.voiceMicrophone', label: 'Mikrofon der Spracheingabe' },
   'chat.voiceLanguage': { anchor: 'chat.voiceLanguage', label: 'Sprache der Spracheingabe' },
   'chat.voiceAutoStop': { anchor: 'chat.voiceAutoStop', label: 'Spracheingabe automatisch beenden' },
   'chat.voiceAutoSend': { anchor: 'chat.voiceAutoSend', label: 'Diktat automatisch abschicken' },
   'chat.voiceAccount': { anchor: 'chat.voiceAccount', label: 'Account der Spracheingabe' },
   'chat.deleteCliConversations': { anchor: 'chat.deleteCliConversations' },
+  ...Object.fromEntries(CUSTOM_SHORTCUTS.map((id) => [`shortcuts.${id}`, { anchor: shortcutAnchor(id), label: `Kürzel: ${SHORTCUTS[id].label}` }])),
   'tools.renderTools': { anchor: 'tools.render' },
   'tools.browserTools': { anchor: 'tools.browser' },
   'tools.noClaudeInChrome': { anchor: 'tools.noClaudeInChrome' },
@@ -206,6 +211,7 @@ const EMPTY: Record<string, string> = {
   'chat.voiceAccount': 'Automatisch',
   'chat.continuePrompt': '„Mach weiter“',
   'tools.disabled': 'keine',
+  'chat.templates': 'keine',
 }
 const PROVIDER_EMPTY: Record<string, string> = {
   path: 'Im PATH suchen',
@@ -227,6 +233,7 @@ export function settingValueText(path: string, value: unknown, names: ValueNames
   if ((path.startsWith('defaults.accounts.') || path === 'chat.voiceAccount') && typeof value === 'string' && value) {
     return names.account(value) ?? 'Account, den es hier nicht gibt'
   }
+  if (section === 'shortcuts' && typeof value === 'string') return value === '' ? 'Standard' : value === SHORTCUT_OFF ? 'Aus' : chordLabel(value)
   const choice = CHOICES[path]?.[String(value)]
   if (choice) return choice
   if (value === '' || (Array.isArray(value) && value.length === 0)) {
@@ -255,6 +262,7 @@ export function settingValueText(path: string, value: unknown, names: ValueNames
     }
   }
   if (path === 'chat.spellcheckLanguages' && Array.isArray(value)) return value.map((code) => languageName(String(code))).join(', ')
+  if (path === 'chat.templates' && Array.isArray(value)) return value.map((template: PromptTemplate) => `/${template.name}`).join(', ')
   if (path === 'tools.disabled' && Array.isArray(value)) return value.map((name) => nexaToolLabel(String(name))).join(', ')
   if (Array.isArray(value)) return formatArgs(value.map(String))
   if (path === 'chat.continuePrompt' && typeof value === 'string') return `„${value}“`

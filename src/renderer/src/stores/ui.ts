@@ -1,7 +1,8 @@
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { SettingsImportPreview } from '@shared/settings-transfer'
+import type { PromptTemplate } from '@shared/prompt-templates'
 import type { ThemeContent } from '@shared/themes/types'
 import type { PromptTarget } from '@shared/types'
 import { isChatWindow } from '@/lib/chat-window'
@@ -20,13 +21,18 @@ export type SettingsSection =
   | 'providers'
   | 'cliConfig'
   | 'chat'
+  | 'shortcuts'
   | 'tools'
   | 'notifications'
   | 'devices'
   | 'api'
   | 'updates'
   | 'about'
-export type SidebarFilter = 'all' | 'live'
+/** The chats by project, only those that run, or all of them by time in place of the projects. */
+export type SidebarFilter = 'all' | 'live' | 'recent'
+const SIDEBAR_FILTERS: readonly SidebarFilter[] = ['all', 'live', 'recent']
+/** Narrower than this, a sidebar beside the page would leave it too little room. */
+const NARROW_WINDOW = '(max-width: 999px)'
 /** The quick open's modes by what the query starts with: chats (nothing), commands (`>`), help (`?`). */
 export type PalettePrefix = '' | '>' | '?'
 
@@ -90,6 +96,17 @@ function remember(key: string, value: string): void {
 export const useUiStore = defineStore('ui', () => {
   const view = ref<MainView>('home')
   const sidebarOpen = ref(stored('nexa.sidebar', 'open') === 'open')
+  /**
+   * In a narrow window the sidebar is its strip, and opens over the page (`sidebarOverlay`). What the
+   * user chose for a wide one (`sidebarOpen`) stays, and counts again once there is room.
+   */
+  const narrow = useMediaQuery(NARROW_WINDOW)
+  const sidebarOverlay = ref(false)
+  watch(narrow, () => (sidebarOverlay.value = false))
+  /** Wide beside the page. */
+  const sidebarDocked = computed(() => !narrow.value && sidebarOpen.value)
+  /** Its chats are in sight, beside the page or over it. */
+  const sidebarShown = computed(() => (narrow.value ? sidebarOverlay.value : sidebarOpen.value))
   /** The sidebar as wide as the user dragged it (px); null: as the stylesheet has it. */
   const sidebarWidth = ref(parseSidebarWidth(stored('nexa.sidebarWidth', '')))
   watch(sidebarWidth, (width) => remember('nexa.sidebarWidth', width === null ? '' : String(width)))
@@ -144,8 +161,8 @@ export const useUiStore = defineStore('ui', () => {
   /** The pinned chats on top of the sidebar; they are there to be seen, so open until folded. */
   const pinnedOpen = ref(stored<'open' | 'folded'>('nexa.pinned', 'open') === 'open')
   watch(pinnedOpen, (open) => remember('nexa.pinned', open ? 'open' : 'folded'))
-  /** Which chats the projects in the sidebar show: all, or those that run (`live`, lib/chat-state.ts). */
-  const sidebarFilter = ref<SidebarFilter>(stored<SidebarFilter>('nexa.sidebarFilter', 'all') === 'live' ? 'live' : 'all')
+  /** Which chats the sidebar shows: all in their projects, those that run (`live`, lib/chat-state.ts), or by time. */
+  const sidebarFilter = ref<SidebarFilter>(SIDEBAR_FILTERS.find((filter) => filter === stored('nexa.sidebarFilter', 'all')) ?? 'all')
   /** Only the chats with this tag (shared/session-tags.ts) in the projects of the sidebar; null: all. */
   const sidebarTag = ref<string | null>(stored('nexa.sidebarTag', '') || null)
   /**
@@ -227,6 +244,10 @@ export const useUiStore = defineStore('ui', () => {
   const themeEditorRequest = ref<ThemeEditorRequest | null>(null)
 
   function toggleSidebar(): void {
+    if (narrow.value) {
+      sidebarOverlay.value = !sidebarOverlay.value
+      return
+    }
     sidebarOpen.value = !sidebarOpen.value
     remember('nexa.sidebar', sidebarOpen.value ? 'open' : 'closed')
   }
@@ -278,6 +299,9 @@ export const useUiStore = defineStore('ui', () => {
 
   /** The dialog for clearing up chats, with the project it starts with (null: all); undefined: closed. */
   const cleanupProject = ref<string | null | undefined>(undefined)
+
+  /** The prompt template the dialog edits (`edit`: its name now, null for a new one), with what its fields start with; null: closed. */
+  const templateRequest = ref<{ edit: string | null; template: Partial<PromptTemplate> } | null>(null)
 
   /** The project whose start commands the dialog edits; null: closed. */
   const startCommandsProject = ref<string | null>(null)
@@ -332,6 +356,9 @@ export const useUiStore = defineStore('ui', () => {
   return {
     view,
     sidebarOpen,
+    sidebarOverlay,
+    sidebarDocked,
+    sidebarShown,
     sidebarWidth,
     sidebarStyle,
     quietShown,
@@ -376,6 +403,7 @@ export const useUiStore = defineStore('ui', () => {
     promptTarget,
     cleanupProject,
     startCommandsProject,
+    templateRequest,
     worktreeRequest,
     settingsImport,
     confirmState,

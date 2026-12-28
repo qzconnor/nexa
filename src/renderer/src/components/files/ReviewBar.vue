@@ -101,7 +101,7 @@ function discard() {
               <span class="flex min-w-0 gap-1 text-xs" v-tooltip="comment.path">
                 <span class="shrink-0 font-medium">{{ baseName(comment.path) }}</span>
                 <span class="shrink-0 text-muted-foreground">· {{ refLabel(comment.ref) }}</span>
-                <span v-if="parentPath(comment.path)" class="min-w-0 truncate text-muted-foreground/70">· {{ parentPath(comment.path) }}</span>
+                <span v-if="parentPath(comment.path)" class="min-w-0 truncate text-muted-foreground">· {{ parentPath(comment.path) }}</span>
               </span>
               <span class="line-clamp-2 text-xs break-words whitespace-pre-line text-muted-foreground">{{ comment.text }}</span>
             </button>
@@ -130,7 +130,7 @@ function discard() {
       </Button>
       <DropdownMenu v-if="targets.length > 1">
         <DropdownMenuTrigger as-child>
-          <Button size="sm" class="border-l border-primary-foreground/20 px-1.5" aria-label="Chat wählen">
+          <Button size="sm" class="border-l border-primary-foreground/20 px-1.5" aria-label="Chat wählen" v-tooltip="'Chat wählen'">
             <ChevronDownIcon />
           </Button>
         </DropdownMenuTrigger>

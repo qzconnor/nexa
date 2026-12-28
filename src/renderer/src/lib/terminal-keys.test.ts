@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ShortcutKey } from '@shared/browser'
+import { defaultSettings } from '@shared/defaults'
 import { terminalKey } from './terminal-keys'
 
 const key = (k: string, mods: Partial<ShortcutKey> = {}, code = ''): ShortcutKey => ({
@@ -29,6 +30,13 @@ describe('terminalKey', () => {
     expect(terminalKey(key('Tab'), false)).toBe('app')
     expect(terminalKey(key('P', { shiftKey: true }), false)).toBe('app')
     expect(terminalKey(key('ö', {}, 'Semicolon'), false)).toBe('app')
+  })
+
+  it("leaves the user's own keys to the window, their old ones to the shell", () => {
+    const own = { ...defaultSettings().shortcuts, sidebar: 'Ctrl+K', terminal: 'Alt+T' }
+    expect(terminalKey(key('k'), false, own)).toBe('app')
+    expect(terminalKey(key('t', { ctrlKey: false, altKey: true }), false, own)).toBe('app')
+    expect(terminalKey(key('ö', {}, 'Semicolon'), false, own)).toBeNull()
   })
 
   it('sends everything else to the shell', () => {

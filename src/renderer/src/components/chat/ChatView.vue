@@ -15,9 +15,9 @@ import { useElementSize, useEventListener } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { computed, nextTick, ref, watch } from 'vue'
 import { PROVIDER_IDS, type AgentItem, type ChatItem, type TodoItem } from '@shared/chat'
+import { MAX_BOOKMARKS, type Bookmark } from '@shared/bookmarks'
 import type { ChatChanges } from '@shared/checkpoints'
 import type { FileTouchKind } from '@shared/files'
-import { SHORTCUTS } from '@shared/shortcuts'
 import type { SessionUpdateInput } from '@shared/types'
 import { PROVIDERS } from '@shared/providers'
 import BrowserFind from '@/components/browser/BrowserFind.vue'
@@ -44,10 +44,12 @@ import { chatMenu, type ChatAction } from '@/lib/chat-menu'
 import { isChatWindow } from '@/lib/chat-window'
 import { attempt } from '@/lib/errors'
 import { andList, formatDuration } from '@/lib/format'
+import { fitPanels, MIN_CHAT_WIDTH } from '@/lib/panel-fit'
 import { runErrorToShow } from '@/lib/run-error'
 import { glideTo } from '@/lib/scroll-jump'
 import { dockShells } from '@/lib/shells'
 import { TOUCH_RANK } from '@/lib/file-tree'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
 import { useBrowsersStore } from '@/stores/browsers'
@@ -67,10 +69,12 @@ import ChatSkeleton from './ChatSkeleton.vue'
 import ChatStatusDialog from './ChatStatusDialog.vue'
 import PromptChangesDialog from './PromptChangesDialog.vue'
 import PromptJumpMenu from './PromptJumpMenu.vue'
+import { provideBookmarks } from '@/composables/useBookmarks'
 import { provideChatChanges } from '@/composables/useChatChanges'
 import Composer from './Composer.vue'
 import LimitBanner from './LimitBanner.vue'
 import MessageList from './MessageList.vue'
+import RunErrorCard from './RunErrorCard.vue'
 import ShellDock from './ShellDock.vue'
 import SideQuestions from './SideQuestions.vue'
 import StartCommandsMenu from './StartCommandsMenu.vue'
@@ -161,7 +165,27 @@ const TOUCH_HINT: Record<FileTouchKind, string> = {
 }
 /** The tree takes at most a share of the chat's area, so the chat keeps room. */
 const treeMax = computed(() => Math.max(180, Math.round(areaWidth.value * MAX_TREE_SHARE)))
-const treeWidth = computed(() => Math.min(fileTree.width, treeMax.value))
+/** The browser shows only with a tab, as BrowserPanel has it. */
+const browserOpen = computed(() => !!meta.value && !device && browsers.isOpen(meta.value.id) && browsers.tabsOf(meta.value.id).length > 0)
+const terminalShown = computed(() => !device && terminalOpen.value)
+/** The panels' widths, all of them together: the chat keeps its room, whatever is open beside it. */
+const fit = computed(() =>
+  fitPanels(areaWidth.value, {
+    tree: treeShown.value ? Math.min(fileTree.width, treeMax.value) : 0,
+    terminal: terminalShown.value ? terminals.width : 0,
+    browser: browserOpen.value ? browsers.width : 0,
+  }),
+)
+/** How wide each may be dragged: up to the chat's room and the other panel's. */
+const sideRoom = computed(() => areaWidth.value - MIN_CHAT_WIDTH - fit.value.tree)
+const terminalMax = computed(() => sideRoom.value - (fit.value.stacked ? 0 : fit.value.browser))
+const browserMax = computed(() => sideRoom.value - (fit.value.stacked ? 0 : fit.value.terminal))
+/** A drag starts from the widths shown: those saved may be larger, and the other panel would move along. */
+function holdWidths(): void {
+  if (fit.value.stacked) return
+  if (terminalShown.value) terminals.setWidth(fit.value.terminal)
+  if (browserOpen.value) browsers.setWidth(fit.value.browser)
+}
 const diff = computed(() => {
   const file = fileTree.diffOf(meta.value?.id)
   // A diff of another folder (the chat moved to another project) isn't this chat's any more.
@@ -177,9 +201,10 @@ watch(
   { immediate: true },
 )
 
+const { keysOf, withKeys, pressed } = useShortcutKeys()
 // Ctrl+Shift+E shows or hides the files, as the Explorer of VS Code does.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'e') {
+  if (!event.defaultPrevented && pressed(event, 'files')) {
     event.preventDefault()
     // Without a folder there is nothing to show; the panel would stay hidden yet count as open.
     if (treeTarget.value) fileTree.toggle(treeTarget.value.id)
@@ -479,6 +504,33 @@ provideChatChanges({
   },
 })
 
+// ── Bookmarks: kept with the chat, set at its messages, listed in the header (PromptJumpMenu) ──
+
+/** The same set while the marks are the same, however often the chat's meta comes anew: every message reads it. */
+const bookmarkIds = computed<ReadonlySet<string>>((before) => {
+  const ids = (meta.value?.bookmarks ?? []).map((b) => b.itemId)
+  return before && before.size === ids.length && ids.every((id) => before.has(id)) ? before : new Set(ids)
+})
+
+function saveBookmarks(change: (list: Bookmark[]) => Bookmark[]): void {
+  const current = meta.value
+  if (!current) return
+  const bookmarks = change((current.bookmarks ?? []).map((b) => ({ ...b })))
+  void attempt(() => sessions.update(current.id, { bookmarks }), 'Lesezeichen nicht gespeichert')
+}
+
+provideBookmarks({
+  get enabled() {
+    return canPrompt.value
+  },
+  has: (itemId) => bookmarkIds.value.has(itemId),
+  toggle: (bookmark) => {
+    if (bookmarkIds.value.has(bookmark.itemId)) return saveBookmarks((list) => list.filter((b) => b.itemId !== bookmark.itemId))
+    if (bookmarkIds.value.size >= MAX_BOOKMARKS) return void toast(`Mehr als ${MAX_BOOKMARKS} Lesezeichen gehen in einem Chat nicht`)
+    saveBookmarks((list) => [...list, { ...bookmark }])
+  },
+})
+
 const commands = useChatCommands({ meta, items, cwd, composer, startRename: () => void startRename(), showStatus: () => (statusOpen.value = true), showChanges: () => openChanges() })
 
 function runCommand(input: { command: AppCommand; args: string }): void {
@@ -621,7 +673,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   // Taken by what has the keyboard (the browser's page search, a dialog's own), or the chat is covered.
   if (event.defaultPrevented || diff.value || (event.target instanceof Element && event.target.closest('[role=dialog]'))) return
   const ctrl = event.ctrlKey || event.metaKey
-  if (ctrl && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+  if (pressed(event, 'find')) {
     event.preventDefault()
     openFind()
   } else if (event.key === 'F3' && !ctrl && !event.altKey) {
@@ -680,6 +732,12 @@ async function jumpToPrompt(id: string): Promise<void> {
   }
   const target = await list.value?.reveal(id)
   const el = viewport.value
+  // Its prompt was edited or it went with one that was: a bookmark to nothing goes too.
+  if (!target && meta.value?.id === sessionId && bookmarkIds.value.has(id)) {
+    toast('Diese Nachricht gibt es nicht mehr', { description: 'Ihr Lesezeichen ist entfernt.' })
+    if (canPrompt.value) saveBookmarks((bookmarks) => bookmarks.filter((b) => b.itemId !== id))
+    return
+  }
   if (!target || !el || meta.value?.id !== sessionId) return
   // Not pulled back down by an answer that streams meanwhile.
   atBottom.value = false
@@ -696,9 +754,9 @@ async function jumpToPrompt(id: string): Promise<void> {
       :max-width="treeMax"
       :current="diff?.path || null"
       class="relative shrink-0"
-      :style="{ width: `${treeWidth}px` }"
+      :style="{ width: `${fit.tree}px` }"
     />
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div data-drop-zone class="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <!-- Header -->
       <div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         <Button
@@ -711,7 +769,7 @@ async function jumpToPrompt(id: string): Promise<void> {
           :aria-pressed="treeShown"
           :disabled="!treeTarget"
           v-tooltip="
-            `${treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen'} (${SHORTCUTS.files.keys})${treeActivity ? `\n${TOUCH_HINT[treeActivity]}` : ''}`
+            `${withKeys(treeShown ? 'Dateien ausblenden' : 'Dateien und Aktivität zeigen', 'files')}${treeActivity ? `\n${TOUCH_HINT[treeActivity]}` : ''}`
           "
           @click="fileTree.toggle(meta.id)"
         >
@@ -733,7 +791,6 @@ async function jumpToPrompt(id: string): Promise<void> {
           <button
             type="button"
             class="min-w-0 shrink truncate text-muted-foreground transition-colors hover:text-foreground"
-            :title="meta.title"
             v-tooltip="'Zurück zum Hauptchat'"
             @click="ui.agentId = null"
           >
@@ -758,13 +815,13 @@ async function jumpToPrompt(id: string): Promise<void> {
         <button v-else type="button" class="min-w-0 truncate text-sm font-medium" v-tooltip.bottom="`${meta.title}\nDoppelklick zum Umbenennen`" @dblclick="startRename">
           {{ meta.title }}
         </button>
-        <span v-if="deviceName" class="flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[0.72rem] text-muted-foreground" v-tooltip="'Der Chat läuft auf diesem Gerät'">
+        <span v-if="deviceName" class="flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground" v-tooltip="'Der Chat läuft auf diesem Gerät'">
           <MonitorIcon class="size-3" />
           {{ deviceName }}
         </span>
         <div class="ml-auto flex shrink-0 items-center gap-1">
           <StartCommandsMenu v-if="project && !device" :project-id="project.id" />
-          <PromptJumpMenu :items="items" :here="promptInView" @jump="jumpToPrompt" />
+          <PromptJumpMenu :items="items" :session-id="meta.id" :here="promptInView" @jump="jumpToPrompt" />
           <Button
             v-if="!device"
             variant="ghost"
@@ -773,7 +830,7 @@ async function jumpToPrompt(id: string): Promise<void> {
             :aria-label="terminalOpen ? 'Terminal ausblenden' : 'Terminal öffnen'"
             :aria-pressed="terminalOpen"
             :disabled="!project"
-            v-tooltip.bottom="`${terminalOpen ? 'Terminal ausblenden' : 'Terminal im Ordner des Chats'} (${SHORTCUTS.terminal.keys})`"
+            v-tooltip.bottom="withKeys(terminalOpen ? 'Terminal ausblenden' : 'Terminal im Ordner des Chats', 'terminal')"
             @click="terminals.toggle(meta.id)"
           >
             <TerminalIcon />
@@ -800,7 +857,7 @@ async function jumpToPrompt(id: string): Promise<void> {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="icon-sm" aria-label="Mehr">
+              <Button variant="ghost" size="icon-sm" aria-label="Mehr" v-tooltip="'Mehr'">
                 <MoreHorizontalIcon />
               </Button>
             </DropdownMenuTrigger>
@@ -836,22 +893,22 @@ async function jumpToPrompt(id: string): Promise<void> {
               />
             </template>
             <!-- Last, right above the composer: what is happening now stays where the eye rests, queued prompts or not. -->
-            <div v-if="working" class="flex items-center gap-2 py-2 text-[0.85rem] text-muted-foreground">
+            <div v-if="working" class="flex items-center gap-2 py-2 text-2sm text-muted-foreground">
               <Spinner class="size-3.5 text-primary" />
               <span class="text-shimmer text-shimmer-accent">{{ working }}</span>
               <span v-if="elapsed" class="tabular-nums opacity-70">{{ elapsed }}</span>
             </div>
-            <div v-if="runError && !viewed" class="my-2 rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">
-              <p class="selectable">{{ runError }}</p>
-              <!-- The way on: the CLI anew, or what the settings say is wrong with it (this device's only). -->
-              <div class="mt-2 flex flex-wrap gap-1.5">
-                <Button variant="outline" size="xs" :disabled="restarting" @click="restart">
-                  <RotateCwIcon data-icon="inline-start" :class="cn(restarting && 'animate-spin')" />
-                  Chat neu starten
-                </Button>
-                <Button v-if="!device" variant="ghost" size="xs" @click="ui.openSettings('providers')">Einstellungen › CLIs</Button>
-              </div>
-            </div>
+            <!-- What the settings say is wrong with a CLI is this device's only. -->
+            <RunErrorCard
+              v-if="runError && !viewed"
+              :key="runError"
+              :error="runError"
+              :provider="meta.provider"
+              :restarting="restarting"
+              :settings="!device"
+              @restart="restart"
+              @settings="ui.openSettings('providers')"
+            />
           </div>
         </div>
         <!-- The search in the chat, in its corner as in a browser (clear of the scroll bar). -->
@@ -881,15 +938,15 @@ async function jumpToPrompt(id: string): Promise<void> {
               Neuer Chat mit {{ PROVIDERS[meta.provider].name }}
               <template v-if="project">in <span class="font-medium text-foreground">{{ project.name }}</span></template>
             </p>
-            <ul class="mt-4 flex flex-col gap-2 text-[0.8rem] text-muted-foreground">
+            <ul class="mt-4 flex flex-col gap-2 text-3sm text-muted-foreground">
               <li>
                 <template v-if="enterSends"><Kbd>Enter</Kbd> sendet, <Kbd>Umschalt</Kbd> + <Kbd>Enter</Kbd> beginnt eine neue Zeile</template>
                 <template v-else><Kbd>Strg</Kbd> + <Kbd>Enter</Kbd> sendet</template>
               </li>
-              <li>Bilder einfügen oder ins Feld ziehen hängt sie an</li>
+              <li>Bilder einfügen oder in den Chat ziehen hängt sie an</li>
               <li v-if="deviceName">Der Chat läuft auf {{ deviceName }}</li>
-              <li v-if="treeTarget && !device">Dateien aus dem Baum ins Feld ziehen erwähnt sie · <Kbd>Strg</Kbd> + <Kbd>Umschalt</Kbd> + <Kbd>E</Kbd></li>
-              <li v-else-if="treeTarget">Die Dateien des Chats zeigt <Kbd>Strg</Kbd> + <Kbd>Umschalt</Kbd> + <Kbd>E</Kbd></li>
+              <li v-if="treeTarget && !device">Dateien aus dem Baum in den Chat ziehen erwähnt sie<template v-if="keysOf('files')"> · <Kbd>{{ keysOf('files') }}</Kbd></template></li>
+              <li v-else-if="treeTarget && keysOf('files')">Die Dateien des Chats zeigt <Kbd>{{ keysOf('files') }}</Kbd></li>
             </ul>
           </div>
         </div>
@@ -900,7 +957,7 @@ async function jumpToPrompt(id: string): Promise<void> {
             size="icon-sm"
             class="absolute left-[calc(50%-5px)] -translate-x-1/2 rounded-full bg-popover/80 shadow-md backdrop-blur-md"
             :style="{ bottom: `${dockHeight + 10}px` }"
-            aria-label="Nach unten"
+            aria-label="Nach unten" v-tooltip="'Nach unten'"
             @click="scrollToBottom(true)"
           >
             <ArrowDownIcon />
@@ -961,7 +1018,7 @@ async function jumpToPrompt(id: string): Promise<void> {
             </Transition>
           </div>
           <div v-if="runtime.openElsewhere" class="frost-backing pointer-events-auto mb-2 rounded-xl" role="status">
-            <div class="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-[0.8rem] leading-snug">
+            <div class="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-3sm leading-snug">
               <TriangleAlertIcon class="mt-px size-3.5 shrink-0 text-warning" />
               <p>
                 <span class="font-medium">Auch in {{ runtime.openElsewhere.where }} offen.</span>
@@ -1023,10 +1080,11 @@ async function jumpToPrompt(id: string): Promise<void> {
         </div>
       </div>
     </div>
-    <template v-if="!device">
-      <TerminalPanel :session-id="meta.id" />
-      <BrowserPanel :session-id="meta.id" />
-    </template>
+    <!-- Without room for both side by side, the terminal stands above the browser in one column. -->
+    <div v-if="!device" :class="fit.stacked ? 'flex h-full shrink-0 flex-col border-l' : 'contents'" :style="fit.stacked ? { width: `${fit.browser}px` } : undefined">
+      <TerminalPanel :session-id="meta.id" :width="fit.terminal" :max="terminalMax" :stacked="fit.stacked" @resize-start="holdWidths" />
+      <BrowserPanel :session-id="meta.id" :width="fit.browser" :max="browserMax" :stacked="fit.stacked" @resize-start="holdWidths" />
+    </div>
     <ChatStatusDialog v-model:open="statusOpen" :meta="meta" :runtime="runtime" :cwd="cwd" />
     <PromptChangesDialog
       v-model:open="changesOpen"

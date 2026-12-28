@@ -43,7 +43,6 @@ import {
 } from '@lucide/vue'
 import { computed } from 'vue'
 import { PROVIDERS } from '@shared/providers'
-import { SHORTCUTS } from '@shared/shortcuts'
 import { startCommandLabel } from '@shared/start-commands'
 import type { SessionUpdateInput, StartCommand } from '@shared/types'
 import AccountDot from '@/components/accounts/AccountDot.vue'
@@ -70,6 +69,7 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useStartCommandsStore } from '@/stores/start-commands'
 import { useTerminalsStore } from '@/stores/terminals'
+import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { useUiStore } from '@/stores/ui'
 import PaletteInput from './PaletteInput.vue'
 
@@ -84,6 +84,7 @@ const providers = useProvidersStore()
 const sessions = useSessionsStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const { keysOf } = useShortcutKeys()
 const startCommands = useStartCommandsStore()
 const terminals = useTerminalsStore()
 const scheduled = useScheduledStore()
@@ -216,7 +217,7 @@ const switchChoices = computed(() => {
 
 <template>
   <Command class="rounded-none! p-0">
-    <PaletteInput v-model="query" placeholder="Befehl eingeben…" :hint="SHORTCUTS.commands.keys" />
+    <PaletteInput v-model="query" placeholder="Befehl eingeben …" :hint="keysOf('commands')" />
     <CommandList class="max-h-[min(30rem,calc(80vh-6rem))] p-1.5">
       <CommandEmpty>Kein Befehl passt.</CommandEmpty>
 
@@ -224,7 +225,7 @@ const switchChoices = computed(() => {
         <CommandItem value="new-chat" filter-text="Neuer Chat Startseite" @select="run(() => chat.newChat())">
           <SquarePenIcon />
           Neuer Chat
-          <CommandShortcut>{{ SHORTCUTS.newChat.keys }}</CommandShortcut>
+          <CommandShortcut>{{ keysOf('newChat') }}</CommandShortcut>
         </CommandItem>
         <CommandItem
           v-if="worktreeRequest"
@@ -247,7 +248,7 @@ const switchChoices = computed(() => {
         >
           <HandIcon />
           Zum Chat, der auf dich wartet
-          <CommandShortcut>{{ SHORTCUTS.nextWaiting.keys }}</CommandShortcut>
+          <CommandShortcut>{{ keysOf('nextWaiting') }}</CommandShortcut>
         </CommandItem>
         <CommandItem value="artifacts" filter-text="Artefakte Seiten Dokumente claude.ai veröffentlicht Artifact" @select="run(() => (ui.view = 'artifacts'))">
           <ShapesIcon />
@@ -267,15 +268,15 @@ const switchChoices = computed(() => {
           @select="run(newTask, true)"
         >
           <CalendarPlusIcon />
-          Neue geplante Aufgabe…
+          Neue geplante Aufgabe …
         </CommandItem>
         <CommandItem value="add-project" filter-text="Projekt hinzufügen Ordner öffnen anlegen" @select="run(addProject)">
           <FolderPlusIcon />
-          Projekt hinzufügen…
+          Projekt hinzufügen …
         </CommandItem>
         <CommandItem value="new-section" filter-text="Neuer Trenner Abschnitt Gruppe Workspace Seitenleiste" @select="run(newSection, true)">
           <SeparatorHorizontalIcon />
-          Neuer Trenner…
+          Neuer Trenner …
         </CommandItem>
         <CommandItem
           value="cleanup-chats"
@@ -283,7 +284,7 @@ const switchChoices = computed(() => {
           @select="run(() => (ui.cleanupProject = null), true)"
         >
           <BrushCleaningIcon />
-          Chats aufräumen…
+          Chats aufräumen …
         </CommandItem>
         <CommandItem
           value="import-cli-sessions"
@@ -291,12 +292,12 @@ const switchChoices = computed(() => {
           @select="run(() => ui.openSettings('accounts', 'accounts.cliImport'), true)"
         >
           <HistoryIcon />
-          Sessions der CLIs übernehmen…
+          Sessions der CLIs übernehmen …
         </CommandItem>
         <CommandItem value="toggle-sidebar" filter-text="Seitenleiste ein- ausklappen ausblenden Sidebar Symbolleiste Projekte" @select="run(() => ui.toggleSidebar())">
           <PanelLeftIcon />
-          {{ ui.sidebarOpen ? 'Seitenleiste einklappen' : 'Seitenleiste ausklappen' }}
-          <CommandShortcut>{{ SHORTCUTS.sidebar.keys }}</CommandShortcut>
+          {{ ui.sidebarShown ? 'Seitenleiste einklappen' : 'Seitenleiste ausklappen' }}
+          <CommandShortcut>{{ keysOf('sidebar') }}</CommandShortcut>
         </CommandItem>
         <CommandItem value="refresh-usage" filter-text="Usage aktualisieren Limits Verbrauch CLIs neu suchen" @select="run(() => providers.refresh())">
           <RefreshCwIcon />
@@ -305,7 +306,7 @@ const switchChoices = computed(() => {
         <CommandItem value="settings" filter-text="Einstellungen öffnen Optionen" @select="run(() => ui.openSettings(), true)">
           <SettingsIcon />
           Einstellungen
-          <CommandShortcut>{{ SHORTCUTS.settings.keys }}</CommandShortcut>
+          <CommandShortcut>{{ keysOf('settings') }}</CommandShortcut>
         </CommandItem>
         <CommandItem
           value="settings-export"
@@ -313,7 +314,7 @@ const switchChoices = computed(() => {
           @select="run(transfer.exportSettings)"
         >
           <FileOutputIcon />
-          Einstellungen exportieren…
+          Einstellungen exportieren …
         </CommandItem>
         <CommandItem
           value="settings-import"
@@ -321,7 +322,7 @@ const switchChoices = computed(() => {
           @select="run(transfer.importSettings, true)"
         >
           <FileInputIcon />
-          Einstellungen importieren…
+          Einstellungen importieren …
         </CommandItem>
         <CommandItem value="updates" filter-text="Updates und Versionshinweise neue Version Changelog" @select="run(() => ui.openSettings('updates'), true)">
           <SparklesIcon />
@@ -342,7 +343,7 @@ const switchChoices = computed(() => {
         <CommandGroup :heading="`Chat „${meta.title}“`">
           <CommandItem value="chat-rename" filter-text="Chat umbenennen Name Titel" @select="run(() => chat.rename(meta!), true)">
             <PencilIcon />
-            Chat umbenennen…
+            Chat umbenennen …
           </CommandItem>
           <CommandItem
             v-if="ui.view === 'chat'"
@@ -352,7 +353,7 @@ const switchChoices = computed(() => {
           >
             <SearchIcon />
             Im Chat suchen
-            <CommandShortcut>{{ SHORTCUTS.find.keys }}</CommandShortcut>
+            <CommandShortcut>{{ keysOf('find') }}</CommandShortcut>
           </CommandItem>
           <CommandItem
             v-if="ui.view === 'chat'"
@@ -362,7 +363,7 @@ const switchChoices = computed(() => {
           >
             <TerminalIcon />
             {{ terminals.isOpen(meta.id) ? 'Terminal ausblenden' : 'Terminal öffnen' }}
-            <CommandShortcut>{{ SHORTCUTS.terminal.keys }}</CommandShortcut>
+            <CommandShortcut>{{ keysOf('terminal') }}</CommandShortcut>
           </CommandItem>
           <CommandItem value="chat-pin" filter-text="Chat anheften lösen oben halten" @select="run(() => update({ pinned: !meta!.pinned }))">
             <PinOffIcon v-if="meta.pinned" />
@@ -375,7 +376,7 @@ const switchChoices = computed(() => {
             @select="run(() => (ui.tagsRequest = { device: null, id: meta!.id }), true)"
           >
             <TagIcon />
-            Schlagwörter bearbeiten…
+            Schlagwörter bearbeiten …
           </CommandItem>
           <CommandItem value="chat-archive" filter-text="Chat archivieren wiederherstellen Archiv" @select="run(() => chat.runMenu(meta!, 'archive'))">
             <ArchiveRestoreIcon v-if="meta.archived" />
@@ -467,7 +468,7 @@ const switchChoices = computed(() => {
             @select="run(editStartCommands, true)"
           >
             <SquareTerminalIcon />
-            Startbefehle bearbeiten…
+            Startbefehle bearbeiten …
           </CommandItem>
         </CommandGroup>
       </template>
@@ -500,7 +501,7 @@ const switchChoices = computed(() => {
         >
           <FolderIcon />
           <span class="min-w-0 truncate">Neuer Chat in {{ choice.project.name }}</span>
-          <span v-if="choice.deviceName" class="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground" :title="`Auf ${choice.deviceName}`">
+          <span v-if="choice.deviceName" class="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground" v-tooltip="`Auf ${choice.deviceName}`">
             <MonitorIcon class="size-3" />
             <span class="truncate">{{ choice.deviceName }}</span>
           </span>

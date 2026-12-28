@@ -92,7 +92,7 @@ async function remove(): Promise<void> {
   if (await removal.remove(picked.value)) ui.cleanupProject = undefined
 }
 
-const selectClass = 'h-8 min-w-0 flex-1 bg-background/60 text-[0.8rem]'
+const selectClass = 'h-8 min-w-0 flex-1 bg-background/60 text-3sm'
 </script>
 
 <template>
@@ -152,13 +152,13 @@ const selectClass = 'h-8 min-w-0 flex-1 bg-background/60 text-[0.8rem]'
       </div>
 
       <div class="flex min-h-0 flex-1 flex-col rounded-lg border">
-        <label class="flex items-center gap-2.5 border-b px-3 py-2 text-[0.8rem] text-muted-foreground">
+        <label class="flex items-center gap-2.5 border-b px-3 py-2 text-3sm text-muted-foreground">
           <Checkbox :model-value="allPicked" :disabled="!shown.length" aria-label="Alle auswählen" @update:model-value="(v) => toggleAll(v === true)" />
           <span class="flex-1">{{ shown.length === 1 ? '1 Chat' : `${shown.length} Chats` }}</span>
           <Spinner v-if="!sizes" class="size-3.5" />
         </label>
         <div class="min-h-24 flex-1 overflow-y-auto">
-          <p v-if="!shown.length" class="px-3 py-8 text-center text-[0.8rem] text-muted-foreground">Keine Chats, auf die das zutrifft.</p>
+          <p v-if="!shown.length" class="px-3 py-8 text-center text-3sm text-muted-foreground">Keine Chats, auf die das zutrifft.</p>
           <label
             v-for="meta in shown"
             :key="meta.id"
@@ -166,14 +166,14 @@ const selectClass = 'h-8 min-w-0 flex-1 bg-background/60 text-[0.8rem]'
           >
             <Checkbox :model-value="selected.has(meta.id)" @update:model-value="(v) => toggle(meta.id, v === true)" />
             <span class="flex min-w-0 flex-1 flex-col">
-              <span class="flex items-center gap-1.5 truncate text-[0.85rem]">
+              <span class="flex items-center gap-1.5 truncate text-2sm">
                 <PinIcon v-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" aria-label="Angeheftet" />
                 <ArchiveIcon v-if="meta.archived" class="size-3 shrink-0 text-muted-foreground" aria-label="Archiviert" />
                 <span class="truncate">{{ meta.title }}</span>
               </span>
-              <span class="truncate text-[0.72rem] text-muted-foreground">{{ projectName(meta.projectId) }} · {{ formatAge(meta.updatedAt, now) }}</span>
+              <span class="truncate text-2xs text-muted-foreground">{{ projectName(meta.projectId) }} · {{ formatAge(meta.updatedAt, now) }}</span>
             </span>
-            <span class="shrink-0 text-[0.75rem] text-muted-foreground tabular-nums">
+            <span class="shrink-0 text-3sm text-muted-foreground tabular-nums">
               {{ sizes ? formatBytes(sizeOf(meta.id) ?? 0) : '…' }}
             </span>
           </label>
@@ -181,7 +181,7 @@ const selectClass = 'h-8 min-w-0 flex-1 bg-background/60 text-[0.8rem]'
       </div>
 
       <DialogFooter class="items-center">
-        <span v-if="picked.length" class="mr-auto text-[0.8rem] text-muted-foreground">
+        <span v-if="picked.length" class="mr-auto text-3sm text-muted-foreground">
           {{ picked.length === 1 ? '1 Chat' : `${picked.length} Chats` }} ausgewählt{{ sizes ? ` · ${formatBytes(pickedBytes)}` : '' }}
         </span>
         <Button variant="outline" @click="open = false">Abbrechen</Button>

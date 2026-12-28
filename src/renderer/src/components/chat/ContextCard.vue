@@ -131,11 +131,11 @@ const fileName = (path: string) => path.split(/[\\/]/).slice(-2).join('/')
     </HoverCardTrigger>
     <HoverCardContent side="top" align="end" class="w-80 p-3">
       <div class="flex items-baseline justify-between gap-3">
-        <span class="text-[0.8rem] font-medium">Kontext</span>
-        <span class="text-[0.75rem] text-muted-foreground tabular-nums">{{ formatCount(used) }} / {{ formatCount(max) }}</span>
+        <span class="text-3sm font-medium">Kontext</span>
+        <span class="text-3sm text-muted-foreground tabular-nums">{{ formatCount(used) }} / {{ formatCount(max) }}</span>
       </div>
-      <div class="mt-0.5 text-[0.8rem]">{{ Math.round(percent) }} % genutzt</div>
-      <p v-if="compacting" class="mt-1 text-[0.75rem] text-primary">Wird gerade zusammengefasst …</p>
+      <div class="mt-0.5 text-3sm">{{ Math.round(percent) }} % genutzt</div>
+      <p v-if="compacting" class="mt-1 text-3sm text-primary">Wird gerade zusammengefasst …</p>
 
       <!-- The parts side by side as they fill the window; the buffer for compacting at its end. -->
       <div class="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
@@ -147,7 +147,7 @@ const fileName = (path: string) => path.split(/[\\/]/).slice(-2).join('/')
         <div v-else class="h-full bg-primary" :style="{ width: `${Math.min(100, percent)}%` }" />
       </div>
 
-      <div v-if="detail" class="mt-3 flex max-h-[50vh] flex-col gap-0.5 overflow-y-auto text-[0.78rem]">
+      <div v-if="detail" class="mt-3 flex max-h-[50vh] flex-col gap-0.5 overflow-y-auto text-3sm">
         <div v-for="part in usedParts" :key="part.id" class="flex items-center gap-2">
           <span :class="cn('size-2 shrink-0 rounded-[3px]', colorOf(part))" />
           <span class="min-w-0 flex-1 truncate">{{ part.name }}</span>
@@ -187,25 +187,25 @@ const fileName = (path: string) => path.split(/[\\/]/).slice(-2).join('/')
             </button>
             <div v-if="openGroup === group.id" class="mb-1 ml-4.5 flex flex-col gap-0.5 text-muted-foreground">
               <div v-for="entry in group.entries" :key="entry.name" class="flex items-center gap-2">
-                <span class="min-w-0 flex-1 truncate" :title="entry.name">{{ group.id === 'memory' ? fileName(entry.name) : entry.name }}</span>
+                <span class="min-w-0 flex-1 truncate" v-tooltip="entry.name">{{ group.id === 'memory' ? fileName(entry.name) : entry.name }}</span>
                 <span v-if="entry.count !== undefined" class="tabular-nums" v-tooltip="'Werkzeuge im Kontext / insgesamt'">{{ entry.loaded ?? 0 }}/{{ entry.count }}</span>
                 <span class="w-14 text-right tabular-nums">{{ formatTokens(entry.tokens) }}</span>
               </div>
             </div>
           </div>
         </template>
-        <p v-if="detail.compactAt" class="mt-2 text-[0.72rem] text-muted-foreground">
+        <p v-if="detail.compactAt" class="mt-2 text-2xs text-muted-foreground">
           Zusammengefasst wird ab {{ formatCount(detail.compactAt) }} Tokens.
         </p>
       </div>
       <div v-else-if="loading" class="mt-3 flex flex-col gap-2">
         <Skeleton v-for="n in 5" :key="n" class="h-3" :style="{ width: `${90 - n * 9}%` }" />
       </div>
-      <p v-else-if="none" class="mt-3 text-[0.75rem] text-muted-foreground">
+      <p v-else-if="none" class="mt-3 text-3sm text-muted-foreground">
         <template v-if="provider === 'claude'">Die Aufschlüsselung gibt es, solange {{ PROVIDERS.claude.name }} für diesen Chat läuft.</template>
         <template v-else>{{ PROVIDERS[provider].name }} nennt nur die Summe, keine Aufschlüsselung.</template>
       </p>
-      <p v-if="busy && detail" class="mt-2 text-[0.72rem] text-muted-foreground">Stand der letzten Antwort; während der Agent arbeitet, wächst der Kontext.</p>
+      <p v-if="busy && detail" class="mt-2 text-2xs text-muted-foreground">Stand der letzten Antwort; während der Agent arbeitet, wächst der Kontext.</p>
     </HoverCardContent>
   </HoverCard>
 </template>

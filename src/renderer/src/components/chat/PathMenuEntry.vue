@@ -29,13 +29,13 @@ const showItem = (path: string) => void attempt(() => window.api.app.showItem(pa
 
 <template>
   <ContextMenuSub>
-    <ContextMenuSubTrigger :title="path.gone ? `${full} (nicht mehr vorhanden)` : full">
+    <ContextMenuSubTrigger v-tooltip="path.gone ? `${full} (nicht mehr vorhanden)` : full">
       <component :is="icon.icon" :class="cn('size-4', icon.class, path.gone && 'opacity-50')" />
-      <span :class="cn('truncate font-mono text-[0.78rem]', path.where ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1', path.gone && 'text-muted-foreground')">{{
+      <span :class="cn('truncate font-mono text-3sm', path.where ? 'max-w-[60%] shrink-0' : 'min-w-0 flex-1', path.gone && 'text-muted-foreground')">{{
         path.name
       }}</span>
-      <span v-if="path.gone" class="shrink-0 rounded bg-muted px-1 text-[0.65rem] text-muted-foreground">fehlt</span>
-      <span v-if="path.where" class="min-w-0 flex-1 truncate font-mono text-[0.7rem] text-muted-foreground">{{ path.where }}</span>
+      <span v-if="path.gone" class="shrink-0 rounded bg-muted px-1 text-2xs text-muted-foreground">fehlt</span>
+      <span v-if="path.where" class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">{{ path.where }}</span>
     </ContextMenuSubTrigger>
     <ContextMenuSubContent class="w-max max-w-80 min-w-56">
       <template v-if="path.kind && path.absolute">
@@ -45,8 +45,8 @@ const showItem = (path: string) => void attempt(() => window.api.app.showItem(pa
         <ContextMenuSeparator />
       </template>
       <template v-else-if="path.gone">
-        <ContextMenuLabel class="px-2 text-[0.7rem] font-normal">Nicht mehr vorhanden</ContextMenuLabel>
-        <ContextMenuItem v-if="path.nearest" :title="path.nearest" @select="openFolder(path.nearest)">
+        <ContextMenuLabel class="px-2 text-2xs font-normal">Nicht mehr vorhanden</ContextMenuLabel>
+        <ContextMenuItem v-if="path.nearest" v-tooltip="path.nearest" @select="openFolder(path.nearest)">
           <FolderOpenIcon /> <span class="truncate">Ordner „{{ nearestName }}“ öffnen</span>
         </ContextMenuItem>
         <ContextMenuSeparator />

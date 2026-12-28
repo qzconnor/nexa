@@ -1,5 +1,6 @@
 import { NEXA_TOOL_CATEGORIES, type NexaToolCategoryId } from '@shared/nexa-tools'
 import { SYNC_GROUPS } from '@shared/remote-sync'
+import { SHORTCUTS, type CustomShortcut } from '@shared/shortcuts'
 import type { SettingsSection } from '@/stores/ui'
 import { containsTerms, searchText } from './search'
 
@@ -63,6 +64,8 @@ function toolFields(category: NexaToolCategoryId) {
     ),
   )
 }
+
+const KEY_WORDS = 'Tastatur Tasten Shortcut Hotkey Kürzel Tastenkombination belegen ändern anpassen'
 
 const TREE = [
   {
@@ -378,6 +381,7 @@ const TREE = [
           { id: 'chat.shellContinues', label: 'Nach „!“ weitermachen', keywords: 'Ausrufezeichen Befehl Shell-Modus Ausgabe Agent fortsetzen automatisch hab ich erledigt' },
         ],
       },
+      { id: 'chat.templates', title: 'Prompt-Vorlagen', keywords: 'Vorlage Template Textbaustein Snippet Befehl Slash Platzhalter eigene Befehle speichern' },
       {
         id: 'chat.voice',
         title: 'Spracheingabe',
@@ -403,6 +407,45 @@ const TREE = [
           { id: 'chat.cleanup', label: 'Chats aufräumen', keywords: 'alte große mehrere löschen Filter Alter Größe Speicherplatz' },
         ],
       },
+    ],
+  },
+  {
+    tab: 'shortcuts',
+    label: 'Tastenkürzel',
+    sections: [
+      {
+        id: 'shortcuts.chats',
+        title: 'Chats',
+        keywords: KEY_WORDS,
+        fields: [
+          { id: 'shortcuts.newChat', label: SHORTCUTS.newChat.label },
+          { id: 'shortcuts.nextChat', label: SHORTCUTS.nextChat.label },
+          { id: 'shortcuts.previousChat', label: SHORTCUTS.previousChat.label },
+          { id: 'shortcuts.nextWaiting', label: SHORTCUTS.nextWaiting.label, keywords: 'Posteingang Frage Freigabe' },
+          { id: 'shortcuts.chats.search', label: SHORTCUTS.chats.label },
+        ],
+      },
+      {
+        id: 'shortcuts.window',
+        title: 'Fenster',
+        keywords: KEY_WORDS,
+        fields: [
+          { id: 'shortcuts.commands', label: SHORTCUTS.commands.label, keywords: 'Palette' },
+          { id: 'shortcuts.settings', label: SHORTCUTS.settings.label },
+          { id: 'shortcuts.sidebar', label: SHORTCUTS.sidebar.label },
+        ],
+      },
+      {
+        id: 'shortcuts.chat',
+        title: 'Im offenen Chat',
+        keywords: KEY_WORDS,
+        fields: [
+          { id: 'shortcuts.find', label: SHORTCUTS.find.label },
+          { id: 'shortcuts.files', label: SHORTCUTS.files.label },
+          { id: 'shortcuts.terminal', label: SHORTCUTS.terminal.label },
+        ],
+      },
+      { id: 'shortcuts.fixed', title: 'Fest', keywords: `${KEY_WORDS} Strg+1 F2 Entf Skalierung` },
     ],
   },
   {
@@ -642,3 +685,6 @@ export function matchSettings(entries: readonly SettingsEntry[], terms: string[]
   }
   return { ids, tabs }
 }
+
+/** The row of a shortcut; the card „Chats“ has the name the search of the chats would have. */
+export const shortcutAnchor = (id: CustomShortcut): SettingsAnchor => (id === 'chats' ? 'shortcuts.chats.search' : `shortcuts.${id}`)

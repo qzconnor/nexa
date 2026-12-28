@@ -166,7 +166,7 @@ async function save(): Promise<void> {
                   :maxlength="MAX_START_COMMAND_LENGTH"
                   :disabled="saving"
                   :aria-invalid="!!errorsOf(row).command || undefined"
-                  class="font-mono text-[0.82rem]"
+                  class="font-mono text-3sm"
                 />
                 <FieldError v-if="errorsOf(row).command">{{ errorsOf(row).command }}</FieldError>
               </div>
@@ -196,7 +196,7 @@ async function save(): Promise<void> {
                   autocomplete="off"
                   :disabled="saving"
                   :aria-invalid="!!errorsOf(row).dir || undefined"
-                  class="font-mono text-[0.82rem]"
+                  class="font-mono text-3sm"
                 />
                 <InputGroupAddon align="inline-end">
                   <InputGroupButton size="icon-xs" aria-label="Ordner wählen" v-tooltip="'Ordner wählen'" :disabled="saving" @click="pickDir(row)">
@@ -204,7 +204,7 @@ async function save(): Promise<void> {
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
-              <label class="flex shrink-0 items-center gap-2 text-[0.8rem]">
+              <label class="flex shrink-0 items-center gap-2 text-3sm">
                 <Switch v-model="row.autoStart" size="sm" :disabled="saving" />
                 Automatisch starten
               </label>
@@ -217,7 +217,7 @@ async function save(): Promise<void> {
           <PlusIcon data-icon="inline-start" />
           Startbefehl hinzufügen
         </Button>
-        <p class="text-[0.75rem] text-muted-foreground">
+        <p class="text-3sm text-muted-foreground">
           „Automatisch starten“: sobald nach dem Start von Nexa der erste Chat des Projekts aufgeht. Ein geänderter Befehl, der gerade läuft,
           gilt ab „Neu starten“; einen entfernten beendet Nexa.
         </p>

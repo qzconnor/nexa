@@ -19,6 +19,12 @@
   --font-heading: var(--font-sans);
   --font-mono: var(--code-font);
   --font-mono--font-feature-settings: var(--code-font-features);
+  /* The sizes between Tailwind's, all in `rem`: they follow the font size of the settings. Every other
+     size in the app is one of Tailwind's (a test checks there are no arbitrary ones). */
+  --text-2xs: 0.7rem;
+  --text-3sm: 0.78rem;
+  --text-2sm: 0.85rem;
+  --text-md: 0.95rem;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -398,6 +404,22 @@
   }
   to {
     box-shadow: 0 0 0 3px transparent;
+  }
+}
+/* An answer jumped to from a bookmark: as wide as the chat, so it only gets the ring and a tint. */
+[data-message][data-revealed] {
+  border-radius: 0.5rem;
+  animation: message-reveal 1.4s ease-out;
+}
+@keyframes message-reveal {
+  from,
+  40% {
+    background-color: color-mix(in oklab, var(--primary) 9%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--primary) 9%, transparent);
+  }
+  to {
+    background-color: transparent;
+    box-shadow: 0 0 0 6px transparent;
   }
 }
 @media (prefers-reduced-motion: reduce) {

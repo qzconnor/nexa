@@ -29,7 +29,7 @@ onBeforeUnmount(hideChatPreview)
     :aria-current="active ? 'page' : undefined"
     :class="
       cn(
-        'relative flex size-8 shrink-0 items-center justify-center rounded-lg text-[0.7rem] font-medium transition-colors hover:bg-sidebar-accent/60 hover:text-foreground',
+        'relative flex size-8 shrink-0 items-center justify-center rounded-lg text-2xs font-medium transition-colors hover:bg-sidebar-accent/60 hover:text-foreground',
         state || active ? 'text-foreground' : 'text-foreground/70',
         active && 'bg-sidebar-accent before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
       )

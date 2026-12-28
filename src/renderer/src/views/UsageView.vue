@@ -147,7 +147,7 @@ async function deleteView(): Promise<void> {
         <span v-if="store.editing" class="text-foreground">· Kacheln am Griff ziehen, an der Ecke unten rechts größer oder kleiner ziehen.</span>
         <span v-for="c in chips" :key="`${c.dimension}:${c.key}`" class="inline-flex h-6 items-center gap-1 rounded-full border bg-muted/50 pr-1 pl-2.5 text-foreground">
           <span class="max-w-56 truncate">{{ c.label }}</span>
-          <button type="button" class="flex size-4 items-center justify-center rounded-full hover:bg-muted" :aria-label="`${c.label} aus dem Filter nehmen`" @click="store.toggleFilter(c.dimension, c.key)">
+          <button type="button" class="flex size-4 items-center justify-center rounded-full hover:bg-muted" :aria-label="`${c.label} aus dem Filter nehmen`" v-tooltip="`${c.label} aus dem Filter nehmen`" @click="store.toggleFilter(c.dimension, c.key)">
             <XIcon class="size-3" />
           </button>
         </span>

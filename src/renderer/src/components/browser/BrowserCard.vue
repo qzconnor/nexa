@@ -164,8 +164,8 @@ function closeUse(): void {
         <BrowserFavicon v-if="tab && !remote" :tab-id="tab.id" class="size-4" />
         <GlobeIcon v-else class="size-4 text-muted-foreground" />
       </span>
-      <span class="min-w-0 truncate text-[0.86rem] font-medium">{{ tab?.title || 'Browser' }}</span>
-      <span v-if="address" class="min-w-0 truncate font-mono text-[0.74rem] text-muted-foreground" :title="tab?.url">{{ address }}</span>
+      <span class="min-w-0 truncate text-2sm font-medium">{{ tab?.title || 'Browser' }}</span>
+      <span v-if="address" class="min-w-0 truncate font-mono text-3sm text-muted-foreground" v-tooltip="tab?.url">{{ address }}</span>
       <!-- Another device's browser is used there, not here. -->
       <div v-if="tab && !remote" class="ml-auto flex shrink-0 items-center gap-0.5">
         <button
@@ -201,7 +201,7 @@ function closeUse(): void {
         draggable="false"
         :class="cn('size-full object-cover object-top transition select-none', (inUse || takenOver) && 'opacity-35 blur-[2px] grayscale')"
       />
-      <span v-else-if="!inUse && !takenOver" class="flex size-full flex-col items-center justify-center gap-2 px-4 text-center text-[0.82rem] text-balance text-muted-foreground">
+      <span v-else-if="!inUse && !takenOver" class="flex size-full flex-col items-center justify-center gap-2 px-4 text-center text-3sm text-balance text-muted-foreground">
         <GlobeIcon class="size-6 opacity-60" />
         <template v-if="remote && remote.checked && !remote.available">Die Seite zeigt Nexa auf „{{ deviceName }}“ erst nach einem Update.</template>
         <template v-else-if="!tab">Der Tab ist geschlossen.</template>
@@ -213,27 +213,27 @@ function closeUse(): void {
       <!-- Taken over at the other device: it sends no pictures until it is handed back. -->
       <div v-if="takenOver" class="absolute inset-0 flex items-center justify-center p-3">
         <div class="flex flex-col items-center gap-1.5 rounded-xl border bg-popover/90 px-4 py-3.5 text-center text-balance shadow-lg backdrop-blur-md">
-          <span class="flex items-center gap-2 text-[0.88rem] font-medium">
+          <span class="flex items-center gap-2 text-2sm font-medium">
             <MousePointerClickIcon class="size-4 text-primary" />
             Wird gerade bedient
           </span>
-          <span class="text-[0.76rem] text-muted-foreground">Auf „{{ deviceName }}“ übernommen, die Vorschau ist pausiert</span>
+          <span class="text-3sm text-muted-foreground">Auf „{{ deviceName }}“ übernommen, die Vorschau ist pausiert</span>
         </div>
       </div>
 
       <!-- Open beside the chat: the picture pauses until the user is through with it. -->
       <div v-if="inUse" class="absolute inset-0 flex items-center justify-center p-3">
         <div class="flex flex-col items-center gap-1.5 rounded-xl border bg-popover/90 px-4 py-3.5 text-center text-balance shadow-lg backdrop-blur-md">
-          <span class="flex items-center gap-2 text-[0.88rem] font-medium">
+          <span class="flex items-center gap-2 text-2sm font-medium">
             <MousePointerClickIcon class="size-4 text-primary" />
             Wird gerade bedient
           </span>
-          <span class="text-[0.76rem] text-muted-foreground">
+          <span class="text-3sm text-muted-foreground">
             {{ browsers.fullscreen === sessionId ? 'Im Vollbild' : 'In der Seitenleiste' }} geöffnet, die Vorschau ist pausiert
           </span>
           <button
             type="button"
-            class="mt-1.5 rounded-md border px-2.5 py-1 text-[0.76rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            class="mt-1.5 rounded-md border px-2.5 py-1 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             @click="closeUse"
           >
             Schließen und weiter zusehen
@@ -248,14 +248,14 @@ function closeUse(): void {
           :aria-label="`${tab?.title || 'Seite'} zum Bedienen öffnen`"
           @click="openPanel"
         >
-          <span class="flex items-center gap-1.5 rounded-full bg-popover/90 px-3 py-1.5 text-[0.8rem] font-medium shadow-md">
+          <span class="flex items-center gap-1.5 rounded-full bg-popover/90 px-3 py-1.5 text-3sm font-medium shadow-md">
             <PanelRightOpenIcon class="size-3.5" /> Zum Bedienen öffnen
           </span>
         </button>
         <!-- What the agent does, over the page while it acts. -->
         <span
           v-if="acting"
-          class="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-full border bg-popover/85 px-2.5 py-1 text-[0.74rem] shadow-sm backdrop-blur-md"
+          class="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-full border bg-popover/85 px-2.5 py-1 text-3sm shadow-sm backdrop-blur-md"
         >
           <span class="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
           <span class="shrink-0 font-medium">Live</span>
@@ -266,7 +266,7 @@ function closeUse(): void {
 
     <button
       type="button"
-      class="flex h-8 w-full items-center gap-2 border-t px-3 text-left text-[0.78rem] text-muted-foreground transition-colors hover:bg-muted/40"
+      class="flex h-8 w-full items-center gap-2 border-t px-3 text-left text-3sm text-muted-foreground transition-colors hover:bg-muted/40"
       :aria-expanded="showSteps"
       @click="showSteps = !showSteps"
     >

@@ -59,21 +59,21 @@ function open(agent: AgentItem): void {
 
 <template>
   <div class="flex flex-col rounded-xl border bg-card/50 p-1.5 shadow-sm backdrop-blur-lg">
-    <div class="flex h-7 items-center gap-2 pr-0.5 pl-2 text-[0.8rem]">
+    <div class="flex h-7 items-center gap-2 pr-0.5 pl-2 text-3sm">
       <BotIcon class="size-3.5 shrink-0 text-primary" />
       <span class="font-medium">Agents</span>
       <span class="truncate text-muted-foreground tabular-nums">
         {{ running.length }} aktiv<template v-if="finished"> · {{ finished }} fertig</template>
       </span>
       <!-- Folded, the one at work still says what it does. -->
-      <span v-if="folded && lead" class="min-w-0 flex-1 truncate text-[0.78rem] text-muted-foreground">
+      <span v-if="folded && lead" class="min-w-0 flex-1 truncate text-3sm text-muted-foreground">
         <span :class="waiting.has(lead.id) ? 'text-warning' : 'text-shimmer'">{{ lead.description || lead.agentType }}: {{ state(lead) }}</span>
       </span>
       <div class="ml-auto flex shrink-0 items-center gap-0.5">
         <button
           v-if="ui.agentId"
           type="button"
-          class="flex h-6 items-center gap-1 rounded-md px-1.5 text-[0.76rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          class="flex h-6 items-center gap-1 rounded-md px-1.5 text-3sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           v-tooltip="'Zurück zum Hauptchat (Esc)'"
           @click="ui.agentId = null"
         >
@@ -83,7 +83,7 @@ function open(agent: AgentItem): void {
         <button
           type="button"
           class="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          :aria-label="folded ? 'Agents ausklappen' : 'Agents einklappen'"
+          :aria-label="folded ? 'Agents ausklappen' : 'Agents einklappen'" v-tooltip="folded ? 'Agents ausklappen' : 'Agents einklappen'"
           :aria-expanded="!folded"
           @click="folded = !folded"
         >
@@ -114,14 +114,14 @@ function open(agent: AgentItem): void {
           <XIcon v-else-if="a.status === 'error'" class="size-3.5 text-destructive" />
           <CircleStopIcon v-else class="size-3.5 text-muted-foreground" />
         </span>
-        <span :class="cn('max-w-[40%] shrink-0 truncate text-[0.82rem] font-medium', a.status !== 'running' && 'text-muted-foreground')">
+        <span :class="cn('max-w-[40%] shrink-0 truncate text-3sm font-medium', a.status !== 'running' && 'text-muted-foreground')">
           {{ a.description || a.agentType }}
         </span>
-        <span v-if="a.description" class="shrink-0 rounded bg-muted px-1.5 text-[0.68rem] text-muted-foreground">{{ a.agentType }}</span>
+        <span v-if="a.description" class="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">{{ a.agentType }}</span>
         <span
           :class="
             cn(
-              'min-w-0 flex-1 truncate text-[0.78rem] text-muted-foreground',
+              'min-w-0 flex-1 truncate text-3sm text-muted-foreground',
               waiting.has(a.id) ? 'text-warning' : a.status === 'running' && a.activity && 'text-shimmer',
               a.status === 'error' && 'text-destructive',
             )
@@ -129,14 +129,14 @@ function open(agent: AgentItem): void {
         >
           {{ state(a) }}
         </span>
-        <span class="shrink-0 text-[0.72rem] text-muted-foreground tabular-nums">
+        <span class="shrink-0 text-2xs text-muted-foreground tabular-nums">
           <template v-if="a.toolCount">{{ a.toolCount }} {{ a.toolCount === 1 ? 'Werkzeug' : 'Werkzeuge' }} · </template>{{ elapsed(a) }}
         </span>
       </button>
       <button
         v-if="more || (showAll && agents.length > MAX_ROWS)"
         type="button"
-        class="flex h-7 items-center rounded-lg px-2 text-left text-[0.78rem] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+        class="flex h-7 items-center rounded-lg px-2 text-left text-3sm text-muted-foreground hover:bg-muted/60 hover:text-foreground"
         @click="showAll = !showAll"
       >
         {{ showAll ? 'Weniger zeigen' : `+ ${more} weitere` }}

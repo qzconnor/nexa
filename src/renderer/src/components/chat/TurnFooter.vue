@@ -79,7 +79,7 @@ async function sendAgain(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-1 pt-2 pb-5">
-    <div v-if="item.error" class="rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">
+    <div v-if="item.error" class="rounded-lg bg-destructive/10 px-3 py-2 text-3sm text-destructive">
       <p class="selectable">{{ item.error }}</p>
       <div v-if="retry" class="mt-2 flex">
         <Button variant="outline" size="xs" :disabled="sending" v-tooltip="'Schickt den Prompt dieses Turns noch einmal'" @click="sendAgain">
@@ -89,7 +89,7 @@ async function sendAgain(): Promise<void> {
         </Button>
       </div>
     </div>
-    <div v-if="parts.length || item.fileChanges" class="flex flex-wrap items-center gap-x-1.5 text-[0.72rem] text-muted-foreground/80 tabular-nums">
+    <div v-if="parts.length || item.fileChanges" class="flex flex-wrap items-center gap-x-1.5 text-2xs text-muted-foreground tabular-nums">
       <span v-if="parts.length">{{ parts.join(' · ') }}</span>
       <template v-if="item.fileChanges">
         <span v-if="parts.length" aria-hidden="true">·</span>

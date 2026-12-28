@@ -133,7 +133,7 @@ function openAccounts(): void {
             <span v-if="planLabel(account.identity.subscriptionType)" class="rounded bg-secondary px-1.5 text-xs">
               {{ planLabel(account.identity.subscriptionType) }}
             </span>
-            <span v-if="account.id === shownId && list.length > 1" class="ml-auto shrink-0 text-[0.7rem] text-muted-foreground">
+            <span v-if="account.id === shownId && list.length > 1" class="ml-auto shrink-0 text-2xs text-muted-foreground">
               {{ sessions.active?.provider === provider ? 'dieser Chat' : 'Vorgabe' }}
             </span>
           </div>
@@ -144,7 +144,7 @@ function openAccounts(): void {
               <span :class="cn('tabular-nums', usageTextClass[usageLevel(w.usedPercent)])">{{ clampPercent(w.usedPercent) }} %</span>
             </div>
             <Progress :model-value="clampPercent(w.usedPercent)" :class="cn('h-1.5', usageFillClass[usageLevel(w.usedPercent)])" />
-            <UsageResetLine :window="w" :now="now" class="text-[0.7rem]" />
+            <UsageResetLine :window="w" :now="now" class="text-2xs" />
           </div>
           <p v-if="!providers.usageOf(account.id)?.windows.length" class="pl-4 text-xs text-muted-foreground">
             {{
@@ -162,7 +162,7 @@ function openAccounts(): void {
           <Button v-if="!device" variant="ghost" size="icon-xs" aria-label="Accounts verwalten" v-tooltip="'Accounts verwalten'" @click="openAccounts">
             <SettingsIcon />
           </Button>
-          <Button v-if="canRefresh" variant="ghost" size="icon-xs" aria-label="Aktualisieren" :disabled="refreshing" @click="refresh">
+          <Button v-if="canRefresh" variant="ghost" size="icon-xs" aria-label="Aktualisieren" v-tooltip="'Aktualisieren'" :disabled="refreshing" @click="refresh">
             <Spinner v-if="refreshing" />
             <RefreshCwIcon v-else />
           </Button>

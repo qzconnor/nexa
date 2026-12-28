@@ -110,10 +110,10 @@ const openManage = () => mcp.value.manageUrl && void window.api.app.openExternal
           v-tooltip="server.enabled ? 'Eingeschaltet' : 'Ausgeschaltet, bleibt eingetragen'"
           @update:model-value="(on: boolean) => toggle(server, on)"
         />
-        <Button variant="ghost" size="icon-sm" :disabled="readOnly || !!server.locked" :aria-label="`${server.name} bearbeiten`" @click="edit(server)">
+        <Button variant="ghost" size="icon-sm" :disabled="readOnly || !!server.locked" :aria-label="`${server.name} bearbeiten`" v-tooltip="`${server.name} bearbeiten`" @click="edit(server)">
           <PencilIcon />
         </Button>
-        <Button variant="ghost" size="icon-sm" :disabled="readOnly || busy === server.name" :aria-label="`${server.name} entfernen`" @click="remove(server)">
+        <Button variant="ghost" size="icon-sm" :disabled="readOnly || busy === server.name" :aria-label="`${server.name} entfernen`" v-tooltip="`${server.name} entfernen`" @click="remove(server)">
           <Trash2Icon />
         </Button>
       </div>

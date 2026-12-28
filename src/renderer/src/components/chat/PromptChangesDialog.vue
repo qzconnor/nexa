@@ -200,15 +200,15 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
           </DialogDescription>
         </DialogHeader>
         <div class="min-h-0 flex-1 overflow-y-auto">
-          <div v-if="previewError" class="rounded-lg bg-destructive/10 px-3 py-2 text-[0.82rem] text-destructive">{{ previewError }}</div>
+          <div v-if="previewError" class="rounded-lg bg-destructive/10 px-3 py-2 text-3sm text-destructive">{{ previewError }}</div>
           <div v-else-if="!preview" class="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Spinner class="size-4" /> Wird verglichen …</div>
           <template v-else>
-            <p v-if="preview.unavailable" class="mb-3 rounded-lg bg-muted px-3 py-2 text-[0.82rem] text-muted-foreground">{{ preview.unavailable }}</p>
+            <p v-if="preview.unavailable" class="mb-3 rounded-lg bg-muted px-3 py-2 text-3sm text-muted-foreground">{{ preview.unavailable }}</p>
             <p v-if="preview.files.length === 0" class="py-4 text-sm text-muted-foreground">Die Dateien sind schon auf diesem Stand: Es gibt nichts zurückzuspulen.</p>
             <ul v-else class="flex flex-col">
-              <li v-for="file in preview.files" :key="file.path" class="flex items-center gap-2 rounded-md px-2 py-1 text-[0.82rem]">
+              <li v-for="file in preview.files" :key="file.path" class="flex items-center gap-2 rounded-md px-2 py-1 text-3sm">
                 <component :is="fileIcon(file.rel, { dir: false, link: false, broken: false }).icon" :class="cn('size-3.5 shrink-0', fileIcon(file.rel, { dir: false, link: false, broken: false }).class)" />
-                <span class="min-w-0 truncate font-mono text-[0.78rem]" :title="file.path">
+                <span class="min-w-0 truncate font-mono text-3sm" v-tooltip="file.path">
                   <span class="text-muted-foreground">{{ dirOf(file.rel) }}</span>{{ nameOf(file.rel) }}
                 </span>
                 <TriangleAlertIcon
@@ -216,17 +216,17 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
                   class="size-3.5 shrink-0 text-(--syn-yellow)"
                   v-tooltip="'Seit dem letzten Turn auch außerhalb geändert: Diese Änderungen gehen ebenfalls verloren.'"
                 />
-                <span :class="cn('ml-auto shrink-0 text-[0.75rem]', REWIND[file.status].class)">{{ REWIND[file.status].label }}</span>
+                <span :class="cn('ml-auto shrink-0 text-3sm', REWIND[file.status].class)">{{ REWIND[file.status].label }}</span>
               </li>
             </ul>
-            <p v-if="outsideCount" class="mt-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-[0.8rem] text-muted-foreground">
+            <p v-if="outsideCount" class="mt-3 flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-3sm text-muted-foreground">
               <TriangleAlertIcon class="mt-0.5 size-3.5 shrink-0 text-(--syn-yellow)" />
               {{ outsideCount === 1 ? 'Eine Datei wurde' : `${outsideCount} Dateien wurden` }} seit dem letzten Turn auch außerhalb des Agenten geändert. Was dort
               geändert wurde, geht beim Zurückspulen ebenfalls verloren.
             </p>
-            <div v-if="preview.skipped.length" class="mt-3 rounded-lg bg-muted px-3 py-2 text-[0.8rem] text-muted-foreground">
+            <div v-if="preview.skipped.length" class="mt-3 rounded-lg bg-muted px-3 py-2 text-3sm text-muted-foreground">
               Nicht gesichert und bleiben, wie sie sind (zu groß oder Verknüpfungen):
-              <span class="font-mono text-[0.75rem] break-all">{{ preview.skipped.join(', ') }}</span>
+              <span class="font-mono text-3sm break-all">{{ preview.skipped.join(', ') }}</span>
             </div>
           </template>
         </div>
@@ -246,10 +246,10 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
           <DialogDescription>Was die Prompts dieses Chats an den Dateien geändert haben, mit jeder CLI. Zurückspulen setzt die Dateien auf den Stand vor einem Prompt.</DialogDescription>
         </DialogHeader>
         <div class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
-          <p v-if="state?.disabled" class="mb-3 rounded-lg bg-muted px-3 py-2 text-[0.82rem] text-muted-foreground">
+          <p v-if="state?.disabled" class="mb-3 rounded-lg bg-muted px-3 py-2 text-3sm text-muted-foreground">
             Checkpoints sind in den Einstellungen unter „Chat“ aus: Neue Prompts bekommen keine.
           </p>
-          <div v-if="state?.undo" class="mb-3 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-[0.82rem]">
+          <div v-if="state?.undo" class="mb-3 flex items-center gap-3 rounded-lg bg-muted px-3 py-2 text-3sm">
             <Undo2Icon class="size-4 shrink-0 text-muted-foreground" />
             <span class="min-w-0 flex-1">
               Zurückgespult auf vor „{{ promptText(state.undo.promptId).text }}“ · {{ filesLabel(state.undo.files) }} ·
@@ -266,10 +266,10 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left outline-none" :aria-expanded="expanded.has(p.promptId)" @click="toggle(p.promptId)">
                   <ChevronRightIcon :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', expanded.has(p.promptId) && 'rotate-90')" />
                   <ImageIcon v-if="promptText(p.promptId).image" class="size-3.5 shrink-0 text-muted-foreground" />
-                  <span class="min-w-0 truncate text-[0.85rem]">{{ promptText(p.promptId).text }}</span>
-                  <span class="shrink-0 text-[0.72rem] text-muted-foreground tabular-nums" v-tooltip="formatDateTime(p.at)">{{ formatClock(p.at) }}</span>
-                  <span v-if="p.open" class="flex shrink-0 items-center gap-1 text-[0.72rem] text-muted-foreground"><ClockIcon class="size-3" /> läuft</span>
-                  <span class="ml-auto shrink-0 text-[0.72rem] tabular-nums text-muted-foreground">
+                  <span class="min-w-0 truncate text-2sm">{{ promptText(p.promptId).text }}</span>
+                  <span class="shrink-0 text-2xs text-muted-foreground tabular-nums" v-tooltip="formatDateTime(p.at)">{{ formatClock(p.at) }}</span>
+                  <span v-if="p.open" class="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground"><ClockIcon class="size-3" /> läuft</span>
+                  <span class="ml-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
                     <template v-if="p.files.length">
                       {{ filesLabel(p.files.length) }}
                       <span class="ml-1 font-mono text-(--syn-green)">+{{ totals(p).insertions }}</span>
@@ -292,23 +292,23 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
                 </Button>
               </div>
               <div v-if="expanded.has(p.promptId)" class="mb-2 ml-5 flex flex-col gap-0.5">
-                <p v-if="p.unavailable" class="px-2 py-1 text-[0.8rem] text-muted-foreground">{{ p.unavailable }}</p>
-                <p v-else-if="p.missing" class="px-2 py-1 text-[0.8rem] text-muted-foreground">
+                <p v-if="p.unavailable" class="px-2 py-1 text-3sm text-muted-foreground">{{ p.unavailable }}</p>
+                <p v-else-if="p.missing" class="px-2 py-1 text-3sm text-muted-foreground">
                   Nicht jeder Ordner hat einen Checkpoint: {{ p.missing.replace(/\.$/, '') }}. Dort bleiben die Dateien beim Zurückspulen, wie sie sind.
                 </p>
                 <template v-for="file in p.files" :key="file.path">
                   <button
                     type="button"
-                    class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-[0.82rem] outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                    class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-3sm outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50"
                     :aria-expanded="fileOpen.has(fileKey(p.promptId, file))"
                     @click="toggleFile(p.promptId, file)"
                   >
-                    <span :class="cn('w-3 shrink-0 text-center font-mono text-[0.72rem] font-semibold', STATUS[file.status].class)" v-tooltip="STATUS[file.status].label">{{ STATUS[file.status].short }}</span>
+                    <span :class="cn('w-3 shrink-0 text-center font-mono text-2xs font-semibold', STATUS[file.status].class)" v-tooltip="STATUS[file.status].label">{{ STATUS[file.status].short }}</span>
                     <component :is="fileIcon(file.rel, { dir: false, link: false, broken: false }).icon" :class="cn('size-3.5 shrink-0', fileIcon(file.rel, { dir: false, link: false, broken: false }).class)" />
-                    <span class="min-w-0 truncate font-mono text-[0.78rem]" :title="file.path">
+                    <span class="min-w-0 truncate font-mono text-3sm" v-tooltip="file.path">
                       <span class="text-muted-foreground">{{ dirOf(file.rel) }}</span>{{ nameOf(file.rel) }}
                     </span>
-                    <span class="ml-auto shrink-0 font-mono text-[0.72rem] tabular-nums">
+                    <span class="ml-auto shrink-0 font-mono text-2xs tabular-nums">
                       <span v-if="file.insertions === null" class="font-sans text-muted-foreground">binär</span>
                       <template v-else>
                         <span class="text-(--syn-green)">+{{ file.insertions }}</span>
@@ -317,22 +317,22 @@ const outsideCount = computed(() => preview.value?.files.filter((f) => f.outside
                     </span>
                   </button>
                   <div v-if="fileOpen.has(fileKey(p.promptId, file))" class="mb-1.5 ml-5">
-                    <div v-if="!diffs.has(fileKey(p.promptId, file))" class="flex items-center gap-2 px-2 py-1 text-[0.8rem] text-muted-foreground"><Spinner class="size-3.5" /> Wird geladen …</div>
-                    <p v-else-if="typeof diffs.get(fileKey(p.promptId, file)) === 'string'" class="px-2 py-1 text-[0.8rem] text-destructive">{{ diffs.get(fileKey(p.promptId, file)) }}</p>
+                    <div v-if="!diffs.has(fileKey(p.promptId, file))" class="flex items-center gap-2 px-2 py-1 text-3sm text-muted-foreground"><Spinner class="size-3.5" /> Wird geladen …</div>
+                    <p v-else-if="typeof diffs.get(fileKey(p.promptId, file)) === 'string'" class="px-2 py-1 text-3sm text-destructive">{{ diffs.get(fileKey(p.promptId, file)) }}</p>
                     <template v-else>
                       <div v-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).image" class="flex flex-wrap gap-3 p-2">
                         <figure v-for="side in (['before', 'after'] as const)" :key="side" class="flex flex-col gap-1">
                           <img v-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).image![side]" :src="(diffs.get(fileKey(p.promptId, file)) as FileDiff).image![side]!" alt="" class="max-h-48 max-w-72 rounded border object-contain" />
-                          <figcaption class="text-[0.72rem] text-muted-foreground">{{ side === 'before' ? 'Vorher' : 'Nachher' }}</figcaption>
+                          <figcaption class="text-2xs text-muted-foreground">{{ side === 'before' ? 'Vorher' : 'Nachher' }}</figcaption>
                         </figure>
                       </div>
-                      <p v-else-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).tooLarge" class="px-2 py-1 text-[0.8rem] text-muted-foreground">Zu groß, um sie hier zu zeigen.</p>
-                      <p v-else-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).binary" class="px-2 py-1 text-[0.8rem] text-muted-foreground">Keine Textdatei.</p>
+                      <p v-else-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).tooLarge" class="px-2 py-1 text-3sm text-muted-foreground">Zu groß, um sie hier zu zeigen.</p>
+                      <p v-else-if="(diffs.get(fileKey(p.promptId, file)) as FileDiff).binary" class="px-2 py-1 text-3sm text-muted-foreground">Keine Textdatei.</p>
                       <DiffView v-else :change="asChange(file, diffs.get(fileKey(p.promptId, file)) as FileDiff)" bare max-height="24rem" />
                     </template>
                   </div>
                 </template>
-                <p v-if="p.skipped.length" class="px-2 py-1 text-[0.75rem] text-muted-foreground">
+                <p v-if="p.skipped.length" class="px-2 py-1 text-3sm text-muted-foreground">
                   Nicht gesichert (zu groß oder Verknüpfungen): <span class="font-mono break-all">{{ p.skipped.join(', ') }}</span>
                 </p>
               </div>

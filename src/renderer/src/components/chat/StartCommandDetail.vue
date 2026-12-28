@@ -112,8 +112,8 @@ async function stop(): Promise<void> {
   <div class="flex min-w-0 flex-col gap-2">
     <div class="flex min-w-0 items-start gap-3">
       <code
-        class="selectable line-clamp-3 min-w-0 flex-1 pt-0.5 font-mono text-[0.76rem] break-all text-muted-foreground"
-        :title="run?.command ?? command.command"
+        class="selectable line-clamp-3 min-w-0 flex-1 pt-0.5 font-mono text-3sm break-all text-muted-foreground"
+        v-tooltip="run?.command ?? command.command"
         ><span class="text-(--syn-comment) select-none">$ </span>{{ run?.command ?? command.command }}</code
       >
       <div class="flex shrink-0 items-center gap-1">
@@ -137,7 +137,7 @@ async function stop(): Promise<void> {
       </div>
     </div>
 
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.72rem] text-muted-foreground">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted-foreground">
       <span v-if="status" :class="cn(running && 'text-shimmer', status === 'error' && 'text-destructive')">
         {{ STATE[status] }} {{ running ? 'seit' : 'nach' }} {{ elapsed }}
       </span>
@@ -145,11 +145,11 @@ async function stop(): Promise<void> {
       <span v-if="exitCode !== null" class="font-mono text-destructive">exit {{ exitCode }}</span>
       <span class="rounded bg-muted px-1.5">Startbefehl</span>
       <span v-if="run?.shell">{{ run.shell }}</span>
-      <span class="max-w-[18rem] truncate font-mono" :title="run?.cwd">{{ folder }}</span>
+      <span class="max-w-[18rem] truncate font-mono" v-tooltip="run?.cwd">{{ folder }}</span>
       <span v-if="truncated">nur das Ende der Ausgabe</span>
       <span v-if="edited">· geändert, gilt ab „Neu starten“</span>
     </div>
-    <p v-if="run?.error" class="selectable rounded-md bg-destructive/10 px-3 py-1.5 text-[0.78rem] text-destructive">{{ run.error }}</p>
+    <p v-if="run?.error" class="selectable rounded-md bg-destructive/10 px-3 py-1.5 text-3sm text-destructive">{{ run.error }}</p>
 
     <div class="h-[min(18rem,36vh)]">
       <ShellOutput :text="output" :failed="status === 'error'">

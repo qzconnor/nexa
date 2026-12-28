@@ -990,6 +990,18 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Name findet sie) und öffnen sich wie dort; ihre Verläufe durchsucht jedes Gerät selbst
   (`apiOf(…).sessions.search`, nur online), ein Gerät, das nicht antwortet, kostet nur seine Treffer.
   Projekte eines anderen Geräts für einen neuen Chat nur mit Stufe „Prompts senden“ (`lib/device-chats.ts`).
+- **Tastenkürzel** (`shared/shortcuts.ts`, `shared/chord.ts`): `DEFAULT_CHORDS` sind die Vorgaben, eigene
+  stehen in `settings.shortcuts` (leer: aus). `matchAppShortcut` prüft beide, `chordOwner` nennt, wem Tasten
+  schon gehören. Es gelten immer die Einstellungen dieses Geräts. Wer ein Kürzel anzeigt, nimmt
+  `useShortcutKeys()` (`lib/shortcut-keys.ts`), nie feste Tasten. Das Terminal gibt eigene Kürzel an die App
+  weiter (`terminal-keys.ts`).
+- **Schmales Fenster** (`stores/ui.ts`: `narrow`, `sidebarOverlay`): Unter 1000 px steht nur die schmale
+  Leiste; Strg+B öffnet die Seitenleiste als `SidebarOverlay` über dem Chat, ohne die gemerkte Einstellung
+  zu ändern. Wie breit Terminal und Browser neben dem Chat sein dürfen, rechnet `lib/panel-fit.ts` für beide
+  zusammen.
+- **Einheitlichkeit**: Icon-Knöpfe brauchen `v-tooltip`, native `title` und feste Schriftgrößen
+  (`text-[…]`) sind tabu; die Zwischenstufen heißen `text-2xs`, `text-3sm`, `text-2sm`, `text-md`
+  (`main.css`). `lib/ui-consistency.test.ts` prüft das.
 - `stores/accounts.ts`: Accounts, laufende Logins, Vorgabe je CLI, Account eines Chats (`sessionAccount`).
 - **Posteingang** (`views/InboxView.vue`, `ui.view = 'inbox'`, Eintrag unter „Neuer Chat“ mit der Zahl der
   Chats, die etwas wollen, und dem Punkt eines wartenden Chats): wie die Inbox der PWA die Chats dieses
@@ -1259,6 +1271,15 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   seinen neuesten Items (`SessionChat.older` zählt die übrigen). Sind alle davon gezeigt, holt
   `sessions.loadOlder` die davor beim Gerät (`sessions:older`, siehe PROTOCOLS.md). Unter dem Verlauf eines
   Agents bleibt der Hauptchat versteckt stehen, zurück ist er so, wie er war.
+- **Lesezeichen** (`shared/bookmarks.ts`, `useBookmarks`): stehen in `SessionMeta.bookmarks`, mit Kurztext,
+  damit die Liste (`BookmarkList`, im Menü der gesendeten Prompts) ohne die Verläufe auskommt. Ein Sprung
+  lädt ältere Seiten nach (`MessageList.reveal`); gibt es die Nachricht nicht mehr, geht das Lesezeichen mit.
+  `lib/scroll-jump.ts` hält das Ziel nach der Ankunft kurz fest, weil Chromium Blöcke darüber erst dann
+  layoutet.
+- **Vorlagen** (`shared/prompt-templates.ts`, `lib/prompt-templates.ts`, `usePromptTemplates`): liegen in den
+  Einstellungen und werden im Eingabefeld eingesetzt, bevor etwas an die CLI geht; sie gehen deshalb in jeder
+  CLI gleich. Bekannte Platzhalter (`{{branch}}`, `{{zwischenablage}}` …) füllt Nexa, die übrigen springt Tab an.
+- **Ablegen** (`useDropZone`): `data-drop-zone` markiert die Fläche, der `Composer` darin nimmt an.
 - **Suche im Chat** (`useDomFind`): Die Treffer sind `StaticRange`s, denn lebende `Range`s führt Chromium bei
   jeder Änderung des DOM nach. Solange gesucht wird, sind alle Blöcke gelayoutet (`data-finding`), weil das
   Messen der Treffer sonst jeden einzeln layouten würde.

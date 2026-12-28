@@ -570,7 +570,7 @@ interface Block {
 
 /** Why a file shows no lines. */
 function noteOf(entry: Entry | undefined): string | null {
-  if (!entry) return 'Wird geladen…'
+  if (!entry) return 'Wird geladen …'
   if (entry.error) return `Die Änderungen konnten nicht gelesen werden: ${entry.error}`
   switch (entry.mode) {
     case 'binary':
@@ -851,7 +851,7 @@ const iconButton =
         · {{ seenCount }} von {{ paths.length }} gesehen<template v-if="shown?.truncated || notShown"> · nicht alle</template>
       </span>
       <span class="flex-1" />
-      <span v-if="totals.added || totals.removed" class="shrink-0 font-mono text-[11px] tabular-nums">
+      <span v-if="totals.added || totals.removed" class="shrink-0 font-mono text-3sm tabular-nums">
         <span v-if="totals.added" class="text-success">+{{ totals.added }}</span>
         <span v-if="totals.added && totals.removed">&nbsp;</span>
         <span v-if="totals.removed" class="text-destructive">−{{ totals.removed }}</span>
@@ -923,7 +923,7 @@ const iconButton =
       class="max-h-[168px] shrink-0 overflow-y-auto border-b py-1 text-xs"
     >
       <li v-for="commit in review.commits" :key="commit.sha" class="flex h-[24px] items-center gap-2 px-3">
-        <code class="shrink-0 font-mono text-[11px] text-muted-foreground" v-tooltip="commit.sha">{{ commit.short }}</code>
+        <code class="shrink-0 font-mono text-3sm text-muted-foreground" v-tooltip="commit.sha">{{ commit.short }}</code>
         <span class="min-w-0 flex-1 truncate" v-tooltip="commit.subject">{{ commit.subject }}</span>
         <span class="shrink-0 truncate text-muted-foreground" v-tooltip="formatDateTime(Date.parse(commit.date))">{{ commit.author }} · {{ formatRelative(Date.parse(commit.date)) }}</span>
       </li>

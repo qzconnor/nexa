@@ -242,12 +242,12 @@ const saveGlobal = (server: McpServerConfig, previousName: string | null) => (pr
                       <RefreshCwIcon v-else data-icon="inline-start" />
                       Angleichen
                     </Button>
-                    <Button variant="ghost" size="icon-sm" :disabled="busy !== null" :aria-label="`${row.name} bearbeiten`" @click="edit(row)">
+                    <Button variant="ghost" size="icon-sm" :disabled="busy !== null" :aria-label="`${row.name} bearbeiten`" v-tooltip="`${row.name} bearbeiten`" @click="edit(row)">
                       <PencilIcon />
                     </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger as-child>
-                        <Button variant="ghost" size="icon-sm" :disabled="busy !== null" :aria-label="`Aktionen für ${row.name}`"><EllipsisIcon /></Button>
+                        <Button variant="ghost" size="icon-sm" :disabled="busy !== null" :aria-label="`Aktionen für ${row.name}`" v-tooltip="`Aktionen für ${row.name}`"><EllipsisIcon /></Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" class="w-60">
                         <DropdownMenuItem @select="unglobal(row)"><GlobeLockIcon /> Nicht mehr global</DropdownMenuItem>

@@ -10,6 +10,8 @@ const MIN_MS = 260
 const MAX_MS = 560
 /** The most time one frame moves the glide on (ms): two frames at 60 Hz. */
 const MAX_STEP_MS = 32
+/** How long the element is held in place once it arrived: what came near above it is laid out only then (content-visibility). */
+const SETTLE_MS = 250
 
 export interface JumpPlan {
   /** Skipped at once, before the glide (px, signed as the way). */
@@ -68,21 +70,21 @@ export function glideTo(viewport: HTMLElement, target: HTMLElement, options: Gli
   }
 
   const plan = planJump(way(), viewport.clientHeight)
-  if (options.instant || Math.abs(plan.glide) < 1) {
-    viewport.scrollTop += plan.skip + plan.glide
-    options.done?.()
-    return () => {}
-  }
-  viewport.scrollTop += plan.skip
+  // Without the glide it stands there at once, but is held in place all the same.
+  const instant = options.instant || Math.abs(plan.glide) < 1
+  const duration = instant ? 0 : plan.duration
+  viewport.scrollTop += instant ? plan.skip + plan.glide : plan.skip
   viewport.addEventListener('wheel', stop, { passive: true })
   viewport.addEventListener('touchstart', stop, { passive: true })
   viewport.addEventListener('pointerdown', stop)
 
   // Where the element stands now, and where it is to stand at the end (both from the view's top).
   const from = offset()
-  const to = from - plan.glide
+  const to = instant ? from : from - plan.glide
   let elapsed = 0
   let last: number | null = null
+  let arrived = instant
+  if (instant) options.done?.()
   const step = (now: number): void => {
     if (stopped) return
     // Gone meanwhile (another chat, a rewind): nowhere to glide to.
@@ -90,15 +92,15 @@ export function glideTo(viewport: HTMLElement, target: HTMLElement, options: Gli
     // A long frame (a page laid out, pictures decoded) only holds the glide up instead of leaping ahead.
     elapsed += last === null ? 0 : Math.min(now - last, MAX_STEP_MS)
     last = now
-    const t = Math.min(1, elapsed / plan.duration)
+    const t = duration ? Math.min(1, elapsed / duration) : 1
     const wanted = from + (to - from) * easeOutQuart(t)
     viewport.scrollTop += offset() - wanted
-    if (t < 1) {
-      frame = requestAnimationFrame(step)
-      return
+    if (t === 1 && !arrived) {
+      arrived = true
+      options.done?.()
     }
-    stop()
-    options.done?.()
+    if (elapsed < duration + SETTLE_MS) frame = requestAnimationFrame(step)
+    else stop()
   }
   frame = requestAnimationFrame(step)
   return stop

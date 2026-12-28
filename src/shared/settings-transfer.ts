@@ -1,7 +1,9 @@
 import { PROVIDER_IDS, type ProviderId } from './chat'
 import { ACTIVITY_CHOICES, defaultSettings, SETTING_RANGES } from './defaults'
 import { nexaToolCategory } from './nexa-tools'
+import { areTemplates } from './prompt-templates'
 import { PERMISSION_MODES } from './providers'
+import { CUSTOM_SHORTCUTS, isShortcutSetting } from './shortcuts'
 import { isLanguageCode, MAX_SPELLCHECK_LANGUAGES } from './spellcheck'
 import { CUSTOM_THEME_PREFIX } from './themes/file'
 import { THEMES } from './themes/builtin'
@@ -201,6 +203,8 @@ const CHECKS: Record<string, Check> = {
   'chat.voiceAccount': text(200),
   'chat.voiceMicrophone': text(500),
   'chat.continuePrompt': text(2000),
+  'chat.templates': areTemplates,
+  ...Object.fromEntries(CUSTOM_SHORTCUTS.map((id) => [`shortcuts.${id}`, isShortcutSetting])),
   'chat.releaseIdleMinutes': slider('chat.releaseIdleMinutes', true),
   'notifications.minBusySeconds': slider('notifications.minBusySeconds', true),
   'notifications.nearLimitPercent': slider('notifications.nearLimitPercent', true),
@@ -257,7 +261,8 @@ export function validSettings(imported: Record<string, unknown>): { settings: De
         continue
       }
       const check = checkOf(path)
-      if (sameType(actual, expected) && (!check || check(actual))) out[key] = structuredClone(actual)
+      // The templates are the one list that isn't of strings: their check looks at all of them.
+      if ((path === 'chat.templates' || sameType(actual, expected)) && (!check || check(actual))) out[key] = structuredClone(actual)
       else invalid.push({ path, value: actual, reason: 'invalid' })
     }
     return out
@@ -299,6 +304,9 @@ function isSensitive(path: string, from: unknown, to: unknown): boolean {
   switch (path) {
     case 'chat.continuePrompt':
       return true
+    // `/name` sends a template's text right away.
+    case 'chat.templates':
+      return Array.isArray(to) && to.length > 0
     case 'defaults.permissionMode':
       return PERMISSION_ORDER.indexOf(String(to)) > PERMISSION_ORDER.indexOf(String(from))
     case 'tools.chatTools':

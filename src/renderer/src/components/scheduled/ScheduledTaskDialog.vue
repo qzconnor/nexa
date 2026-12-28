@@ -483,7 +483,7 @@ const accountDetail = (id: string) => {
           <div
             :class="
               cn(
-                'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-[0.8rem] leading-relaxed',
+                'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-3sm leading-relaxed',
                 note.tone === 'danger' ? 'border-destructive/40 text-destructive' : note.tone === 'warning' ? 'border-warning/40' : 'text-muted-foreground',
               )
             "
@@ -608,7 +608,7 @@ const accountDetail = (id: string) => {
 
         <div v-if="runs.length || waiting" class="flex flex-col gap-1.5">
           <span class="text-sm font-medium">Letzte Läufe</span>
-          <ul class="flex flex-col divide-y rounded-xl border text-[0.82rem]">
+          <ul class="flex flex-col divide-y rounded-xl border text-3sm">
             <li v-if="editing && waiting" class="flex items-center gap-3 px-3 py-2">
               <span class="w-28 shrink-0 text-muted-foreground tabular-nums">{{ formatWhen(waiting.since) }}</span>
               <span class="min-w-0 flex-1 truncate text-warning" v-tooltip="waitDetail(store.get(editing.id) ?? editing, waiting)">

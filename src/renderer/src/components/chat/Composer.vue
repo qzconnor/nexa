@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ArrowUpIcon, ChevronDownIcon, FolderIcon, MicIcon, SettingsIcon, SquareIcon, TerminalIcon, XIcon } from '@lucide/vue'
+import { ArrowUpIcon, ChevronDownIcon, FolderIcon, MicIcon, PaperclipIcon, SettingsIcon, SquareIcon, TerminalIcon, XIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import type { ContextUsage, PermissionMode, ProviderId } from '@shared/chat'
 import { PERMISSION_MODES, PROVIDERS } from '@shared/providers'
+import type { PromptTemplate } from '@shared/prompt-templates'
 import type { CommandOption, ModelDefaults } from '@shared/types'
 import { voiceAvailable } from '@shared/voice'
 import ImageViewer from '@/components/common/ImageViewer.vue'
@@ -12,7 +13,9 @@ import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
 import { findChatRefs } from '@shared/chat-refs'
 import { useChatRefs } from '@/composables/useChatRefs'
+import { useDropZone } from '@/composables/useDropZone'
 import { useProjectPath } from '@/composables/useProjectPath'
+import { usePromptTemplates } from '@/composables/usePromptTemplates'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import { appCommandOf, appCommandOptions, mergeCommands, type AppCommand } from '@/lib/chat-commands'
 import { applySuggestion, filterChats, filterCommands, findPaths, triggerAt, typedOut, type Suggestion, type SuggestTrigger } from '@/lib/composer-suggest'
@@ -21,6 +24,7 @@ import { attempt } from '@/lib/errors'
 import { isWindows } from '@/lib/platform'
 import { FILE_TREE_DRAG_TYPE, mentionOf } from '@/lib/file-tree'
 import { isOwnPrompt, promptsOf, stepHistory, withRecalled, type HistoryWalk } from '@/lib/prompt-history'
+import { nextPlaceholder, placeholdersOf, templateOf, templateOptions, type FilledTemplate } from '@/lib/prompt-templates'
 import { fileImageUrl } from '@/lib/tools'
 import { cn } from '@/lib/utils'
 import { tooltipAt } from '@/lib/tooltip'
@@ -32,6 +36,7 @@ import { useDevicesStore } from '@/stores/devices'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
+import { useUiStore } from '@/stores/ui'
 import ComposerAddMenu from './ComposerAddMenu.vue'
 import ComposerControls from './ComposerControls.vue'
 import ComposerPullRequests from './ComposerPullRequests.vue'
@@ -117,7 +122,6 @@ const chatRefs = useChatRefs(() => props.sessionId)
 const text = ref('')
 const images = ref<string[]>([])
 const input = ref<HTMLTextAreaElement | null>(null)
-const dragging = ref(false)
 /** The attached picture shown large; null while none is. */
 const viewing = ref<number | null>(null)
 
@@ -423,13 +427,80 @@ const fieldSize = new ResizeObserver(() => syncMirror())
 onMounted(() => input.value && fieldSize.observe(input.value))
 onBeforeUnmount(() => fieldSize.disconnect())
 
+// ── The user's prompt templates (`/name`, the „+“ menu) ──
+
+const ui = useUiStore()
+const { templates, fill } = usePromptTemplates(projectRoot)
+/** Placeholders of the templates put in that are for the user to fill; others in the text are meant as written. */
+const placeholders = ref<string[]>([])
+const openPlaceholders = computed(() => (placeholders.value.length ? placeholdersOf(text.value).filter((name) => placeholders.value.includes(name)).length : 0))
+
+/** Selects the next placeholder left open, so that typing fills it; false when there is none. */
+function selectPlaceholder(from: number): boolean {
+  const next = nextPlaceholder(text.value, placeholders.value, from)
+  const el = input.value
+  if (!next || !el) return false
+  el.focus()
+  el.setSelectionRange(next.start, next.end)
+  return true
+}
+
+/** The filled text in place of `from`–`to`, at its first open placeholder or behind it. */
+async function putTemplate(filled: FilledTemplate, from: number, to: number): Promise<void> {
+  text.value = text.value.slice(0, from) + filled.text + text.value.slice(to)
+  placeholders.value = [...new Set([...placeholders.value, ...filled.open])]
+  walk = null
+  await nextTick()
+  resize()
+  if (selectPlaceholder(from) && filled.open.length) return
+  const end = from + filled.text.length
+  input.value?.focus()
+  input.value?.setSelectionRange(end, end)
+}
+
+/** Fills a template; null when the field moved on meanwhile (another chat, something typed). */
+async function filledFor(template: PromptTemplate, args: string): Promise<FilledTemplate | null> {
+  const before = [props.draftKey, text.value]
+  const filled = await fill(template, args)
+  return !unmounted && props.draftKey === before[0] && text.value === before[1] ? filled : null
+}
+
+async function insertTemplate(template: PromptTemplate, from: number, to: number): Promise<void> {
+  const filled = await filledFor(template, '')
+  if (filled) await putTemplate(filled, from, to)
+}
+
+/** From the „+“ menu: at the cursor, on lines of its own beside what is written. */
+function pickTemplate(template: PromptTemplate): void {
+  voice.cancel()
+  shellMode.value = false
+  const from = input.value?.selectionStart ?? text.value.length
+  void insertTemplate(template, from, input.value?.selectionEnd ?? from)
+}
+
+function manageTemplates(): void {
+  if (templates.value.length) ui.openSettings('chat', 'chat.templates')
+  else ui.templateRequest = { edit: null, template: {} }
+}
+
+/** `/name …` sent: with nothing left open its text goes at once, else into the field first. */
+async function callTemplate(template: PromptTemplate, args: string): Promise<void> {
+  const filled = await filledFor(template, args)
+  if (!filled) return
+  if (filled.open.length) return putTemplate(filled, 0, text.value.length)
+  text.value = filled.text
+  send({ filled: true })
+}
+
 // ── Completing commands, skills and files at the cursor ──
 
 const trigger = ref<SuggestTrigger | null>(null)
 const active = ref(0)
 const cliCommands = shallowRef<CommandOption[]>([])
-/** In a chat, Nexa's own commands first; they are there at once, the CLI's come when it answered. */
-const commandList = computed(() => (props.sessionId ? mergeCommands(appCommandOptions(props.provider), cliCommands.value) : cliCommands.value))
+/** In a chat, Nexa's own commands first, then the user's templates; they are there at once, the CLI's come when it answered. */
+const commandList = computed(() =>
+  mergeCommands([...(props.sessionId ? appCommandOptions(props.provider) : []), ...templateOptions(templates.value)], cliCommands.value),
+)
 const fileList = shallowRef<readonly string[]>([])
 const suggestLoading = ref(false)
 /** The trigger closed with Esc: it stays closed until another one is typed. */
@@ -494,6 +565,13 @@ function pickSuggestion(index: number): void {
   const t = trigger.value
   const item = suggestions.value[index]
   if (!t || !item) return
+  // A template puts its text in place of the command at once, to be filled in and read before it goes.
+  const template = item.type === 'command' && item.option.kind === 'template' ? templates.value.find((x) => x.name === item.option.name) : undefined
+  if (template) {
+    closeSuggest()
+    void insertTemplate(template, t.from, t.to)
+    return
+  }
   const next = applySuggestion(text.value, t, item)
   text.value = next.text
   closeSuggest()
@@ -605,7 +683,10 @@ function historyKey(event: KeyboardEvent): boolean {
 
 watch(
   () => props.draftKey,
-  () => (walk = null),
+  () => {
+    walk = null
+    placeholders.value = []
+  },
 )
 
 // ── Prompts that wait for the agent, back into the field with ↑ to change them, as in Claude Code ──
@@ -703,7 +784,8 @@ const chips = computed(() => {
   return list
 })
 
-function send(): void {
+/** `filled`: the text is a template's already, no call of one; `anyway`: with placeholders left open. */
+function send(options: { filled?: boolean; anyway?: boolean } = {}): void {
   if (!canSend.value) return
   if (shellMode.value) {
     const command = text.value.trim()
@@ -716,6 +798,23 @@ function send(): void {
     return
   }
   const command = props.sessionId ? appCommandOf(text.value, props.provider) : null
+  const called = !command && !options.filled ? templateOf(text.value, templates.value) : null
+  if (called) {
+    closeSuggest()
+    void callTemplate(called.template, called.args)
+    return
+  }
+  if (openPlaceholders.value && !options.anyway) {
+    selectPlaceholder(0)
+    toast(openPlaceholders.value === 1 ? 'Ein Platzhalter ist noch offen' : `${openPlaceholders.value} Platzhalter sind noch offen`, {
+      id: 'template-open',
+      description: 'Tab springt von einem zum nächsten.',
+      action: { label: 'Trotzdem senden', onClick: () => send({ filled: true, anyway: true }) },
+    })
+    return
+  }
+  toast.dismiss('template-open')
+  placeholders.value = []
   const input = { text: text.value.trim(), images: [...images.value] }
   composer.remember(input.text)
   walk = null
@@ -774,6 +873,11 @@ function onKeydown(event: KeyboardEvent): void {
     return
   }
   if (suggestKey(event)) return
+  if (event.key === 'Tab' && openPlaceholders.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+    event.preventDefault()
+    selectPlaceholder(input.value?.selectionEnd ?? 0)
+    return
+  }
   // → as well: the guess stands where the cursor would go, as in a shell's completion.
   if ((event.key === 'Tab' || event.key === 'ArrowRight') && suggested.value && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
@@ -841,15 +945,39 @@ function onPaste(event: ClipboardEvent): void {
   if (addFiles([...(event.clipboardData?.files ?? [])])) event.preventDefault()
 }
 
-function onDrop(event: DragEvent): void {
-  dragging.value = false
+// ── Files dropped anywhere on the chat or the start page (`data-drop-zone`), not only on the field ──
+
+const card = ref<HTMLElement | null>(null)
+const dropZone = ref<HTMLElement | null>(null)
+onMounted(() => (dropZone.value = card.value?.closest<HTMLElement>('[data-drop-zone]') ?? card.value))
+const { over: dragging, types: dragged } = useDropZone(dropZone, {
+  accepts: (types) => !props.disabled && (types.includes('Files') || types.includes(FILE_TREE_DRAG_TYPE)),
+  drop: onDrop,
+})
+const dropHint = computed(() => {
+  if (dragged.value.includes(FILE_TREE_DRAG_TYPE)) return 'Loslassen erwähnt die Datei'
+  return device ? 'Loslassen hängt Bilder an' : 'Loslassen hängt Bilder an und erwähnt Dateien'
+})
+
+function onDrop(data: DataTransfer): void {
   // An entry of the file tree becomes a mention of it, relative to the project.
-  const treePath = event.dataTransfer?.getData(FILE_TREE_DRAG_TYPE)
+  const treePath = data.getData(FILE_TREE_DRAG_TYPE)
   if (treePath) {
     insertText(mentionOf(relative(treePath)))
     return
   }
-  addFiles([...(event.dataTransfer?.files ?? [])])
+  // Folders come among the files, without a type; only the entry tells, and only during the event.
+  const dirs = new Set<string>()
+  for (const item of data.items) {
+    const file = item.kind === 'file' && item.webkitGetAsEntry()?.isDirectory ? item.getAsFile() : null
+    const path = file && window.api.app.pathForFile(file)
+    if (path) dirs.add(path)
+  }
+  const files = [...data.files]
+  // A chat works in them from now on; on the start page there is none yet, so they are mentioned.
+  if (!dirs.size || !props.sessionId || device) return void addFiles(files)
+  emit('update:dirs', [...new Set([...(props.dirs ?? []), ...dirs])])
+  addFiles(files.filter((file) => !dirs.has(window.api.app.pathForFile(file))))
 }
 
 /** Mentions of files at the cursor, relative to the project where they are in it. */
@@ -916,19 +1044,21 @@ defineExpose({
 
 <template>
   <div
+    ref="card"
     data-composer
     :class="
       cn(
         'relative flex flex-col rounded-2xl border transition-colors focus-within:border-ring/60',
         floating ? 'bg-card/40 shadow-lg shadow-black/15 backdrop-blur-lg' : 'bg-card shadow-lg shadow-black/5',
         shellMode && 'border-(--tool-shell)/70 focus-within:border-(--tool-shell)',
-        dragging && 'border-primary bg-primary/5',
       )
     "
-    @dragover.prevent="dragging = true"
-    @dragleave="dragging = false"
-    @drop.prevent="onDrop"
   >
+    <Teleport v-if="dropZone && dragging" :to="dropZone">
+      <div class="pointer-events-none absolute inset-2 z-50 flex animate-in items-center justify-center rounded-xl border-2 border-dashed border-primary/70 bg-popover/85 duration-100 fade-in">
+        <p class="flex items-center gap-2 text-sm font-medium"><PaperclipIcon class="size-4 text-primary" /> {{ dropHint }}</p>
+      </div>
+    </Teleport>
     <ComposerSuggest
       v-if="suggesting && trigger"
       class="absolute inset-x-0 bottom-full z-30 mb-2"
@@ -944,12 +1074,12 @@ defineExpose({
       <span
         v-for="dir in dirs"
         :key="dir"
-        class="flex max-w-60 items-center gap-1.5 rounded-md border bg-background/40 py-0.5 pr-1 pl-2 text-[0.78rem]"
+        class="flex max-w-60 items-center gap-1.5 rounded-md border bg-background/40 py-0.5 pr-1 pl-2 text-3sm"
         v-tooltip="`${dir} – der Agent arbeitet auch in diesem Ordner`"
       >
         <FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
         <span class="truncate">{{ folderName(dir) }}</span>
-        <button type="button" class="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" :aria-label="`${folderName(dir)} entfernen`" @click="removeFolder(dir)">
+        <button type="button" class="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" :aria-label="`${folderName(dir)} entfernen`" v-tooltip="`${folderName(dir)} entfernen`" @click="removeFolder(dir)">
           <XIcon class="size-3" />
         </button>
       </span>
@@ -962,7 +1092,7 @@ defineExpose({
         <button
           type="button"
           class="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-popover opacity-0 transition-opacity outline-none group-hover/img:opacity-100 focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label="Bild entfernen"
+          aria-label="Bild entfernen" v-tooltip="'Bild entfernen'"
           @click="images.splice(i, 1)"
         >
           <XIcon class="size-3" />
@@ -975,7 +1105,7 @@ defineExpose({
         v-if="marked"
         ref="mirror"
         aria-hidden="true"
-        class="composer-mirror pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
+        class="composer-mirror pointer-events-none absolute inset-0 overflow-hidden px-4 pt-3.5 pb-2 text-md leading-relaxed [overflow-wrap:break-word] whitespace-pre-wrap text-transparent select-none"
       >
         <template v-for="(part, i) in marked" :key="i"><mark v-if="part.id" class="chat-ref-mark" :data-chat="part.id" :data-hot="part.id === hotChat || undefined">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>
       </div>
@@ -983,7 +1113,7 @@ defineExpose({
       <button
         v-if="shellMode"
         type="button"
-        class="shrink-0 self-start pt-3.5 pl-4 font-mono text-[0.95rem] leading-relaxed font-semibold text-(--tool-shell)"
+        class="shrink-0 self-start pt-3.5 pl-4 font-mono text-md leading-relaxed font-semibold text-(--tool-shell)"
         aria-label="Shell-Modus beenden"
         v-tooltip="'Shell-Modus beenden (Esc)'"
         @click="leaveShellMode"
@@ -1002,8 +1132,8 @@ defineExpose({
         :spellcheck="!shellMode && !dictating"
         :class="
           cn(
-            'relative max-h-[40vh] min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[0.95rem] leading-relaxed outline-none placeholder:text-muted-foreground/70',
-            shellMode && 'pl-2 font-mono text-[0.9rem]',
+            'relative max-h-[40vh] min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-md leading-relaxed outline-none placeholder:text-muted-foreground',
+            shellMode && 'pl-2 font-mono text-md',
             suggested && 'pr-24',
             hotChat && 'cursor-pointer',
           )
@@ -1021,24 +1151,27 @@ defineExpose({
         @mousedown="onPointerDown"
       />
       <!-- The guess is the placeholder; this says how to take it. -->
-      <span v-if="suggested" class="pointer-events-none absolute top-3.5 right-4 flex h-[1.65em] items-center gap-1 text-[0.72rem] text-muted-foreground/80">
+      <span v-if="suggested" class="pointer-events-none absolute top-3.5 right-4 flex h-[1.65em] items-center gap-1 text-2xs text-muted-foreground">
         <Kbd>Tab</Kbd> übernimmt
       </span>
     </div>
+    <p v-if="openPlaceholders && !shellMode" class="flex items-center gap-1.5 px-4 pb-1.5 text-3sm text-muted-foreground">
+      {{ openPlaceholders === 1 ? 'Ein Platzhalter offen' : `${openPlaceholders} Platzhalter offen` }} · <Kbd>Tab</Kbd> springt zum nächsten
+    </p>
     <!-- Shell mode: what happens with the line, instead of what only matters to prompts. -->
-    <div v-if="shellMode" class="flex min-h-9 items-center gap-2 px-4 pb-2 text-[0.8rem] text-muted-foreground">
+    <div v-if="shellMode" class="flex min-h-9 items-center gap-2 px-4 pb-2 text-3sm text-muted-foreground">
       <TerminalIcon class="size-3.5 shrink-0 text-(--tool-shell)" />
       <span class="shrink-0 font-medium text-(--tool-shell)">Shell-Modus</span>
       <span class="min-w-0 truncate" v-tooltip="shellTip">
         · {{ shellName }} {{ sessionId ? 'im Ordner des Chats' : 'im Projektordner, in einem neuen Chat' }}
       </span>
-      <span class="ml-auto shrink-0 text-[0.75rem] opacity-80">Esc beendet</span>
-      <Button size="icon-sm" :disabled="!canSend" aria-label="Befehl ausführen" class="rounded-full bg-(--tool-shell) text-background hover:bg-(--tool-shell)/85" @click="send">
+      <span class="ml-auto shrink-0 text-3sm opacity-80">Esc beendet</span>
+      <Button size="icon-sm" :disabled="!canSend" aria-label="Befehl ausführen" v-tooltip="'Befehl ausführen'" class="rounded-full bg-(--tool-shell) text-background hover:bg-(--tool-shell)/85" @click="send()">
         <ArrowUpIcon />
       </Button>
     </div>
     <div v-else class="flex items-center gap-1 px-2 pb-2">
-      <ComposerAddMenu ref="addMenu" :session-id="sessionId" :provider="provider" :disabled="disabled" @files="pickFiles" @folder="addFolder" @commands="startCommand" />
+      <ComposerAddMenu ref="addMenu" :session-id="sessionId" :provider="provider" :templates="templates" :disabled="disabled" @template="pickTemplate" @manage-templates="manageTemplates" @files="pickFiles" @folder="addFolder" @commands="startCommand" />
       <ComposerControls
         :provider="provider"
         :account="account"
@@ -1064,7 +1197,7 @@ defineExpose({
             @click="settingsOpen = !settingsOpen"
           >
             <SettingsIcon class="size-3.5" />
-            <span v-for="chip in chips" :key="chip.label" :class="cn('truncate text-[0.8rem]', chip.class)">{{ chip.label }}</span>
+            <span v-for="chip in chips" :key="chip.label" :class="cn('truncate text-3sm', chip.class)">{{ chip.label }}</span>
             <ChevronDownIcon :class="cn('size-3 opacity-60 transition-transform', settingsOpen && 'rotate-180')" />
           </Button>
         </template>
@@ -1088,6 +1221,7 @@ defineExpose({
           size="icon-sm"
           variant="secondary"
           :disabled="stopAsked"
+          class="rounded-full"
           :aria-label="stopAsked ? 'Wird angehalten' : 'Anhalten'"
           v-tooltip="stopAsked ? 'Wird angehalten …' : 'Anhalten (Esc)'"
           @click="stop"

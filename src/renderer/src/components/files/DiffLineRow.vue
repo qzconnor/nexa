@@ -177,7 +177,7 @@ const style = computed(() => {
     <!-- At the right edge of the view however far it scrolls sideways. -->
     <span
       v-if="hunkActions"
-      class="sticky right-0 z-10 ml-auto flex shrink-0 items-center gap-0.5 bg-(--diff-hunk) pr-2 pl-3 font-sans text-[11px] not-italic select-none"
+      class="sticky right-0 z-10 ml-auto flex shrink-0 items-center gap-0.5 bg-(--diff-hunk) pr-2 pl-3 font-sans text-3sm not-italic select-none"
     >
       <button
         type="button"

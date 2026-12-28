@@ -173,7 +173,7 @@ const rowState = (key: string) =>
         />
         <span class="ml-2 shrink-0 truncate">{{ baseName(file.path) }}</span>
         <span class="ml-2 min-w-0 flex-1 truncate text-xs text-muted-foreground" v-tooltip="file.path">{{ parentPath(file.path) }}</span>
-        <span class="ml-2 shrink-0 rounded-full bg-foreground/8 px-1.5 text-[11px] text-muted-foreground tabular-nums">{{ file.matches.length }}</span>
+        <span class="ml-2 shrink-0 rounded-full bg-foreground/8 px-1.5 text-3sm text-muted-foreground tabular-nums">{{ file.matches.length }}</span>
       </div>
       <template v-if="!collapsed.has(file.path)">
         <div
@@ -189,7 +189,7 @@ const rowState = (key: string) =>
           @click="onLineClick(file.path, match.line, false)"
           @dblclick="onLineClick(file.path, match.line, true)"
         >
-          <span class="mr-2 w-[4ch] shrink-0 text-right font-mono text-[11px] text-muted-foreground tabular-nums">{{ match.line }}</span>
+          <span class="mr-2 w-[4ch] shrink-0 text-right font-mono text-3sm text-muted-foreground tabular-nums">{{ match.line }}</span>
           <span class="min-w-0 flex-1 truncate font-mono text-xs whitespace-pre"
             ><template v-for="(part, i) in splitByRanges(match.text, match.ranges)" :key="i"
               ><mark v-if="part.changed" class="rounded-[3px] bg-primary/25 text-inherit">{{ part.text }}</mark

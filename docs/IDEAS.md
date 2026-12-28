@@ -208,11 +208,10 @@ Schon gut gelöst:
 |---|---|---|
 | E1 | Vorgaben je Projekt (CLI, Account, Modell, Aufwand, Freigaben) | M |
 | E3 | Freigabestufen für die Browser-Werkzeuge | S |
-| E4 | Prompt-Vorlagen mit Platzhaltern | M |
+| E4 | Prompt-Vorlagen je Projekt | S |
 | E5 | Umgebungsvariablen je CLI und Account (Proxy, Telemetrie) | S–M |
 | E6 | Einstellungen fürs Terminal | M |
 | E7 | Prompt für alle Chats; Nexas eigener Teil abschaltbar | S |
-| E8 | Tastenkürzel anpassen | M |
 | E9 | Token und API-Key vor Befehlen verbergen | S |
 | E10 | „Zurücksetzen“ je Karte | S |
 | E11 | Terminals beim Start wiederherstellen | M |
@@ -231,10 +230,9 @@ Schon gut gelöst:
   Browser-Werkzeuge fragen immer.
 - CM: `browserToolsAllowed`, `browserSensitiveAllowed` (`shared/defaults.ts`).
 
-**E4 – Prompt-Vorlagen mit Platzhaltern**
-- Textbausteine global oder je Projekt, mit `{{datei}}`, `{{branch}}`, `{{auswahl}}`. Sie stehen in der
-  `/`-Vervollständigung und im „+“-Menü und gehen in jeder CLI gleich; `/` zeigt heute nur Befehle der CLIs.
-- Wo: `snippets.json`, `lib/composer-suggest.ts`, `ComposerAddMenu`, neue Seite der Einstellungen.
+**E4 – Prompt-Vorlagen je Projekt**
+- Vorlagen mit Platzhaltern gibt es (Einstellungen › Chat), aber nur global. Offen: Vorlagen je Projekt und
+  Platzhalter für Datei und Auswahl.
 
 **E5 – Umgebungsvariablen je CLI und Account**
 - Mit Vorlagen: `HTTPS_PROXY`/`NO_PROXY`, `DISABLE_TELEMETRY`,
@@ -254,10 +252,6 @@ Schon gut gelöst:
   für Nexas Teil des Systemprompts, um Tokens zu sparen.
 - CM: `claude.appContext`. Nexa: nur je Projekt und Trenner (`folder-prompts.ts`), `sessionInstructions`
   hängt immer an.
-
-**E8 – Tastenkürzel anpassen**
-- Eigene Belegung für die Kürzel aus `shared/shortcuts.ts`, die heute fest verdrahtet sind. Die Übersicht
-  selbst ist U7.
 
 **E9 – Token und API-Key vor Befehlen verbergen**
 - Ein Token, das Nexa an Claude Code gibt, sehen Bash, Hooks und MCP-Server nicht.
@@ -280,93 +274,8 @@ Schon gut gelöst:
 
 ## Oberfläche
 
-| | Idee | Aufwand |
-|---|---|---|
-| U1 | Schmales Fenster: dem Chat bleibt Platz | M |
-| U3 | Drag & Drop ins Eingabefeld für alle Dateien | S–M |
-| U5 | Abbrüche der CLI als Karte mit Aktionen | S–M |
-| U6 | Archivieren mit Rückweg | S–M |
-| U7 | Tastenkürzel sichtbar machen | S–M |
-| U8 | Chat-Zeilen der Seitenleiste per Tastatur | S |
-| U9 | Tooltips vereinheitlichen | S |
-| U10 | Barrierefreiheit | S |
-| U11 | Startseite und Laden eines Chats | S |
-| U12 | Einheitliche Menüs, Knöpfe und Texte | S |
-| U13 | Schriftgrößen als Tokens | M |
-
-**U1 – Schmales Fenster: dem Chat bleibt Platz**
-- Die Seitenleiste klappt nie von selbst ein. Es gibt keine Breakpoints.
-- Terminal und Browser halten je für sich 360 px frei, zusammen nicht. Bei 1366 px mit Seitenleiste und
-  beiden Panels schrumpft der Chat auf 0; bei 1100 px wird der Browser rechts abgeschnitten.
-- Vorschlag: Panels gemeinsam begrenzen (Chat mindestens 360 px) oder als Tabs in ein rechtes Panel legen.
-  Unter etwa 1000 px die Seitenleiste als Overlay. (Strg+B und die ziehbare Breite gibt es.)
-
-**U3 – Drag & Drop ins Eingabefeld für alle Dateien**
-- Seit der Durchsicht vom Dezember werden andere Dateien als Bilder beim Ziehen und Einfügen zur
-  `@`-Erwähnung. Offen ist der Rest.
-- Der Rahmen flackert, weil `dragleave` an jedem Kind feuert. Auch ein Chat aus der Seitenleiste wird als
-  Ablage angenommen.
-- Vorschlag wie CM `TerminalPane.vue`: `dragDepth` zählen, nur `Files` und Dateibaum annehmen, ein Overlay
-  „Loslassen hängt Bilder an und erwähnt Dateien“, der ganze Chat als Ablage. Ordner werden zu „Ordner
-  hinzufügen“.
-
-**U5 – Abbrüche der CLI als Karte mit Aktionen**
-- Heute steht roher stderr-Text als rote Fläche unter dem Chat: ohne Überschrift, ungekürzt, ohne Aktion.
-- Vorschlag wie die Leiste „Prozess beendet“ in CM `TerminalPane.vue`: eine Zeile („Claude Code wurde mit
-  einem Fehler beendet“), Details zum Aufklappen, „Kopieren“. „Chat neu starten“ und „Erneut senden“ gibt
-  es seit der Durchsicht vom Dezember.
-
-**U6 – Archivieren mit Rückweg**
-- Toast mit „Rückgängig“ und „Aus dem Archiv holen“ in beiden Menüs eines Chats gibt es seit der
-  Durchsicht vom Dezember. Es fehlt eine Archiv-Ansicht: Einen archivierten Chat muss man erst über die
-  Schnellsuche finden.
-- Vorschlag: „Archiv (n)“ am Ende der Seitenleiste oder als Filter der Schnellsuche.
-
-**U7 – Tastenkürzel sichtbar machen**
-- Seit der Durchsicht vom Dezember stehen die Kürzel in den Tooltips von „Neuer Chat“, „Posteingang“ und
-  „Einstellungen“, an den wichtigsten Befehlen der Befehlsliste und als Liste „Tastenkürzel“ im `?`-Modus
-  der Schnellsuche (aus `SHORTCUTS` in `shared/shortcuts.ts`).
-- Offen: Der Befehlsliste fehlen die Befehle für Dateien und Browser samt Kürzeln (Strg+Umschalt+E, F3 …).
-  Für die Seitenleiste gibt es kein Kürzel (Strg+B, siehe U1).
-
-**U8 – Chat-Zeilen der Seitenleiste per Tastatur**
-- Umbenennen und Löschen gehen nur per Rechtsklick; F2 und Entf tun nichts, obwohl `lib/tab-keys.ts` das
-  kann. Gekürzte Titel haben keinen Tooltip, und der Zustand ist nur an der Farbe zu erkennen.
-- Vorschlag wie CM `SessionListItem.vue`: F2, Entf, Strg+Enter, Kürzel im Kontextmenü, Tooltip mit vollem
-  Titel und Zustand in Worten („Wartet auf dich“), Zustand auch als Text für Screenreader.
-
-**U9 – Tooltips vereinheitlichen**
-- 31 Icon-Knöpfe haben nur ein `aria-label`, unter anderem in ChatView, Composer, TitleBar,
-  Einstellungen, Accounts, Artefakte und CLI-Konfiguration. `BrowserLog.vue` hat nicht einmal das.
-- Rund 25 native `title`-Attribute stehen da, obwohl `lib/tooltip.ts` sie ersetzen soll; in `ChatView.vue`
-  erscheinen deshalb zwei Tooltips. Dass ein Doppelklick den Chattitel umbenennt, sagt nichts.
-- Vorschlag: überall `v-tooltip`, mit Kürzel; ein Test, der Icon-Knöpfe ohne Tooltip meldet.
-
-**U10 – Barrierefreiheit**
-- Englische Texte in den Grundbausteinen: `Spinner.vue` („Loading“, rund 75-mal), `DialogContent.vue`
-  („Close“).
-- `text-muted-foreground/70` bei 0,7rem in der Seitenleiste erreicht in mehreren Themes nur 3,1–4,1 : 1.
-- Vorschlag: „Lädt …“, „Schließen“, `/70` weglassen. (Das X an angehängten Bildern zeigt sich seit der
-  Durchsicht vom Dezember auch beim Tastaturfokus.)
-
-**U11 – Startseite und Laden eines Chats**
-- Die Startseite zeigt nur Logo, Projektwahl und Eingabe. Ein Chat lädt mit einem einzelnen Spinner, dann
-  springt der Verlauf herein.
-- Vorschlag wie CM `TerminalEmptyState.vue`: zuletzt genutzte Projekte, eine Zeile mit Kürzeln; beim Laden
-  Skeletons.
-
-**U12 – Einheitliche Menüs, Knöpfe und Texte**
-- Die vier wichtigsten „Löschen“ sind per Klasse rot statt `variant="destructive"`, beim Hover verliert sich
-  das Rot.
-- Senden ist rund, Anhalten an derselben Stelle eckig.
-- Die Auslassungspunkte sind uneinheitlich („Chat umbenennen…“ neben „Startbefehle …“).
-- Der Slider-Daumen hat `bg-white`. („Session“ statt „Chat“ ist seit der Durchsicht vom Dezember behoben.)
-
-**U13 – Schriftgrößen als Tokens**
-- 20 feste Größen an rund 240 Stellen (`text-[0.8rem]`, `text-[11px]`, `text-[0.78rem]` …), viele weniger
-  als einen halben Pixel auseinander. CM kommt mit fast nur `text-[11px]` aus.
-- Vorschlag: zwei, drei Zwischenstufen als Tokens in `@theme` (`main.css`), die festen Werte darauf
-  umstellen.
+Die Ideen hier sind umgesetzt (ROADMAP.md). Offen ist nur Strg+Enter auf einer Chat-Zeile der Seitenleiste
+(eigenes Fenster) wie in CM `SessionListItem.vue`.
 
 Schon in Ordnung: Umlaute und Anführungszeichen in sichtbaren Texten, Theme-Tokens fast überall, Fokus-Ringe,
 Trenngriffe per Tastatur, einheitlicher Aufbau der Dialoge.
@@ -513,6 +422,8 @@ Gibt es schon:
 - Export als Markdown
 - Dauer und Tokens je Turn
 - angeheftete Chats
+- lange Prompts eingeklappt
+- Lesezeichen
 
 | | Idee | Aufwand |
 |---|---|---|
@@ -520,8 +431,6 @@ Gibt es schon:
 | N3 | Abzweigen ab jeder Antwort | M |
 | N4 | Von Prompt zu Prompt springen | M |
 | N5 | Mermaid, Mathe und HTML-Vorschau im Markdown | M |
-| N6 | Lange Prompts und eingefügten Text einklappen | S |
-| N7 | Lesezeichen für Nachrichten | M |
 | N8 | Export als HTML und PDF, vollständigeres Markdown | M |
 | N9 | Zusammenfassung des Kontexts lesbar machen | S |
 | N10 | Antworten vergleichen | L |
@@ -545,15 +454,6 @@ Gibt es schon:
   und ```` ```svg ```` ein Knopf „Vorschau“ (wie R4).
 - Diagramme gibt es heute nur über `render_diagram`, das Codex, Antigravity und Claude ohne Nexa-Werkzeuge
   nicht nutzen.
-
-**N6 – Lange Prompts und eingefügten Text einklappen**
-- Prompts über etwa 600 Zeichen mit „Ganz zeigen“, eingefügte Logs als „Eingefügter Text · N Zeilen“, ein
-  Umschalter Markdown/Text.
-- `AgentThread.vue` hat das Muster (`LONG_TASK`). CM: `PastedBlock.vue`.
-
-**N7 – Lesezeichen für Nachrichten**
-- Nachrichten markieren. Eine Liste im Menü des Chats und in der Schnellsuche, auch über Chats hinweg; ein
-  Klick springt hin (wie bei N4).
 
 **N8 – Export als HTML und PDF, vollständigeres Markdown**
 - Eigenständiges HTML (Farben des Themes, gefärbter Code, Diagramme als SVG) und PDF über `printToPDF`.

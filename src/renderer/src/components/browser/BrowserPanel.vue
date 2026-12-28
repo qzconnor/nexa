@@ -17,13 +17,19 @@ import BrowserFavicon from './BrowserFavicon.vue'
  * its left edge drags it wider or narrower. In full screen it covers the whole chat, to use the page
  * (a login, say) with room; Esc or its button ends that.
  */
-const props = defineProps<{ sessionId: string }>()
+const props = defineProps<{
+  sessionId: string
+  /** As wide as it shows, and the most it may be dragged to: the chat and the terminal take room too (lib/panel-fit). */
+  width: number
+  max: number
+  /** Below the terminal in one column. */
+  stacked?: boolean
+}>()
+const emit = defineEmits<{ resizeStart: [] }>()
 
 const browsers = useBrowsersStore()
 const sessions = useSessionsStore()
 
-/** The chat keeps at least this much room (px). */
-const MIN_CHAT_WIDTH = 360
 const DEFAULT_WIDTH = 560
 
 const fullscreen = computed(() => browsers.fullscreen === props.sessionId)
@@ -93,7 +99,7 @@ onBeforeUnmount(() => {
   const slot = browsers.slot
   if (slot && (slot.sessionId === props.sessionId || slot.sessionId === reported)) browsers.setSlot(null)
 })
-watch([open, fullscreen, () => props.sessionId, () => browsers.width], () => void nextTick(measure), { flush: 'post' })
+watch([open, fullscreen, () => props.sessionId, () => props.width, () => props.stacked], () => void nextTick(measure), { flush: 'post' })
 
 // Esc ends the full screen while the window has the keyboard (in the page, the page gets its keys).
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -112,15 +118,12 @@ function hide(): void {
 const resizing = ref(false)
 let endResize: (() => void) | null = null
 
-function maxWidth(): number {
-  const container = panel.value?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
-  return Math.max(MIN_PANEL_WIDTH, container - MIN_CHAT_WIDTH)
-}
+const maxWidth = () => Math.max(MIN_PANEL_WIDTH, props.max)
 
 /** The panel's edge moved with the keyboard, 16 px a step; it grows to the left. */
 function onResizeKey(event: KeyboardEvent) {
   const width = separatorValue(event, true, {
-    value: browsers.width,
+    value: props.width,
     min: MIN_PANEL_WIDTH,
     max: maxWidth(),
     step: 16,
@@ -129,6 +132,7 @@ function onResizeKey(event: KeyboardEvent) {
   })
   if (width === null) return
   event.preventDefault()
+  emit('resizeStart')
   browsers.setWidth(width)
   browsers.saveWidth()
 }
@@ -140,6 +144,7 @@ function onResizeStart(event: PointerEvent) {
   handle.setPointerCapture(event.pointerId)
   const right = panel.value.getBoundingClientRect().right
   const max = maxWidth()
+  emit('resizeStart')
   resizing.value = true
   // The pages would take the pointer as it passes over them (main.css).
   document.documentElement.dataset.resizing = 'col'
@@ -206,10 +211,10 @@ const iconButton =
     :class="
       cn(
         'flex flex-col',
-        fullscreen ? 'absolute inset-0 z-30 bg-(--surface-solid)' : 'relative h-full max-w-[calc(100%-22.5rem)] shrink-0 border-l',
+        fullscreen ? 'absolute inset-0 z-30 bg-(--surface-solid)' : stacked ? 'relative min-h-0 flex-1 border-t' : 'relative h-full shrink-0 border-l',
       )
     "
-    :style="fullscreen ? undefined : { width: `${browsers.width}px`, minWidth: `${MIN_PANEL_WIDTH}px` }"
+    :style="fullscreen || stacked ? undefined : { width: `${width}px` }"
   >
     <!-- The panel's left edge: a line to drag its width by. -->
     <div
@@ -218,7 +223,7 @@ const iconButton =
       aria-orientation="vertical"
       aria-label="Breite des Browsers ändern"
       tabindex="0"
-      :aria-valuenow="Math.round(browsers.width)"
+      :aria-valuenow="Math.round(width)"
       :aria-valuemin="MIN_PANEL_WIDTH"
       class="group/handle absolute inset-y-0 -left-[5px] z-20 w-[9px] cursor-col-resize outline-none"
       @pointerdown="onResizeStart"
