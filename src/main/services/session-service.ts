@@ -42,6 +42,8 @@ import { nexaCategoryOn, nexaToolOn } from '@shared/nexa-tools'
 import { enabledProviders, PROVIDERS, supportedMode } from '@shared/providers'
 import { redactSecrets } from '@shared/redact'
 import { cleanBookmarks } from '@shared/bookmarks'
+import { isUserPrompt, type HelperLink, type HelperReportRef } from '@shared/team'
+import { MAX_TEAM_CHAIN } from './team-reports'
 import { cleanTags } from '@shared/session-tags'
 import { wslLocation } from '@shared/wsl'
 import { plainOutput } from '@shared/terminal'
@@ -67,6 +69,7 @@ import type {
   ToolSettings,
   UsageDay,
   UsageStats,
+  UsageWindow,
 } from '@shared/types'
 import { firstLine, searchTerms } from '@shared/utils'
 import type { AccountService } from '../accounts/account-service'
@@ -92,7 +95,7 @@ import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
 import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
 import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
-import { AFTER_SHELL_MESSAGE, chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
+import { AFTER_SHELL_MESSAGE, chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, teamMessage, undeliveredContext, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
 import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
@@ -138,6 +141,8 @@ interface SessionState {
    * prompt sets it to 0, a message from another chat to one more than that chat's.
    */
   chatChain?: number
+  /** A helper whose first message is on its way (`newFromChat` counts it). */
+  starts?: boolean
   /** What pages of MCP tools want the agent to know with the next prompt, by their tool item (`setMcpAppContext`). */
   appContexts?: Map<string, { tool: string; text: string }>
   /**
@@ -182,6 +187,16 @@ export interface PeerChat {
   status: SessionRuntime['status']
   updatedAt: number
   archived: boolean
+  /** The chat it helps (shared/team.ts). */
+  helperOf?: string
+}
+
+/** Who a prompt is from when the user didn't write it: another chat's agent, or Nexa about a coordinator's helpers. */
+export interface PromptSource {
+  origin?: ChatOrigin
+  reports?: HelperReportRef[]
+  /** Its place in a chain of messages between chats (`SessionState.chatChain`). */
+  chain: number
 }
 
 interface Events extends Record<string, unknown[]> {
@@ -193,6 +208,8 @@ interface Events extends Record<string, unknown[]> {
   turnEnded: [sessionId: string]
   /** A run needs the user: its turn ended, it asks something, or it stopped at a limit (notifications). */
   attention: [sessionId: string, attention: Attention]
+  /** The chat's work ended without a result: stopped by the user, or with its CLI (`error`: which failed). */
+  ended: [sessionId: string, error: string | null]
 }
 
 /** Why a chat's run needs the user now; only from Nexa's own runs, never from what came from outside. */
@@ -273,6 +290,40 @@ function progressOnly(prev: ChatItem, next: ChatItem): boolean {
 /** What the chats' worktrees take of git. */
 export type WorktreeGit = Pick<GitService, 'addWorktree' | 'removeWorktree'>
 
+/** What another chat's agent starts a chat with (`newFromChat`). */
+export interface NewChatInput {
+  provider: ProviderId
+  text: string
+  title?: string
+  helper?: boolean
+  worktree?: boolean
+}
+
+/**
+ * The most used limit window of an account (percent). Windows of single models count only when there are
+ * no others, and then the least used: another of its models may still be free.
+ */
+function usedPercent(windows: readonly UsageWindow[]): number {
+  const now = Date.now()
+  const current = windows.filter((w) => !w.resetsAt || w.resetsAt > now)
+  const general = current.filter((w) => !w.models?.length)
+  if (general.length) return Math.max(...general.map((w) => w.usedPercent))
+  return current.length ? Math.min(...current.map((w) => w.usedPercent)) : 0
+}
+
+/** A helper's worktree by its title, so that its branch says whose it is; never one there is already. */
+function helperWorktreeName(title: string | undefined): string {
+  const slug = (title ?? '')
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, '')
+  return `${slug || 'helper'}-${randomUUID().slice(0, 4)}`
+}
+
 const IDLE: SessionRuntime = { status: 'idle', connected: false }
 /**
  * How long a Codex run stays idle before it lets go of its thread. Codex's server keeps it loaded
@@ -347,6 +398,8 @@ export class SessionService extends TypedEmitter<Events> {
   private paused: { by: string; title: string; until: number; interrupted: Set<string> } | null = null
   /** Work for after a chat's turn, by session (`afterTurn`). */
   private readonly afterTurnTasks = new Map<string, { label: string; task: () => Promise<void>; whenStopped?: () => Promise<void> }[]>()
+  /** Helpers being started, by coordinator. */
+  private readonly startingHelpers = new Map<string, number>()
   /** Chats whose `turnOver` runs. */
   private readonly turningOver = new Set<string>()
   private saveTimer: NodeJS.Timeout | null = null
@@ -432,8 +485,13 @@ export class SessionService extends TypedEmitter<Events> {
 
   /** The chat's CLI works for it: a turn runs or waits, prompts wait, or it compacts. */
   private atWork(s: SessionState): boolean {
+    return this.inWork(s) || !!s.sending
+  }
+
+  /** As `atWork`, without a prompt still on its way: what a stop of the CLI cuts off. */
+  private inWork(s: SessionState): boolean {
     const { status, queued, compactingSince } = s.runtime
-    return status === 'starting' || status === 'running' || status === 'waiting' || !!queued?.length || !!compactingSince || !!s.sending
+    return status === 'starting' || status === 'running' || status === 'waiting' || !!queued?.length || !!compactingSince
   }
 
   /** A shell or agent of the CLI still runs in the background, after its turn: it would end with the CLI. */
@@ -446,6 +504,15 @@ export class SessionService extends TypedEmitter<Events> {
   /** What the chat's CLI does right now; null for a chat Nexa doesn't have. */
   statusOf(id: string): SessionStatus | null {
     return this.sessions.get(id)?.runtime.status ?? null
+  }
+
+  runtimeOf(id: string): SessionRuntime | null {
+    return this.sessions.get(id)?.runtime ?? null
+  }
+
+  /** Agents of the chat's CLI at work in the background: the CLI goes on by itself once they are done. */
+  backgroundAgents(id: string): number {
+    return this.sessions.get(id)?.runtime.background?.agents ?? 0
   }
 
   /** What each chat that isn't idle does: for a window that comes later, and for other devices (Remote Control). */
@@ -603,7 +670,7 @@ export class SessionService extends TypedEmitter<Events> {
     const now = Date.now()
     // The conversations from before a `/clear` stay the old chat's: deleting the new one leaves them.
     // A branch is the user's own chat, no run of the task.
-    const { pinned: _pinned, archived: _archived, importedFrom: _imported, earlierCli: _earlier, scheduledTask: _task, ...rest } = from
+    const { pinned: _pinned, archived: _archived, importedFrom: _imported, earlierCli: _earlier, scheduledTask: _task, helper: _helper, ...rest } = from
     const meta: SessionMeta = {
       ...structuredClone(rest),
       id: randomUUID(),
@@ -1610,7 +1677,7 @@ export class SessionService extends TypedEmitter<Events> {
    * `afterShell`: Nexa's own prompt after the user's `!` commands (`continueAfterShell`); `input.text`
    * only names them in the chat.
    */
-  async send(id: string, input: SendInput, from?: { origin: ChatOrigin; chain: number }, afterShell = false): Promise<void> {
+  async send(id: string, input: SendInput, from?: PromptSource, afterShell = false): Promise<void> {
     const s = await this.loaded(id)
     const meta = s.meta
     const project = this.projects.get(meta.projectId)
@@ -1665,7 +1732,8 @@ export class SessionService extends TypedEmitter<Events> {
       text,
       images: input.images?.length ? input.images : undefined,
       ...(steer ? { steer: true } : {}),
-      ...(from ? { from: from.origin } : {}),
+      ...(from?.origin ? { from: from.origin } : {}),
+      ...(from?.reports ? { reports: from.reports } : {}),
       ...(afterShell ? { afterShell: true } : {}),
     }
     s.chatChain = from?.chain ?? 0
@@ -1690,7 +1758,13 @@ export class SessionService extends TypedEmitter<Events> {
         if (context) {
           this.put(s, { kind: 'notice', id: randomUUID(), ts: Date.now(), provider, level: 'info', text: `${PROVIDERS[provider].name} übernimmt den Chat`, detail: 'Mit dem bisherigen Verlauf als Kontext' })
         }
-        const message = afterShell ? AFTER_SHELL_MESSAGE : from ? chatMessage(from.origin, text) : text
+        const message = afterShell
+          ? AFTER_SHELL_MESSAGE
+          : from?.reports
+            ? teamMessage(from.reports, text)
+            : from?.origin
+              ? chatMessage(from.origin, text, meta.helper?.of === from.origin.sessionId && !from.origin.device)
+              : text
         // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
         const chatTools = !from && !afterShell && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
         const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
@@ -1777,6 +1851,7 @@ export class SessionService extends TypedEmitter<Events> {
         status: this.sessions.get(meta.id)?.runtime.status ?? 'idle',
         updatedAt: meta.updatedAt,
         archived: !!meta.archived,
+        ...(meta.helper ? { helperOf: meta.helper.of } : {}),
       }
     })
   }
@@ -1809,18 +1884,72 @@ export class SessionService extends TypedEmitter<Events> {
   async sendFromChat(fromId: string, toId: string, text: string): Promise<void> {
     if (fromId === toId) throw new Error('This is the chat you are in; a chat cannot send to itself.')
     const sender = this.get(fromId)
-    this.get(toId)
-    const chain = this.nextChain(sender)
+    const target = this.get(toId)
+    const helper = target.meta.helper?.of === fromId && this.teamsOn() ? target.meta.helper : null
+    const chain = this.nextChain(sender, !!helper || sender.meta.helper?.of === toId)
+    if (helper) {
+      this.requireTeamUsage(this.chatAccount(toId)!)
+      if (!this.atWork(target)) this.requireFreeHelper(fromId, toId)
+    }
     const origin: ChatOrigin = { sessionId: fromId, title: sender.meta.title, provider: sender.runProvider ?? sender.meta.provider }
-    await this.send(toId, { text }, { origin, chain })
+    // Before it goes: a helper may be done, or fail, before `send` is back.
+    if (helper) this.setHelper(toId, { ...helper, awaiting: true })
+    try {
+      await this.send(toId, { text }, { origin, chain })
+    } catch (error) {
+      // The coordinator hears of it right here.
+      if (helper) this.setHelper(toId, helper)
+      throw error
+    }
+  }
+
+  /** Helpers are on: a part of the chat tools (`tools.teams`). */
+  teamsOn(): boolean {
+    const { tools } = this.settings()
+    return tools.teams && nexaCategoryOn(tools, 'chat')
+  }
+
+  /** How many messages between chats led to the chat since the user last wrote in one of them. */
+  chainOf(id: string): number {
+    return this.sessions.get(id)?.chatChain ?? 0
+  }
+
+  /** What the helper `id` keeps about its coordinator. */
+  setHelper(id: string, helper: HelperLink): void {
+    const s = this.sessions.get(id)
+    if (!s) return
+    s.meta.helper = helper
+    this.saveSoon()
+  }
+
+  /** Nexa's own prompt to a coordinator about its helpers (services/team-reports.ts). */
+  async sendReports(id: string, text: string, reports: HelperReportRef[], chain: number): Promise<void> {
+    await this.send(id, { text }, { reports, chain })
+  }
+
+  /** The account the chat works with has used a limit as far as the user lets teams go (`tools.teamUsagePercent`). */
+  teamUsageReached(id: string): boolean {
+    const account = this.chatAccount(id)
+    return !!account && usedPercent(this.providers.usage().find((u) => u.accountId === account.accountId)?.windows ?? []) >= this.settings().tools.teamUsagePercent
+  }
+
+  private requireTeamUsage({ provider, accountId }: { provider: ProviderId; accountId: string }): void {
+    const max = this.settings().tools.teamUsagePercent
+    const used = usedPercent(this.providers.usage().find((u) => u.accountId === accountId)?.windows ?? [])
+    if (used >= max) {
+      throw new Error(
+        `Nexa stopped this: ${Math.round(used)} % of a limit of the ${PROVIDERS[provider].name} account is used, and the user lets helpers work only up to ${max} %. Tell your user what is open, or have a helper with another CLI do it.`,
+      )
+    }
   }
 
   /** The place in a chain of messages between chats that a message from this chat takes. */
-  private nextChain(sender: SessionState): number {
+  private nextChain(sender: SessionState, team = false): number {
     const chain = (sender.chatChain ?? 0) + 1
-    if (chain > MAX_CHAT_CHAIN) {
+    const max = team ? MAX_TEAM_CHAIN : MAX_CHAT_CHAIN
+    if (chain > max) {
       throw new Error(
-        `Nexa stopped this: ${MAX_CHAT_CHAIN} messages between chats in a row without the user. Tell your user what is open; the chain starts anew once they write in a chat.`,
+        `Nexa stopped this: ${max} messages between chats in a row without the user. Tell your user what is open; the chain starts anew once they write in a chat.`,
       )
     }
     return chain
@@ -1828,21 +1957,70 @@ export class SessionService extends TypedEmitter<Events> {
 
   /**
    * A new chat that one chat's agent starts, in its own project and folder, with the default account,
-   * model and permissions of the CLI; its first prompt is the message.
+   * model and permissions of the CLI; its first prompt is the message. As a `helper` it stays tied to
+   * the chat that started it (shared/team.ts), on request in a worktree of its own, branched from the
+   * commit that chat works on.
    */
-  async newFromChat(fromId: string, input: { provider: ProviderId; text: string; title?: string }): Promise<SessionMeta> {
+  async newFromChat(fromId: string, input: NewChatInput): Promise<SessionMeta> {
     const sender = this.get(fromId)
+    // One level only: helpers that start helpers used up whole limits in other tools.
+    if (sender.meta.helper && this.sessions.has(sender.meta.helper.of)) {
+      throw new Error('This chat is a helper of another one, and helpers do not start chats. Tell the chat that started you what else is needed.')
+    }
+    if (input.worktree && !input.helper) throw new Error('worktree goes with helper: true.')
     // Refused before there is a chat: an empty one in the sidebar would only be in the way.
-    this.nextChain(sender)
+    this.nextChain(sender, input.helper)
     if (!this.providers.isReady(input.provider)) throw new Error(`${PROVIDERS[input.provider].name} is not installed.`)
-    const meta = await this.create({ projectId: sender.meta.projectId, cwd: sender.meta.cwd, provider: input.provider })
+    if (!input.helper) return this.startFromChat(sender, input)
+    if (!this.teamsOn()) throw new Error("The user turned helpers off in Nexa's settings.")
+    this.requireTeamUsage({ provider: input.provider, accountId: this.accounts.resolve(input.provider, undefined, this.providers.defaultAccount(input.provider)) })
+    this.requireFreeHelper(fromId)
+    this.startingHelpers.set(fromId, (this.startingHelpers.get(fromId) ?? 0) + 1)
+    try {
+      return await this.startFromChat(sender, input)
+    } finally {
+      const left = (this.startingHelpers.get(fromId) ?? 1) - 1
+      if (left > 0) this.startingHelpers.set(fromId, left)
+      else this.startingHelpers.delete(fromId)
+    }
+  }
+
+  /** One more helper of the chat may work now (`tools.teamHelpers`); `toId`: the one that would. */
+  private requireFreeHelper(fromId: string, toId?: string): void {
+    // One being started is counted already.
+    if (toId && this.sessions.get(toId)?.starts) return
+    const max = this.settings().tools.teamHelpers
+    // Those on their way count too: an agent asks for several at once.
+    const working =
+      [...this.sessions.values()].filter((s) => s.meta.helper?.of === fromId && !s.starts && this.atWork(s)).length + (this.startingHelpers.get(fromId) ?? 0)
+    if (working >= max) {
+      throw new Error(`Nexa stopped this: ${working} helpers of this chat are at work, and the user allows ${max} at a time. Nexa tells you when one is done; go on with the next one then.`)
+    }
+  }
+
+  private async startFromChat(sender: SessionState, input: NewChatInput): Promise<SessionMeta> {
     const title = input.title?.trim()
+    const meta = await this.create({
+      projectId: sender.meta.projectId,
+      cwd: sender.meta.cwd,
+      provider: input.provider,
+      ...(input.worktree ? { worktree: helperWorktreeName(title), worktreeBase: 'head' as const } : {}),
+    })
+    const s = this.get(meta.id)
     if (title) {
       meta.title = title
       meta.titleSource = 'user'
     }
-    // Should the CLI fail to start, the chat stays with the message and the error, as one the user started.
-    await this.sendFromChat(fromId, meta.id, input.text)
+    if (input.helper) {
+      meta.helper = { of: sender.meta.id }
+      s.starts = true
+    }
+    try {
+      // Should the CLI fail to start, the chat stays with the message and the error, as one the user started.
+      await this.sendFromChat(sender.meta.id, meta.id, input.text)
+    } finally {
+      delete s.starts
+    }
     return meta
   }
 
@@ -1915,7 +2093,7 @@ export class SessionService extends TypedEmitter<Events> {
   async withdrawQueued(id: string): Promise<UserItem[]> {
     const s = this.get(id)
     const run = s.run
-    const own = (s.runtime.queued ?? []).filter((u) => !u.from && !u.handoff)
+    const own = (s.runtime.queued ?? []).filter((u) => isUserPrompt(u))
     const back: UserItem[] = []
     for (const user of own) {
       if (!run?.alive || !run.withdraw || !(await run.withdraw(user.id).catch(() => false))) continue
@@ -2132,6 +2310,8 @@ export class SessionService extends TypedEmitter<Events> {
               this.emit('attention', meta.id, { kind: 'done', provider, accountId, busyMs, answer: turnAnswer(s.items ?? []), ...(item.error ? { error: item.error } : {}) })
             }
           }
+          // Not while prompts wait: „Jetzt senden“ cut the turn off to go on with them.
+          if (current() && item.status === 'interrupted' && !s.runtime.queued?.length) this.emit('ended', meta.id, null)
           const link = meta.cli[provider]
           if (link) {
             link.seenItems = s.items?.length ?? 0
@@ -2187,6 +2367,7 @@ export class SessionService extends TypedEmitter<Events> {
       },
       exited: (error) => {
         if (!current()) return
+        const cut = this.inWork(s)
         this.cancelCalls(meta.id)
         this.markOwn(s, provider)
         s.run = null
@@ -2198,6 +2379,7 @@ export class SessionService extends TypedEmitter<Events> {
         this.releaseQueued(s)
         this.setRuntime(s, this.atRest(s, { status: error ? 'error' : 'idle', error }))
         this.turnCutOff(meta.id)
+        if (cut) this.emit('ended', meta.id, error ?? `${PROVIDERS[provider].name} ended in the middle of its work.`)
       },
     }
     try {
@@ -2220,6 +2402,8 @@ export class SessionService extends TypedEmitter<Events> {
               askTool: !!mcp && nexaToolOn(tools, 'ask_user'),
               notifyTool: !!mcp && nexaToolOn(tools, 'notify'),
               scheduledTask: meta.scheduledTask?.name,
+              teams: !!mcp && this.teamsOn() && !meta.helper,
+              helperOf: mcp && meta.helper ? this.sessions.get(meta.helper.of)?.meta.title : undefined,
               projectName: project.name,
             }),
             // The user's own for the project and the separators around it (`prompts.md`).
@@ -2254,6 +2438,7 @@ export class SessionService extends TypedEmitter<Events> {
       this.releaseQueued(s)
       // With the context ring and the note where else the chat is open (often why it didn't start).
       this.setRuntime(s, this.atRest(s, { status: 'error', error: message }))
+      this.emit('ended', meta.id, message)
       throw error
     }
   }
@@ -2262,7 +2447,12 @@ export class SessionService extends TypedEmitter<Events> {
     this.cancelCalls(id)
     const s = this.get(id)
     // Still starting, or the prompt on its way: no turn to stop yet, so the prompt mustn't go at all.
-    if (!s.run && (s.starting || s.sending)) return this.stop(id)
+    if (!s.run && (s.starting || s.sending)) {
+      const told = this.inWork(s)
+      await this.stop(id)
+      if (!told) this.emit('ended', id, null)
+      return
+    }
     await s.run?.interrupt()
   }
 
@@ -2772,6 +2962,7 @@ export class SessionService extends TypedEmitter<Events> {
 
   async stop(id: string): Promise<void> {
     const s = this.get(id)
+    const cut = this.inWork(s)
     this.cancelCalls(id)
     const run = s.run
     if (run && s.runProvider) this.markOwn(s, s.runProvider)
@@ -2786,6 +2977,7 @@ export class SessionService extends TypedEmitter<Events> {
     this.releaseQueued(s)
     this.setRuntime(s, this.atRest(s))
     this.turnCutOff(id)
+    if (cut) this.emit('ended', id, null)
   }
 
   /**
@@ -2900,6 +3092,8 @@ export class SessionService extends TypedEmitter<Events> {
         }
       }
     }
+    // Their helpers are chats of their own from now on.
+    for (const { meta } of this.sessions.values()) if (meta.helper && going.has(meta.helper.of)) delete meta.helper
     await this.tidyClaudeFolders(emptied, result)
     await this.removeWorktrees(targets.map((s) => s.meta), result)
     if (result.removed.length > 0) this.saveSoon()

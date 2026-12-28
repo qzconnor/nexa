@@ -3,7 +3,7 @@ import type { ToolSettings } from '@shared/types'
 import type { BrowserTools } from '../browser/browser-tools'
 import { BROWSER_INSTRUCTIONS, SENSITIVE_BROWSER_TOOLS } from '../browser/browser-tools'
 import { ASK_INSTRUCTIONS, ASK_TOOL_DEF, isAskTool, type AskTool } from './ask-tool'
-import { CHAT_INSTRUCTIONS, CHAT_TOOL_DEFS, CHAT_TOOL_NAMES, isChatTool, type ChatTools } from './chat-tools'
+import { CHAT_INSTRUCTIONS, chatToolDefs, CHAT_TOOL_NAMES, isChatTool, type ChatTools } from './chat-tools'
 import { isLimitsTool, LIMITS_INSTRUCTIONS, LIMITS_TOOL_DEF, type LimitsTool } from './limits-tool'
 import { isManageTool, MANAGE_INSTRUCTIONS, MANAGE_TOOL_DEFS, MANAGE_TOOL_NAMES, type ManageTools } from './manage-tools'
 import { isNotifyTool, NOTIFY_INSTRUCTIONS, NOTIFY_TOOL_DEF, type NotifyTool } from './notify-tool'
@@ -93,7 +93,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
   const offered: McpTool[] = [
     ...render.tools.filter(on),
     ...(browserOn ? browserList.filter(on) : []),
-    ...(chatsOn ? CHAT_TOOL_DEFS.filter(on) : []),
+    ...(chatsOn ? chatToolDefs(tools.teams).filter(on) : []),
     ...(manageOn ? MANAGE_TOOL_DEFS.filter(on) : []),
     ...(limitsOn ? [LIMITS_TOOL_DEF] : []),
     ...(askOn ? [ASK_TOOL_DEF] : []),
@@ -112,7 +112,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
     switchedOff(tools, offered, [
       ...(nexaCategoryOn(tools, 'render') ? render.tools : []),
       ...(browserOn ? browserList : []),
-      ...(chatsOn ? CHAT_TOOL_DEFS : []),
+      ...(chatsOn ? chatToolDefs(tools.teams) : []),
       ...(manageOn ? MANAGE_TOOL_DEFS : []),
     ]),
   ].filter(Boolean)

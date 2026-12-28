@@ -135,7 +135,7 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
           { name: 'chat_read', label: 'Chats lesen', description: 'Liest, was in einem anderen Chat steht.' },
           { name: 'sessions_search', label: 'Frühere Chats durchsuchen', description: 'Sucht in allem, was in deinen Chats gesagt wurde, auch in archivierten.' },
           { name: 'chat_send', label: 'Nachrichten senden', description: 'Schreibt einem anderen Chat, dessen Agent antwortet.' },
-          { name: 'chat_new', label: 'Neue Chats anlegen', description: 'Startet einen Chat mit Claude Code, Codex oder Antigravity CLI.' },
+          { name: 'chat_new', label: 'Neue Chats anlegen', description: 'Startet einen Chat mit Claude Code, Codex oder Antigravity CLI, mit „Helfer starten“ auch als Helfer.' },
         ],
       },
     ],

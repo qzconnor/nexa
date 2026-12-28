@@ -74,6 +74,9 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'tools.browserTools': { anchor: 'tools.browser' },
   'tools.noClaudeInChrome': { anchor: 'tools.noClaudeInChrome' },
   'tools.chatTools': { anchor: 'tools.chat' },
+  'tools.teams': { anchor: 'tools.teams' },
+  'tools.teamHelpers': { anchor: 'tools.teamHelpers', label: 'Helfer gleichzeitig' },
+  'tools.teamUsagePercent': { anchor: 'tools.teamUsagePercent', label: 'Verbrauch, bis zu dem Helfer arbeiten' },
   'tools.manageTools': { anchor: 'tools.manage', label: 'Nexa ordnen' },
   'tools.disabled': { anchor: 'tools.server', label: 'Einzeln ausgeschaltete Nexa-Werkzeuge' },
   'notifications.enabled': { anchor: 'notifications.enabled' },
@@ -252,6 +255,7 @@ export function settingValueText(path: string, value: unknown, names: ValueNames
       case 'appearance.surfaceOpacity':
       case 'appearance.zoom':
       case 'notifications.nearLimitPercent':
+      case 'tools.teamUsagePercent':
         return `${value} %`
       case 'notifications.minBusySeconds':
         return value === 0 ? 'immer' : `ab ${value} s`

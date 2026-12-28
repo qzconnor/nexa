@@ -477,7 +477,12 @@ const TREE = [
         id: 'tools.chat',
         title: 'Nachrichten zwischen Chats',
         keywords: 'Session senden weiterleiten durchsuchen Suche frühere Claude Codex Agenten MCP',
-        fields: toolFields('chat'),
+        fields: [
+          ...toolFields('chat'),
+          { id: 'tools.teams', label: 'Helfer starten', keywords: 'Team Koordinator Orchestrator Agents Multi Subagents Worktree' },
+          { id: 'tools.teamHelpers', label: 'Gleichzeitig', keywords: 'Helfer Anzahl Obergrenze' },
+          { id: 'tools.teamUsagePercent', label: 'Nur bis zu diesem Verbrauch', keywords: 'Helfer Limit Obergrenze Prozent' },
+        ],
       },
       {
         id: 'tools.manage',

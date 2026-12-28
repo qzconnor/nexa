@@ -220,7 +220,7 @@ export function itemSource(item: ChatItem, cwd?: string): ItemSource | null {
   switch (item.kind) {
     case 'user': {
       const tokens = estimateTokens(item.text) + (item.images?.length ?? 0) * IMAGE_TOKENS
-      const kind = item.handoff ? 'Übergabe zwischen CLIs' : item.from ? 'Nachrichten anderer Chats' : item.afterShell ? 'Eigene Befehle (!)' : 'Nutzernachrichten'
+      const kind = item.handoff ? 'Übergabe zwischen CLIs' : item.from || item.reports ? 'Nachrichten anderer Chats' : item.afterShell ? 'Eigene Befehle (!)' : 'Nutzernachrichten'
       return { path: ['messages', kind], written: 0, read: tokens, label: oneLine(item.text) }
     }
     case 'assistant': {

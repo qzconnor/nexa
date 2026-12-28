@@ -64,6 +64,7 @@ import { registerUsageIpc } from './services/usage-ipc'
 import { UsageSamples } from './services/usage-samples'
 import { NotificationService } from './services/notification-service'
 import { MAX_CHAT_CHAIN, SessionService } from './services/session-service'
+import { TeamReports } from './services/team-reports'
 import { SettingsService } from './services/settings-service'
 import { StartCommands } from './services/start-commands'
 import { registerStartCommandsIpc } from './services/start-commands-ipc'
@@ -208,9 +209,11 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     send: (from, to, text) => sessions.sendFromChat(from, to, text),
     create: async (from, input) => {
       const meta = await sessions.newFromChat(from, input)
-      return { id: meta.id, title: meta.title }
+      return { id: meta.id, title: meta.title, ...(meta.worktree ? { worktree: meta.worktree } : {}) }
     },
   })
+  const teamReports = new TeamReports({ sessions, enabled: () => sessions.teamsOn() })
+  teamReports.init()
 
   // The browser beside each chat: its tabs (kept with the app's data) and what the agents do in them.
   const sessionMeta = (id: string) => sessions.list().find((s) => s.id === id)
@@ -835,6 +838,7 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     // Ends the CLI processes and start commands (they would outlive the app) and writes what is pending.
     terminals.dispose()
     // Before the chats end: no run starts while Nexa quits.
+    teamReports.dispose()
     const scheduledSaved = scheduled.dispose()
     void Promise.allSettled([sessions.dispose(), providers.dispose(), startCommands.dispose(), browserTabs.flush(), chatWindows.flush(), switchSaved, scheduledSaved, serverLinkSaved])
       .then(() => {

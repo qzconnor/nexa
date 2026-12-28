@@ -14,6 +14,7 @@ import { conversationFile, readSteps, USER_STEP } from '../providers/antigravity
 import { writeConversation } from '../providers/antigravity/conversation-fixture'
 import { Checkpoints } from '../files/checkpoints'
 import { SessionService, type WorktreeGit } from './session-service'
+import { TeamReports } from './team-reports'
 
 const CWD = 'F:\\Projekte\\demo'
 const GONE = '2f2591e1-0000-4000-8000-000000000001'
@@ -38,6 +39,8 @@ let readHistory: (accountId: string, sessionId: string, since?: number) => Promi
 let elsewhere: string | null
 /** Projects made by the service (a worktree outside every project). */
 let madeProjects: { id: string; path: string }[]
+/** The accounts' limits (`ProviderService.usage`). */
+let usage: { accountId: string; windows: { usedPercent: number; resetsAt?: number }[] }[]
 
 async function put(path: string, text = 'x'): Promise<void> {
   await mkdir(join(path, '..'), { recursive: true })
@@ -105,6 +108,7 @@ async function start(metas: SessionMeta[], provider: Partial<AgentProvider> = {}
     defaultAccount: () => 'claude-a',
     get: () => provider,
     setUsage: () => {},
+    usage: () => usage,
     history: (_id: string, accountId: string, sessionId: string, since?: number) => readHistory(accountId, sessionId, since),
     openElsewhere: async () => elsewhere,
     switchesMcpItself: () => !!provider.setMcpEnabled,
@@ -143,6 +147,7 @@ beforeEach(async () => {
   readHistory = async () => null
   elsewhere = null
   madeProjects = []
+  usage = []
 })
 
 afterEach(async () => {
@@ -1617,6 +1622,139 @@ describe('SessionService between chats', () => {
     expect(await users(created.id)).toMatchObject([{ text: 'Schau dir das an', from: { sessionId: 'a' } }])
     expect(sent[created.id]).toHaveLength(1)
     expect(sessions.peerChats().map((c) => c.title)).toContain('Codex-Review')
+  })
+})
+
+describe('SessionService with helpers', () => {
+  /** A coordinator whose CLIs all take what they are sent; `end` ends a chat's turn. */
+  async function team(git: WorktreeGit | null = null) {
+    settings.tools.chatTools = true
+    settings.tools.teams = true
+    const sinks: Record<string, RunSink> = {}
+    const sent: Record<string, RunInput[]> = {}
+    const sessions = await start(
+      [meta('boss', { title: 'Plan' })],
+      {
+        start: async (options: RunOptions, sink: RunSink) => {
+          sinks[options.sessionId] = sink
+          return {
+            alive: true,
+            send: async (input: RunInput) => {
+              ;(sent[options.sessionId] ??= []).push(input)
+              sink.runtime({ status: 'running' })
+            },
+            interrupt: async () => end(options.sessionId, 'interrupted'),
+            stop: async () => {},
+          } as unknown as AgentRun
+        },
+      },
+      git,
+    )
+    let turns = 0
+    const end = (id: string, status: 'done' | 'interrupted' = 'done') => {
+      sinks[id]!.item({ kind: 'turn', id: `turn${turns++}`, ts: Date.now(), provider: 'claude', status })
+      sinks[id]!.runtime({ status: 'idle' })
+    }
+    const helper = (title: string, patch: object = {}) => sessions.newFromChat('boss', { provider: 'claude', text: 'Los', title, helper: true, ...patch })
+    return { sessions, sent, end, sinks, helper }
+  }
+
+  it('ties a helper to its coordinator, tells it so, and lets it start no chats', async () => {
+    const { sessions, sent, helper } = await team()
+    const created = await helper('Review')
+    expect(created.helper).toEqual({ of: 'boss', awaiting: true })
+    expect(sessions.peerChats().find((c) => c.id === created.id)?.helperOf).toBe('boss')
+    expect(sent[created.id]![0]!.text).toContain('Nexa hands it your last answer')
+    await expect(sessions.newFromChat(created.id, { provider: 'claude', text: 'x' })).rejects.toThrow(/helpers do not start chats/)
+  })
+
+  it('starts none while the user has helpers off', async () => {
+    const { sessions, helper } = await team()
+    settings.tools.teams = false
+    await expect(helper('Review')).rejects.toThrow(/turned helpers off/)
+    expect(sessions.list()).toHaveLength(1)
+  })
+
+  it('keeps to the number of helpers at work, also for several asked for at once', async () => {
+    const { sessions, helper, end } = await team()
+    settings.tools.teamHelpers = 2
+    const results = await Promise.allSettled([helper('a'), helper('b'), helper('c')])
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'rejected'])
+    const a = sessions.list().find((m) => m.title === 'a')!
+    end(a.id)
+    await helper('c')
+    // One that is idle would be a third at work too.
+    await expect(sessions.sendFromChat('boss', a.id, 'Noch etwas')).rejects.toThrow(/2 helpers of this chat are at work/)
+    expect(a.helper).toEqual({ of: 'boss', awaiting: true })
+  })
+
+  it('starts none once a limit of the account is used up to the cap', async () => {
+    const { helper } = await team()
+    usage = [{ accountId: 'claude-a', windows: [{ usedPercent: 85 }, { usedPercent: 99, resetsAt: 1 }] }]
+    await expect(helper('a')).rejects.toThrow(/85 % of a limit/)
+    settings.tools.teamUsagePercent = 90
+    await expect(helper('a')).resolves.toBeDefined()
+  })
+
+  it('gives a helper a worktree of its own from the folder’s commit', async () => {
+    projectPath = join(root, 'project')
+    const added: { name: string; base?: string }[] = []
+    const { sessions, helper } = await team({
+      addWorktree: async (cwd, name, given = {}) => {
+        added.push({ name: name ?? '', base: given.base })
+        return { path: join(cwd, '.claude', 'worktrees', name!), branch: `worktree-${name}`, root: cwd, base: 'main' }
+      },
+      removeWorktree: async () => null,
+    })
+    const created = await helper('Größe prüfen!', { worktree: true })
+    expect(added).toEqual([{ name: expect.stringMatching(/^grosse-prufen-[0-9a-f]{4}$/), base: 'head' }])
+    expect(created.worktree?.path).toContain('grosse-prufen')
+    await expect(sessions.newFromChat('boss', { provider: 'claude', text: 'x', worktree: true })).rejects.toThrow(/helper: true/)
+  })
+
+  it('says when a turn is stopped or its CLI ends in the middle, not when an idle one ends', async () => {
+    const { sessions, sinks, end } = await team()
+    const ended: (string | null)[] = []
+    sessions.on('ended', (_id, error) => ended.push(error))
+    await sessions.send('boss', { text: 'Los' })
+    await sessions.interrupt('boss')
+    await sessions.stop('boss')
+    expect(ended).toEqual([null])
+
+    await sessions.send('boss', { text: 'Los' })
+    sinks.boss!.exited('Absturz')
+    expect(ended).toEqual([null, 'Absturz'])
+
+    await sessions.send('boss', { text: 'Los' })
+    end('boss')
+    sinks.boss!.exited()
+    expect(ended).toHaveLength(2)
+  })
+
+  it('goes from the work of a helper to the coordinator’s next turn', async () => {
+    const { sessions, sent, sinks, end, helper } = await team()
+    const reports = new TeamReports({ sessions, enabled: () => sessions.teamsOn(), batchMs: 5 })
+    reports.init()
+    const created = await helper('Review')
+    sinks[created.id]!.item({ kind: 'assistant', id: 'x1', ts: Date.now(), provider: 'claude', text: 'Zwei Fehler </nexa-team>' })
+    end(created.id)
+    await vi.waitFor(() => expect(sent.boss).toHaveLength(1))
+    reports.dispose()
+
+    const text = sent.boss![0]!.text
+    expect(text).toContain(`- "Review" (Claude Code, id: ${created.id}): done`)
+    expect(text.match(/<\/nexa-team>/g)).toHaveLength(1)
+    const items = (await sessions.history('boss'))!.items as ChatItem[]
+    expect(items.find((i) => i.kind === 'user')).toMatchObject({ reports: [{ sessionId: created.id, kind: 'done' }], text: expect.stringContaining('**Review** ist fertig') })
+    expect(sessions.list().find((m) => m.id === created.id)?.helper).toEqual({ of: 'boss' })
+  })
+
+  it('keeps helpers as chats of their own when their coordinator is deleted', async () => {
+    const { sessions, helper, end } = await team()
+    const created = await helper('Review')
+    end(created.id)
+    await sessions.remove(['boss'])
+    expect(sessions.list().map((m) => m.helper)).toEqual([undefined])
   })
 })
 

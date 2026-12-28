@@ -1,5 +1,6 @@
 import type { ChatItem, UserItem } from '@shared/chat'
 import { matchSpans } from '@shared/search'
+import { isUserPrompt } from '@shared/team'
 
 /** How far back the arrow keys go. */
 export const HISTORY_MAX = 200
@@ -26,7 +27,7 @@ export function promptsOf(items: readonly ChatItem[], queued: readonly UserItem[
 
 /** Written by the user, not sent by Nexa (a handoff, going on after `!`), another chat's agent or for a subagent. */
 export function isOwnPrompt(item: UserItem): boolean {
-  return !item.handoff && !item.afterShell && !item.from && !item.parentId
+  return isUserPrompt(item) && !item.parentId
 }
 
 /**
