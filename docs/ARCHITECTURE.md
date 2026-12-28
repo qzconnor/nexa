@@ -111,6 +111,7 @@ Was erst später gebraucht wird, hält das erste Bild nicht auf:
 | `lib/linux.ts` | Wie die Linux-Version installiert ist (AppImage, deb, rpm); `cliEnv` nimmt mit `withoutAppImageEnv` die Pfade des AppImage-Mounts aus der Umgebung der CLIs |
 | `services/notification-service.ts` | Windows-Meldungen zu Chats, die fertig sind, etwas fragen oder am Limit stehen (`SessionService`-Ereignis `attention`), blinkende Taskleiste; Warnung bei fast verbrauchten Limits (`lib/near-limit.ts`) und abgelaufenem Login, gemerkt in `notifications.json`; Texte in `lib/notification-text.ts`. Dazu die Benachrichtigungen der Agents (`notify`): Toast im Fenster vorn oder Meldung des Systems mit Knöpfen |
 | `services/auto-switch.ts` | Am Limit eines Accounts (`attention` `limit`): den verlassenen Account bis zu seinem Reset sperren, mit `chat.autoSwitch` beim nächsten freien Account derselben CLI weitermachen, sonst bis zum ersten Reset warten (`SessionRuntime.resume`); gemerkt in `auto-switch.json`, siehe „Accounts“ |
+| `services/team-reports.ts` | Meldet einem Koordinator, wie es seinen Helfern erging (`attention` und `ended` von `SessionService`), siehe „Helfer“ |
 | `services/update-service.ts` | Updates aus den GitHub-Releases (electron-updater, Suche nach 10 s und alle 4 h), Versionshinweise über die GitHub-API bzw. den Atom-Feed: die neuesten 10 mit jeder Suche (auch ohne Updater, z. B. in der Entwicklung), gemerkt in `release-notes.json`, ältere seitenweise auf Anfrage; Kanäle `updates:*` in `updates-ipc.ts` |
 | `mcp/*` | Nexa-MCP-Server (Streamable HTTP): `render_*`, `browser_*`, `chat_*` mit `sessions_search` und `limits` (`nexa-tools.ts`), ein Token je Run nennt den Chat (`McpCaller`); `chat-tools.ts` lässt die Agents andere Chats beim Namen finden, durchsuchen (`SessionService.search`), lesen, anschreiben und anlegen (über `SessionService.sendFromChat`, auch Claude ↔ Codex), auch die der gekoppelten Geräte („Gerät › Titel“, ID `<Instanz>:<Session>`, über `DeviceChatPeers` aus `remote/remote-chats.ts`), wobei ein Name zuerst unter den eigenen Chats gesucht wird; `limits-tool.ts` nennt die Limits des Accounts, mit dem der Chat läuft, und die der anderen Accounts (dabei, solange der Server läuft); `ask-tool.ts` zeigt mit `ask_user` ein Formular im Chat des Aufrufers und wartet auf die Antwort (`SessionService.ask`, ebenso dabei); `notify-tool.ts` schickt mit `notify` eine Benachrichtigung, die zum Chat führt, auf Wunsch mit Knöpfen, deren Wahl der Agent abwartet (`NotificationService.fromAgent`, ebenso dabei); `manage-tools.ts` ordnet Nexa (Projekte, Trenner, Chats verschieben, archivieren, löschen, Projekte umziehen, andere Chats anhalten, Papierkorb, Programme schließen; Schalter „Nexa ordnen“, siehe „Nexa ordnen“) und fragt vor allem, was sich nicht einfach zurücknehmen lässt, im Chat des Aufrufers; `reload-tool.ts` startet mit `nexa_reload` die CLI des eigenen Chats nach dem Turn neu (`SessionService.reloadAfterTurn`, wie „Neu laden“); `mcp-server.ts` meldet lange Aufrufe (`ask_user`, Bestätigungen) alle 20 s als `notifications/progress`, damit die CLI nicht nach 5 Minuten aufgibt, beendet jeden Stream mit einer Antwort und bricht einen Aufruf ab, den der Client mit `notifications/cancelled` aufgibt (dazu `SessionService.callSignal`, wenn Nexa den Turn anhält); jedes dieser Werkzeuge lässt sich unter Einstellungen › Nexa-Werkzeuge einzeln abschalten (`tools.disabled`, Katalog in `shared/nexa-tools.ts`, den `nexa-tools.test.ts` mit dem Server abgleicht): der Server listet es dann nicht und lehnt Aufrufe ab; `tool-grant.ts` legt fest, welche Werkzeuge die CLIs ohne Rückfrage nutzen; `call-log.ts` merkt sich die Argumente der Aufrufe eines ACP-Chats für Agents, die sie nicht nennen (Antigravity nennt sie, Nexa leert das Protokoll dort nur) |
 | `services/manage-ops.ts` | Was die Werkzeuge zum Ordnen auf diesem Gerät tun (`ManageOps.run`): Antwort in Worten oder ein Formular zum Bestätigen, die zweite Ausführung mit der Antwort handelt; nie eine Ausnahme |
@@ -157,7 +158,8 @@ Was erst später gebraucht wird, hält das erste Bild nicht auf:
 Alles, was im Chat steht, ist ein `ChatItem` (`src/shared/chat.ts`):
 
 - `user`, `assistant` (Text, streamt per Delta), `thinking`. Ein `user` mit `from` hat der Agent eines
-  anderen Chats geschickt (`chat_send`); `UserMessage` zeigt ihn umrandet mit „Nachricht von …“.
+  anderen Chats geschickt (`chat_send`); `UserMessage` zeigt ihn umrandet mit „Nachricht von …“. Einer mit
+  `reports` ist von Nexa und sagt einem Koordinator, wie es seinen Helfern erging („Meldung der Helfer“).
 - `tool` (Art, Titel, Detail, Eingabe, Ausgabe, Diffs, Status). Aufrufe von Nexas eigenem MCP-Server
   (`mcp__nexa__*`, `nexa.*`) und Claudes `ToolSearch`, das sie lädt, zeigt `ToolRow` als Teil der App:
   mit dem Nexa-Logo und in Worten (`nexaToolView` in `lib/tools.ts`), ohne Server-Badge. Das Laden
@@ -758,6 +760,30 @@ und mit wem (`LimitBanner.vue` über der Eingabe, mit Countdown und „Nicht for
 jeder Prompt beendet es. Vor dem Weitermachen prüft `SessionService.limitState`, dass seit dem Limit nichts
 geschah. Sperren und wartende Chats stehen in `auto-switch.json` und überdauern einen Neustart; ein Chat,
 den der Nutzer fortsetzen ließ und der gleich wieder am Limit steht, wartet erneut.
+
+## Helfer
+
+Mit `tools.teams` (aus, bis der Nutzer es einschaltet; braucht `tools.chatTools`) startet ein Agent mit
+`chat_new { helper: true }` Chats als seine Helfer (`shared/team.ts`). Ein Helfer ist ein Chat wie jeder
+andere; `SessionMeta.helper` hält, wem er hilft (`of`), ob der Koordinator auf ihn wartet (`awaiting`) und
+was der als Nächstes erfahren soll (`report`, übersteht so einen Neustart).
+
+`TeamReports` meldet von selbst, damit es nicht davon abhängt, dass ein Agent antwortet: fertig, Fehler,
+Limit und Rückfrage aus `attention`, angehalten oder abgestürzt aus `ended`. Meldungen innerhalb von 5 s
+(`REPORT_BATCH_MS`) gehen zusammen als ein Prompt mit `UserItem.reports` hinein, in den laufenden Turn oder
+als neuer. Ein Helfer, der wieder arbeitet oder Agents im Hintergrund hat, meldet erst danach. Eine
+Rückfrage allein weckt den Koordinator nicht: Beantworten kann sie nur der Nutzer. Das Ende eines Helfers,
+auf den der Koordinator wartet, gibt keine Benachrichtigung (`chatAlert`).
+
+Meldungen warten, bis der Nutzer dem Koordinator schreibt (mit einem Hinweis im Chat), wenn er ihn
+angehalten hat, der Chat am Limit steht oder sich nicht starten ließ, nach 30 Nachrichten im Team ohne den
+Nutzer (`MAX_TEAM_CHAIN`) und wenn das Limit des Accounts bis `tools.teamUsagePercent` verbraucht ist. Nach
+einem Neustart von Nexa warten sie ebenso, ohne Hinweis.
+
+Grenzen beim Starten und Beauftragen (`SessionService.newFromChat`, `sendFromChat`): `tools.teamHelpers`
+gleichzeitig arbeitende Helfer je Koordinator, derselbe Verbrauch, eine Ebene (ein Helfer startet keine
+Chats). Mit `worktree` arbeitet der Helfer in einem eigenen Worktree ab dem Commit des Ordners; den Branch
+führt der Koordinator zusammen. Wird der Koordinator gelöscht, bleiben die Helfer als eigene Chats.
 
 ## Einstellungen der CLIs
 

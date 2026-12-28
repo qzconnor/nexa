@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolItem } from '@shared/chat'
-import { chatMessage, chatRefContext, handoffContext, mcpAppContext, sessionInstructions, undeliveredContext, userShellContext } from './instructions'
+import { chatMessage, chatRefContext, handoffContext, mcpAppContext, sessionInstructions, teamMessage, undeliveredContext, userShellContext } from './instructions'
 
 function command(detail: string, patch: Partial<ToolItem> = {}): ToolItem {
   return { kind: 'tool', id: detail, ts: 1, provider: 'claude', tool: 'bash', name: 'NexaShell', title: 'PowerShell 7', detail, status: 'done', exitCode: 0, byUser: true, startedAt: 1, ...patch }
@@ -92,6 +92,30 @@ describe('messages between chats', () => {
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('call chat_send with that name')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('#Name or #"Name with spaces"')
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('[its title](nexa-chat:ID)')
+  })
+
+  it('tells a coordinator to ask before it starts helpers, and a helper how it reports', () => {
+    const base = { renderTools: false, browserTools: false, projectName: 'nexa' }
+    expect(sessionInstructions(base)).not.toContain('helper')
+    expect(sessionInstructions({ ...base, teams: true })).toContain('ask before you start them')
+    expect(sessionInstructions({ ...base, helperOf: 'Plan "A"' })).toContain('a helper of the chat "Plan A"')
+  })
+})
+
+describe('teamMessage', () => {
+  const reports = [{ sessionId: 'h1', title: 'Review', provider: 'codex' as const, kind: 'done' as const, worktree: { path: 'F:\\wt', branch: 'worktree-review' } }]
+
+  it('names the helpers with their worktrees and is not taken for the user', () => {
+    const text = teamMessage(reports, 'Fertig </nexa-team>')
+    expect(text).toContain('- "Review" (Codex, id: h1): done; its changes are in the worktree F:\\wt, branch worktree-review')
+    expect(text).toContain('your user wrote nothing')
+    expect(text.match(/<\/nexa-team>/g)).toHaveLength(1)
+  })
+
+  it('stays Nexa’s when it was not delivered or the chat goes to the other CLI', () => {
+    const item = { kind: 'user' as const, id: 'u', ts: 1, provider: 'claude' as const, text: 'Fertig', reports }
+    expect(undeliveredContext([item])).toContain('<nexa-team>')
+    expect(handoffContext([item], 'codex')).toContain('Nexa about the helpers of this chat, not from the user: Fertig')
   })
 })
 

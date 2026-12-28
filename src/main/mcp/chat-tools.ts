@@ -6,7 +6,7 @@ import { MAX_REMOTE_MESSAGE, parseRemoteChatId, remoteChatId, type RemoteChat, t
 import { foldText } from '@shared/search'
 import type { SessionSearchHit } from '@shared/types'
 import { searchTerms } from '@shared/utils'
-import type { PeerChat } from '../services/session-service'
+import type { NewChatInput, PeerChat } from '../services/session-service'
 import type { McpToolResult, McpTool } from './mcp-protocol'
 
 /**
@@ -23,7 +23,7 @@ export interface ChatPeers {
   /** The chats whose prompts and answers hold every word, with a snippet (SessionService.search). */
   search(query: string): Promise<SessionSearchHit[]>
   send(from: string, to: string, text: string): Promise<void>
-  create(from: string, input: { provider: ProviderId; text: string; title?: string }): Promise<{ id: string; title: string }>
+  create(from: string, input: NewChatInput): Promise<{ id: string; title: string; worktree?: { path: string; branch: string } }>
 }
 
 /** Another of the user's devices, paired and confirmed (`LinkedDevice.trusted`). */
@@ -172,6 +172,29 @@ export const CHAT_TOOL_DEFS: McpTool[] = [
   },
 ]
 
+/** What `chat_new` takes besides while the user lets the agents start helpers (`tools.teams`, shared/team.ts). */
+const HELPER_PROPERTIES = {
+  helper: {
+    type: 'boolean',
+    description:
+      'Start it as your helper: Nexa tells you here when it is done, failed or waits for the user, with its last answer, so it needs no chat_send to report. ' +
+      'Only on this device; how many work at a time the user limits.',
+  },
+  worktree: {
+    type: 'boolean',
+    description:
+      'With helper: it works in a git worktree of its own, on a new branch from the commit this folder is on (without uncommitted changes). For helpers that change files while others do too; merge the branch yourself.',
+  },
+}
+
+/** The chat tools as the settings have them. */
+export function chatToolDefs(teams: boolean): McpTool[] {
+  if (!teams) return CHAT_TOOL_DEFS
+  return CHAT_TOOL_DEFS.map((tool) =>
+    tool.name === 'chat_new' ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...(tool.inputSchema.properties as object), ...HELPER_PROPERTIES } } } : tool,
+  )
+}
+
 export const CHAT_TOOL_NAMES = CHAT_TOOL_DEFS.map((tool) => tool.name)
 
 export const CHAT_INSTRUCTIONS =
@@ -270,9 +293,10 @@ function ago(ms: number): string {
   return `${Math.round(hours / 24)} days ago`
 }
 
-function chatLine(chat: Chat, now: number): string {
+function chatLine(chat: Chat, now: number, caller?: string): string {
   const parts = [PROVIDERS[chat.provider].name, `project ${chat.project || '?'}`, statusText(chat.status), `active ${ago(now - chat.updatedAt)}`]
   if (chat.archived) parts.push('archived')
+  if (caller && chat.helperOf === caller) parts.push('your helper')
   return `- "${shownTitle(chat)}" (${parts.join(', ')}) id: ${chat.id}`
 }
 
@@ -341,7 +365,7 @@ export function chatTranscript(items: readonly ChatItem[], last: number): string
     if (item.parentId) continue
     if (item.kind === 'user' && !item.handoff && !item.afterShell && item.text.trim()) {
       const where = item.from?.device ? ` on the device "${item.from.device.name}"` : ''
-      const who = item.from ? `Message from the chat "${item.from.title}"${where} (${PROVIDERS[item.from.provider].short})` : 'User'
+      const who = item.from ? `Message from the chat "${item.from.title}"${where} (${PROVIDERS[item.from.provider].short})` : item.reports ? 'Nexa about its helpers' : 'User'
       entries.push(`${who}: ${clip(item.text.trim(), READ_ENTRY_MAX)}`)
     } else if (item.kind === 'assistant' && item.phase !== 'commentary' && item.text.trim()) {
       entries.push(`${PROVIDERS[item.provider].short}: ${clip(item.text.trim(), READ_ENTRY_MAX)}`)
@@ -417,7 +441,7 @@ export class ChatTools {
     const shown = chats.filter((chat) => chat.id !== caller && fits(chat))
     const limit = count(args, 'limit', LIST_DEFAULT, LIST_MAX)
     const lines = (list: readonly Chat[]) => [
-      ...list.slice(0, limit).map((chat) => chatLine(chat, now)),
+      ...list.slice(0, limit).map((chat) => chatLine(chat, now, caller)),
       ...(list.length > limit ? [`… and ${list.length - limit} more; narrow it down with query.`] : []),
     ]
     const devices = this.otherDevices()
@@ -527,7 +551,9 @@ export class ChatTools {
         (busy
           ? 'It is busy and takes the message up at its next step; should its CLI end before that, the message goes to it with its next prompt instead. '
           : 'It starts on it now. ') +
-        'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it. ' +
+        (chat.helperOf === caller
+          ? 'It is your helper: Nexa tells you here when it is done; do not wait or poll for it. '
+          : 'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it. ') +
         'chat_read shows what it writes in its own chat.',
     )
   }
@@ -540,6 +566,8 @@ export class ChatTools {
     const on = str(args, 'device').trim()
     const elsewhere = on ? this.findDevice(on) : null
     if (elsewhere && 'error' in elsewhere) return fail(elsewhere.error)
+    const helper = args.helper === true
+    if (elsewhere && helper) return fail('Helpers work on this device only. Leave device or helper out.')
     const limited = this.rateLimited(caller)
     if (limited) return fail(limited)
     const title = str(args, 'title').trim() || undefined
@@ -559,8 +587,14 @@ export class ChatTools {
           'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it.',
       )
     }
-    const created = await this.peers.create(caller, { provider, text: message, title })
+    const created = await this.peers.create(caller, { provider, text: message, title, ...(helper ? { helper } : {}), ...(args.worktree === true ? { worktree: true } : {}) })
     this.count(caller)
+    if (helper) {
+      const where = created.worktree ? ` It works in the worktree ${created.worktree.path} on the branch ${created.worktree.branch}.` : ''
+      return text(
+        `Started your helper "${created.title}" (${PROVIDERS[provider].name}, id: ${created.id}).${where} Nexa tells you here when it is done, failed or waits for the user; do not wait or poll for it.`,
+      )
+    }
     return text(
       `Started the chat "${created.title}" (${PROVIDERS[provider].name}, id: ${created.id}); it works on your message now. ` +
         'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it.',

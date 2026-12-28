@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { InteractionRequest } from '@shared/chat'
-import { attentionText, formatReset, limitReset, nearLimitLines, plainText } from './notification-text'
+import { defaultSettings } from '@shared/defaults'
+import { attentionText, chatAlert, formatReset, limitReset, nearLimitLines, plainText } from './notification-text'
 
 // Local times: the notification shows the reset in the user's time zone. 23 November 2026 is a Monday.
 const NOW = new Date(2026, 10, 23, 12, 0).getTime()
@@ -88,5 +89,15 @@ describe('plainText', () => {
     expect(plainText('> Zitat mit [Link](https://x) und `code`')).toBe('Zitat mit Link und code')
     expect(plainText('```\nnur Code\n```')).toBeNull()
     expect(plainText(null)).toBeNull()
+  })
+})
+
+describe('chatAlert', () => {
+  it('leaves the end of a helper’s work to its coordinator, but not its questions', () => {
+    const settings = { ...defaultSettings().notifications, enabled: true, onDone: true, onInput: true, minBusySeconds: 0 }
+    const done = { kind: 'done' as const, provider: 'codex' as const, accountId: 'a', busyMs: 60_000, answer: 'Fertig' }
+    expect(chatAlert(done, { title: 'Review', helper: { of: 'boss', awaiting: true } }, settings)).toBeNull()
+    expect(chatAlert(done, { title: 'Review', helper: { of: 'boss' } }, settings)).not.toBeNull()
+    expect(chatAlert(input({ type: 'plan', plan: 'x' }), { title: 'Review', helper: { of: 'boss', awaiting: true } }, settings)).not.toBeNull()
   })
 })

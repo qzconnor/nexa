@@ -1425,7 +1425,9 @@ Absender kennt der Server am Token.
   Nutzers), bleibt sie mit `UserItem.undelivered` im Chat, mit einem Hinweis, und geht mit dem nächsten
   Prompt als `<nexa-undelivered>` an die CLI (`undeliveredContext`); das sagt `chat_send` dem Absender.
 - `chat_new { cli, text, title? }`: ein neuer Chat im Projekt und Ordner des Absenders, mit Account,
-  Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt.
+  Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt. Mit „Helfer starten“
+  (`tools.teams`) dazu `helper?` und `worktree?` (nur mit `helper`): der Chat gehört dann zum Absender,
+  und Nexa meldet dem, wie es ausging (ARCHITECTURE.md, „Helfer“). Nur auf diesem Gerät.
 
 Ein Chat ist gemeint durch seine ID oder seinen Titel, wie er jetzt in der Sidebar steht (`resolveChat`:
 ganz, am Anfang, als Teil, alle Wörter; Groß-/Kleinschreibung, Akzente und Anführungszeichen egal;
@@ -1435,7 +1437,11 @@ bekommt der Agent die Kandidaten. Die CLI bekommt die Nachricht als
 Nutzer ist, keine Freigaben ersetzt und mit `chat_send` an `chat-id` beantwortet wird
 (`instructions.ts`, `chatMessage`). Grenzen: 20 Nachrichten und neue Chats je Chat in 10 Minuten
 (`RATE_LIMIT`), 10 Nachrichten zwischen Chats in Folge, ohne dass der Nutzer in einem davon schrieb
-(`MAX_CHAT_CHAIN`, `SessionState.chatChain`).
+(`MAX_CHAT_CHAIN`, `SessionState.chatChain`), zwischen einem Chat und seinen Helfern 30 (`MAX_TEAM_CHAIN`).
+
+Was Nexa über Helfer meldet, bekommt die CLI als `<nexa-team>…</nexa-team>` (`teamMessage`): je Helfer Titel,
+ID, Zustand und Worktree, dann seine letzte Antwort, mit dem Hinweis, dass es nicht vom Nutzer ist, nichts
+freigibt und der Agent seinen Turn beendet, statt auf andere Helfer zu warten.
 
 **`#`-Verweise im Prompt** (`shared/chat-refs.ts`): `#Titel` bzw. `#"Titel mit Leerzeichen"` nennt einen
 anderen Chat des Geräts; der Systemprompt erklärt das. Beim Senden löst Nexa jeden Verweis auf, der genau

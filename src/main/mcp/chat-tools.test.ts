@@ -177,6 +177,15 @@ describe('ChatTools', () => {
     expect(created).toEqual([{ from: 'self', provider: 'codex', text: 'Review bitte', title: 'Codex-Review' }])
   })
 
+  it('starts a helper, says that Nexa reports, and marks it in the list', async () => {
+    const { call, created } = tools([...CHATS, chat('h', 'Tests', { helperOf: 'self' })])
+    const result = await call('chat_new', { cli: 'codex', text: 'Los', title: 'Review', helper: true, worktree: true })
+    expect(created).toEqual([{ from: 'self', provider: 'codex', text: 'Los', title: 'Review', helper: true, worktree: true }])
+    expect(result.text).toMatch(/^Started your helper "Review".*Nexa tells you here when it is done/)
+    expect((await call('chat_list', {})).text).toMatch(/"Tests" \(.*your helper\) id: h/)
+    expect((await call('chat_send', { to: 'h', text: 'Weiter' })).text).toContain('Nexa tells you here when it is done')
+  })
+
   it('stops a chat that sends too much, until the window passed', async () => {
     const { call, sent, later } = tools()
     for (let i = 0; i < 20; i++) await call('chat_send', { to: 'c1', text: `#${i}` })

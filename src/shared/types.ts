@@ -4,6 +4,7 @@ import type { Bookmark } from './bookmarks'
 import type { PromptTemplate } from './prompt-templates'
 import type { SyncSettings } from './remote-sync'
 import type { ShortcutSettings } from './shortcuts'
+import type { HelperLink } from './team'
 
 export type { DeepPartial } from './utils'
 
@@ -167,6 +168,15 @@ export interface ToolSettings {
    * list, search and read them, send them messages, start new ones; also from Claude Code to Codex and back.
    */
   chatTools: boolean
+  /**
+   * The agents start helpers with `chat_new` (shared/team.ts): Nexa tells the chat that started one when
+   * it is done, asks or failed. Part of the chat tools: nothing without them.
+   */
+  teams: boolean
+  /** How many helpers of one chat work at the same time. */
+  teamHelpers: number
+  /** Helpers aren't started, given work or reported on once a limit of the account is used this far (percent). */
+  teamUsagePercent: number
   /**
    * The agents put Nexa itself in order (`project_*`, `section_*`, `chat_move` … of Nexa's MCP server):
    * projects and separators, moving, archiving and deleting chats, moving a project's folder with
@@ -692,6 +702,8 @@ export interface SessionMeta {
    * agent learns that nobody watches, and its notifications don't wait for a long turn.
    */
   scheduledTask?: { id: string; name: string }
+  /** The chat helps another one, whose agent started it (shared/team.ts). */
+  helper?: HelperLink
 }
 
 export interface SessionCreateInput {

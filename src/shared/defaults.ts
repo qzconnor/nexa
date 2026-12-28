@@ -21,6 +21,8 @@ export const SETTING_RANGES = {
   'notifications.minBusySeconds': { min: 0, max: 300, step: 5 },
   'chat.releaseIdleMinutes': { min: 0, max: 120, step: 5 },
   'notifications.nearLimitPercent': { min: 50, max: 95, step: 5 },
+  'tools.teamHelpers': { min: 1, max: 6, step: 1 },
+  'tools.teamUsagePercent': { min: 20, max: 100, step: 5 },
 } as const
 
 /**
@@ -103,6 +105,10 @@ export function defaultSettings(): AppSettings {
       noClaudeInChrome: true,
       // One chat's agent acting in another reaches past what the user set up for each: they turn it on.
       chatTools: false,
+      // Agents that start agents use up the limits several times as fast: the user turns it on.
+      teams: false,
+      teamHelpers: 3,
+      teamUsagePercent: 80,
       // An agent rearranging projects and chats reaches past the chat it runs in: the user turns it on.
       manageTools: false,
       disabled: [],

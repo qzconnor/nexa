@@ -185,7 +185,7 @@ export function useChatCommands(options: {
 
   /** `/save-template [Name]`: the last prompt the user wrote here, in the dialog to change first. */
   function saveTemplate(name: string): void {
-    const last = options.items.value.findLast((i): i is UserItem => i.kind === 'user' && !i.from && !i.parentId && !!i.text.trim())
+    const last = options.items.value.findLast((i): i is UserItem => i.kind === 'user' && !i.from && !i.reports && !i.parentId && !!i.text.trim())
     if (!last) return void toast('Noch kein Prompt in diesem Chat')
     ui.templateRequest = { edit: null, template: { name, text: last.text } }
   }

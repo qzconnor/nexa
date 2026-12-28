@@ -35,7 +35,8 @@ import MessageMenu from './MessageMenu.vue'
  * works (`busy`) its answer too. Hovering offers copying, editing and rewinding; a right-click (or „…“
  * there) tells when it was sent and offers the same and more (MessageMenu). A prompt of pictures alone
  * has them as its bubble, with the same. A message from another chat's agent (`from`) is outlined instead of
- * filled and names that chat (with its device, if another one), which it opens. Other chats the prompt
+ * filled and names that chat (with its device, if another one), which it opens; so is one of Nexa's about
+ * the chat's helpers (`reports`), which names them. Other chats the prompt
  * names with `#` are marked and open with a click. The last one waiting sends them all now (`sendNow`, how
  * many wait): that stops the turn, and the CLI takes the waiting prompts up at once, together as one
  * turn (Claude Code by itself, Antigravity CLI from Nexa's queue).
@@ -89,12 +90,26 @@ const senderTip = computed(() => {
   return s.exists ? 'Von einem anderen Chat gesendet, nicht von dir. Klicken öffnet ihn.' : 'Von einem anderen Chat gesendet, den es nicht mehr gibt.'
 })
 
+function openHelper(id: string): void {
+  ui.view = 'chat'
+  void attempt(() => sessions.open(id), 'Chat ließ sich nicht öffnen')
+}
+
 function openSender(): void {
   const target = senderSessions.value
   if (!sender.value?.exists || !target) return
   ui.view = 'chat'
   void attempt(() => target.open(sender.value!.sessionId), 'Chat ließ sich nicht öffnen')
 }
+
+/** The helpers it tells about, as they are called now. */
+const helpers = computed(() =>
+  (props.item.reports ?? []).map((r) => {
+    const meta = sessions.get(r.sessionId)
+    return { ...r, title: meta?.title ?? r.title, exists: !!meta }
+  }),
+)
+const byUser = computed(() => !sender.value && !helpers.value.length)
 
 const chatRefs = useChatRefs(() => props.sessionId)
 /** Only a prompt that may name a chat looks them up: the others don't render again when they change. */
@@ -107,10 +122,10 @@ function onFoldScroll(event: Event): void {
   if ((event.target as HTMLElement).scrollTop > 0) unfolded.value = true
 }
 /** What its menu (MessageMenu) says it is. */
-const subject = computed(() => (sender.value ? `Nachricht von „${sender.value.title}“` : `Prompt an ${providerName(props.item.provider)}`))
-const canEdit = computed(() => !!props.editable && !!props.sessionId && !sender.value && !props.queued)
+const subject = computed(() => (helpers.value.length ? 'Meldung der Helfer' : sender.value ? `Nachricht von „${sender.value.title}“` : `Prompt an ${providerName(props.item.provider)}`))
+const canEdit = computed(() => !!props.editable && !!props.sessionId && byUser.value && !props.queued)
 /** Its text as a prompt template (Einstellungen › Chat › Vorlagen). */
-const canSave = computed(() => !sender.value && !props.item.parentId && !!props.item.text.trim())
+const canSave = computed(() => byUser.value && !props.item.parentId && !!props.item.text.trim())
 /** Words to copy and quote, or something to do with it: else a prompt of pictures alone has no menu. */
 const hasMenu = computed(() => !!props.item.text || canEdit.value || rewindable.value)
 /** The bar beside it: at its bubble, or at its pictures when they are all it has. */
@@ -232,6 +247,21 @@ function onKey(event: KeyboardEvent): void {
       <ProviderIcon :provider="sender.provider" class="size-3 shrink-0" />
       <span class="truncate">Nachricht von „{{ sender.title }}“<template v-if="sender.device"> auf {{ sender.device.name }}</template></span>
     </button>
+    <div v-if="helpers.length" class="flex max-w-[85%] flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
+      <span v-tooltip="'Von Nexa an den Agent gesendet, nicht von dir.'">Meldung der Helfer</span>
+      <button
+        v-for="helper in helpers"
+        :key="helper.sessionId"
+        type="button"
+        :disabled="!helper.exists"
+        class="flex min-w-0 items-center gap-1 rounded-md outline-none enabled:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        v-tooltip="helper.exists ? 'Chat des Helfers öffnen' : 'Den Chat des Helfers gibt es nicht mehr.'"
+        @click="openHelper(helper.sessionId)"
+      >
+        <ProviderIcon :provider="helper.provider" class="size-3 shrink-0" />
+        <span class="truncate">{{ helper.title }}</span>
+      </button>
+    </div>
     <!-- Images of different heights sit on the message, not centred in their row above it. -->
     <div v-if="item.images?.length && (item.text || editing)" :class="cn('flex max-w-[85%] flex-wrap items-end justify-end gap-2 rounded-lg', queued && 'opacity-60')">
       <Images />
@@ -280,7 +310,7 @@ function onKey(event: KeyboardEvent): void {
         :class="
           cn(
             'group relative max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5',
-            sender ? 'border border-border bg-transparent' : 'bg-secondary',
+            !byUser ? 'border border-border bg-transparent' : 'bg-secondary',
             queued && 'opacity-60',
           )
         "
@@ -339,7 +369,7 @@ function onKey(event: KeyboardEvent): void {
       <span
         class="flex items-center gap-1"
         v-tooltip="
-          item.from
+          !byUser
             ? 'Gesendet, während der Agent arbeitet: Er nimmt sie bei seinem nächsten Schritt auf.'
             : 'Gesendet, während der Agent arbeitet: Er nimmt sie bei seinem nächsten Schritt auf. ↑ am Anfang des Eingabefelds holt sie zum Ändern zurück.'
         "

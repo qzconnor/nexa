@@ -26,12 +26,14 @@ export interface ChatAlert {
  */
 export function chatAlert(
   attention: Attention,
-  meta: Pick<SessionMeta, 'title' | 'scheduledTask'>,
+  meta: Pick<SessionMeta, 'title' | 'scheduledTask' | 'helper'>,
   settings: NotificationSettings,
   limitWindows: readonly UsageWindow[] = [],
   now = Date.now(),
 ): ChatAlert | null {
   if (!settings.enabled || !wanted(settings, attention)) return null
+  // The chat it helps hears of it, and that one tells the user.
+  if (attention.kind === 'done' && meta.helper?.awaiting) return null
   // A scheduled run ran without anyone watching: its end is news however short it was.
   if (attention.kind === 'done' && !meta.scheduledTask && attention.busyMs < Math.max(0, settings.minBusySeconds) * 1000) return null
   const resetsAt = attention.kind === 'limit' ? limitReset(limitWindows) : undefined

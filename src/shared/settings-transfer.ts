@@ -208,6 +208,8 @@ const CHECKS: Record<string, Check> = {
   'chat.releaseIdleMinutes': slider('chat.releaseIdleMinutes', true),
   'notifications.minBusySeconds': slider('notifications.minBusySeconds', true),
   'notifications.nearLimitPercent': slider('notifications.nearLimitPercent', true),
+  'tools.teamHelpers': slider('tools.teamHelpers', true),
+  'tools.teamUsagePercent': slider('tools.teamUsagePercent', true),
   'notifications.when': oneOf(['background', 'hidden']),
   'notifications.push': oneOf(['off', 'away', 'always']),
   'api.port': inRange(1024, 65535, true),
@@ -310,6 +312,7 @@ function isSensitive(path: string, from: unknown, to: unknown): boolean {
     case 'defaults.permissionMode':
       return PERMISSION_ORDER.indexOf(String(to)) > PERMISSION_ORDER.indexOf(String(from))
     case 'tools.chatTools':
+    case 'tools.teams':
     case 'tools.manageTools':
     case 'api.enabled':
       return to === true

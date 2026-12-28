@@ -7,6 +7,7 @@
 
 import type { FileChangeSummary } from './checkpoints'
 import type { McpAppRef, McpAppToolResult } from './mcp-apps'
+import type { HelperReportRef } from './team'
 
 export type ProviderId = 'claude' | 'codex' | 'antigravity'
 export const PROVIDER_IDS: readonly ProviderId[] = ['claude', 'codex', 'antigravity']
@@ -43,6 +44,8 @@ export interface UserItem extends ItemBase {
   undelivered?: boolean
   /** Not the user's: the agent of another chat sent it with Nexa's chat tools (main/mcp/chat-tools.ts). */
   from?: ChatOrigin
+  /** Not the user's: Nexa tells a coordinator how its helpers fared (shared/team.ts); `text` says it. */
+  reports?: HelperReportRef[]
   /**
    * Nexa's own prompt once the user's `!` commands ended (`chat.shellContinues`): the chat goes on with
    * them. Not shown, the commands above stand for it; `text` names the command, for the checkpoints.

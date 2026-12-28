@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronRightIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { SETTING_RANGES } from '@shared/defaults'
 import { NEXA_TOOL_CATEGORIES, withToolsSwitched, type NexaToolCategory, type NexaToolCategoryId, type NexaToolGroup } from '@shared/nexa-tools'
 import type { AppSettings, DeepPartial } from '@shared/types'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +17,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
 import SettingField from './SettingField.vue'
 import SettingsSection from './SettingsSection.vue'
+import SliderControl from './SliderControl.vue'
 
 /**
  * Nexa's MCP server, tool by tool: a card per category with the switch for all of it in its head,
@@ -59,6 +61,15 @@ const categoryOff = (category: NexaToolCategory) => category.setting !== null &&
 function setCategory(category: NexaToolCategory, on: boolean): void {
   if (category.setting) void updateTools({ [category.setting]: on } as Partial<Record<NonNullable<NexaToolCategory['setting']>, boolean>>)
 }
+
+/** A number of the helpers' caps. The chats get it with their next call, so none starts anew for it. */
+const teamNumber = (key: 'teamHelpers' | 'teamUsagePercent') =>
+  computed({
+    get: () => tools.value[key],
+    set: (value: number) => void attempt(() => store.update({ tools: { [key]: value } }), 'Speichern fehlgeschlagen'),
+  })
+const teamHelpers = teamNumber('teamHelpers')
+const teamUsagePercent = teamNumber('teamUsagePercent')
 
 /** The cards, one per category, in the catalog's order. */
 const CARDS: Record<NexaToolCategoryId, { anchor: SettingsAnchor; title: string; description: string }> = {
@@ -180,6 +191,37 @@ async function clearBrowserData(): Promise<void> {
             @update:model-value="(on: boolean) => setTools([tool.name], on)"
           />
         </SettingField>
+        <template v-if="category.id === 'chat'">
+          <SettingField
+            anchor="tools.teams"
+            label="Helfer starten"
+            description="Ein Agent verteilt Teile seiner Aufgabe auf Helfer: Chats, die er selbst startet, auch mit anderen CLIs und auf Wunsch im eigenen Worktree. Nexa sagt ihm, wenn einer fertig ist, scheitert oder auf dich wartet. Jeder Helfer verbraucht zusätzlich von deinen Limits."
+          >
+            <Switch
+              :model-value="tools.teams"
+              :disabled="categoryOff(category)"
+              aria-label="Helfer starten"
+              @update:model-value="(on: boolean) => updateTools({ teams: on })"
+            />
+          </SettingField>
+          <SettingField anchor="tools.teamHelpers" for="team-helpers" label="Gleichzeitig" description="So viele Helfer eines Chats arbeiten höchstens zur selben Zeit.">
+            <SliderControl id="team-helpers" v-model="teamHelpers" v-bind="SETTING_RANGES['tools.teamHelpers']" :disabled="categoryOff(category) || !tools.teams" />
+          </SettingField>
+          <SettingField
+            anchor="tools.teamUsagePercent"
+            for="team-usage"
+            label="Nur bis zu diesem Verbrauch"
+            description="Ist ein Limit des Accounts so weit verbraucht, startet Nexa keine Helfer mehr und gibt ihnen keine neue Arbeit. Was schon läuft, läuft zu Ende."
+          >
+            <SliderControl
+              id="team-usage"
+              v-model="teamUsagePercent"
+              v-bind="SETTING_RANGES['tools.teamUsagePercent']"
+              :format="(v) => `${v} %`"
+              :disabled="categoryOff(category) || !tools.teams"
+            />
+          </SettingField>
+        </template>
       </div>
 
       <!-- Many: a group each, folded, with a switch for all of its tools. -->

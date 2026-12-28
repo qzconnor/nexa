@@ -146,7 +146,7 @@ export function chatMarkdown(info: ChatMarkdownInfo, items: readonly ChatItem[],
         // prompt after `!` commands (they stand above it).
         if (item.handoff || item.afterShell) break
         // A message another chat's agent sent isn't the user's either.
-        heading(item.from ? `Nachricht von „${item.from.title}“` : 'Du', item.ts)
+        heading(item.from ? `Nachricht von „${item.from.title}“` : item.reports ? 'Meldung der Helfer' : 'Du', item.ts)
         const images = item.images?.length ? `\n\n*${item.images.length === 1 ? 'Ein Bild' : `${item.images.length} Bilder`} angehängt*` : ''
         blocks.push(`${item.text.trim()}${images}`)
         break
