@@ -14,8 +14,9 @@ import BrowserFavicon from './BrowserFavicon.vue'
  * The chat's browser, right of the chat: its tabs, and the room for the page that is shown. The page
  * itself lies in BrowserLayer over this room (a `<webview>` can't move with the chat without loading
  * anew); the panel tells the layer where the room is. Open or closed per chat, its width for all;
- * its left edge drags it wider or narrower. In full screen it covers the whole chat, to use the page
- * (a login, say) with room; Esc or its button ends that.
+ * its left edge drags it wider or narrower. Large it is a dialog over the window, to use the page (a
+ * login, say) with room; Esc, a click beside it or its button ends that. No dialog of reka's: that one
+ * would take the page, which stays in BrowserLayer, for something outside and keep the focus from it.
  */
 const props = defineProps<{
   sessionId: string
@@ -32,9 +33,9 @@ const sessions = useSessionsStore()
 
 const DEFAULT_WIDTH = 560
 
-const fullscreen = computed(() => browsers.fullscreen === props.sessionId)
+const large = computed(() => browsers.large === props.sessionId)
 /** Only with a tab: the browser has nothing to show without one, and isn't opened empty. */
-const open = computed(() => (browsers.isOpen(props.sessionId) || fullscreen.value) && browsers.tabsOf(props.sessionId).length > 0)
+const open = computed(() => (browsers.isOpen(props.sessionId) || large.value) && browsers.tabsOf(props.sessionId).length > 0)
 const agent = computed(() => PROVIDERS[sessions.metas.find((m) => m.id === props.sessionId)?.provider ?? 'claude'].short)
 const tabs = computed(() => browsers.tabsOf(props.sessionId))
 const shown = computed(() => browsers.shownOf(props.sessionId))
@@ -99,17 +100,17 @@ onBeforeUnmount(() => {
   const slot = browsers.slot
   if (slot && (slot.sessionId === props.sessionId || slot.sessionId === reported)) browsers.setSlot(null)
 })
-watch([open, fullscreen, () => props.sessionId, () => props.width, () => props.stacked], () => void nextTick(measure), { flush: 'post' })
+watch([open, large, () => props.sessionId, () => props.width, () => props.stacked], () => void nextTick(measure), { flush: 'post' })
 
-// Esc ends the full screen while the window has the keyboard (in the page, the page gets its keys).
+// Esc closes the dialog while the window has the keyboard (in the page, the page gets its keys).
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if (event.key !== 'Escape' || !fullscreen.value || event.defaultPrevented) return
+  if (event.key !== 'Escape' || !large.value || event.defaultPrevented) return
   event.preventDefault()
-  browsers.closeFullscreen()
+  browsers.closeLarge()
 })
 
 function hide(): void {
-  if (fullscreen.value) browsers.closeFullscreen()
+  if (large.value) browsers.closeLarge()
   else browsers.setOpen(props.sessionId, false)
 }
 
@@ -203,22 +204,33 @@ const iconButton =
 </script>
 
 <template>
+  <!-- As the other dialogs: the title bar stays sharp. -->
+  <div
+    v-if="open && large"
+    aria-hidden="true"
+    class="fixed inset-0 top-(--titlebar-height) z-50 bg-black/40 animate-in fade-in-0 duration-100 supports-backdrop-filter:backdrop-blur-xs"
+    @click="browsers.closeLarge()"
+  />
   <aside
     v-if="open"
     ref="panel"
     data-slot="browser-panel"
     aria-label="Browser"
+    :role="large ? 'dialog' : undefined"
+    :aria-modal="large || undefined"
     :class="
       cn(
         'flex flex-col',
-        fullscreen ? 'absolute inset-0 z-30 bg-(--surface-solid)' : stacked ? 'relative min-h-0 flex-1 border-t' : 'relative h-full shrink-0 border-l',
+        large
+          ? 'fixed inset-x-[4vw] top-[calc(var(--titlebar-height)+3vh)] bottom-[3vh] z-50 mx-auto max-w-[1800px] rounded-xl bg-(--surface-solid) shadow-2xl ring-1 ring-foreground/10'
+          : stacked ? 'relative min-h-0 flex-1 border-t' : 'relative h-full shrink-0 border-l',
       )
     "
-    :style="fullscreen || stacked ? undefined : { width: `${width}px` }"
+    :style="large || stacked ? undefined : { width: `${width}px` }"
   >
     <!-- The panel's left edge: a line to drag its width by. -->
     <div
-      v-if="!fullscreen"
+      v-if="!large"
       role="separator"
       aria-orientation="vertical"
       aria-label="Breite des Browsers ändern"
@@ -293,23 +305,22 @@ const iconButton =
       <div class="min-w-2 flex-1" />
       <button
         type="button"
-        :aria-label="fullscreen ? 'Vollbild beenden' : 'Vollbild'"
-        :aria-pressed="fullscreen"
-        v-tooltip.bottom="fullscreen ? 'Vollbild beenden (Esc)' : 'Vollbild: der Browser über dem ganzen Chat'"
+        :aria-label="large ? 'Neben dem Chat zeigen' : 'Groß öffnen'"
+        v-tooltip.bottom="large ? 'Neben dem Chat zeigen' : 'Groß öffnen'"
         :class="iconButton"
-        @click="fullscreen ? browsers.closeFullscreen() : browsers.openFullscreen(sessionId, null)"
+        @click="large ? browsers.openInPanel(sessionId, null) : browsers.openLarge(sessionId, null)"
       >
-        <Minimize2Icon v-if="fullscreen" class="size-4" />
+        <Minimize2Icon v-if="large" class="size-4" />
         <Maximize2Icon v-else class="size-4" />
       </button>
       <button
         type="button"
-        :aria-label="fullscreen ? 'Vollbild schließen' : 'Browser ausblenden'"
-        v-tooltip.bottom="fullscreen ? 'Vollbild schließen' : 'Browser ausblenden'"
+        :aria-label="large ? 'Schließen' : 'Browser ausblenden'"
+        v-tooltip.bottom="large ? 'Schließen (Esc)' : 'Browser ausblenden'"
         :class="iconButton"
         @click="hide"
       >
-        <XIcon v-if="fullscreen" class="size-4" />
+        <XIcon v-if="large" class="size-4" />
         <PanelRightCloseIcon v-else class="size-4" />
       </button>
     </div>
