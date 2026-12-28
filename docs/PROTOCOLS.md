@@ -1425,9 +1425,11 @@ Absender kennt der Server am Token.
   Nutzers), bleibt sie mit `UserItem.undelivered` im Chat, mit einem Hinweis, und geht mit dem nächsten
   Prompt als `<nexa-undelivered>` an die CLI (`undeliveredContext`); das sagt `chat_send` dem Absender.
 - `chat_new { cli, text, title? }`: ein neuer Chat im Projekt und Ordner des Absenders, mit Account,
-  Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt. Mit „Helfer starten“
-  (`tools.teams`) dazu `helper?` und `worktree?` (nur mit `helper`): der Chat gehört dann zum Absender,
-  und Nexa meldet dem, wie es ausging (ARCHITECTURE.md, „Helfer“). Nur auf diesem Gerät.
+  Modell und Freigaben der Vorgaben; die Nachricht ist sein erster Prompt.
+- `team_start { helpers: [{ title, cli, text, summary?, worktree? }], reason? }`, nur mit „Helfer starten“
+  (`tools.teams`): bis zu 6 neue Chats, die zum Absender gehören; Nexa meldet ihm, wie es ausging
+  (ARCHITECTURE.md, „Helfer“). Mit `tools.teamConfirm` antwortet es erst, wenn der Nutzer gewählt hat, und
+  nennt die Helfer, die er wegließ. Nur auf diesem Gerät.
 
 Ein Chat ist gemeint durch seine ID oder seinen Titel, wie er jetzt in der Sidebar steht (`resolveChat`:
 ganz, am Anfang, als Teil, alle Wörter; Groß-/Kleinschreibung, Akzente und Anführungszeichen egal;
@@ -1441,7 +1443,8 @@ Nutzer ist, keine Freigaben ersetzt und mit `chat_send` an `chat-id` beantwortet
 
 Was Nexa über Helfer meldet, bekommt die CLI als `<nexa-team>…</nexa-team>` (`teamMessage`): je Helfer Titel,
 ID, Zustand und Worktree, dann seine letzte Antwort, mit dem Hinweis, dass es nicht vom Nutzer ist, nichts
-freigibt und der Agent seinen Turn beendet, statt auf andere Helfer zu warten.
+freigibt und der Agent seinen Turn beendet, statt auf andere Helfer zu warten. Stellt der Nutzer den Chat auf
+„Team“ oder zurück auf „Allein“, steht vor seinem nächsten Prompt `<nexa-team-mode>…</nexa-team-mode>`.
 
 **`#`-Verweise im Prompt** (`shared/chat-refs.ts`): `#Titel` bzw. `#"Titel mit Leerzeichen"` nennt einen
 anderen Chat des Geräts; der Systemprompt erklärt das. Beim Senden löst Nexa jeden Verweis auf, der genau

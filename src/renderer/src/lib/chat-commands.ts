@@ -28,6 +28,7 @@ export type AppCommandId =
   | 'status'
   | 'resume'
   | 'tasks'
+  | 'team'
   | 'usage'
   | 'login'
   | 'templates'
@@ -71,6 +72,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   { id: 'status', description: 'CLI, Account, Modell, Ordner und Kontext des Chats' },
   { id: 'resume', aliases: ['continue'], description: 'Anderen Chat öffnen' },
   { id: 'tasks', aliases: ['bashes'], description: 'Shells des Chats zeigen' },
+  { id: 'team', description: 'Zwischen Allein und Team wechseln: Im Team schlägt der Agent Helfer für Teile der Aufgabe vor' },
   { id: 'usage', aliases: ['cost'], description: 'Verbrauch und Limits', only: 'codex' },
   { id: 'login', aliases: ['logout'], description: 'Accounts verwalten und anmelden' },
   { id: 'templates', aliases: ['vorlagen'], description: 'Prompt-Vorlagen anlegen und bearbeiten' },

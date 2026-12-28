@@ -7,6 +7,17 @@ const MIN_SIDE_WIDTH = 320
 /** In an area too narrow for the chat and one panel, the panel takes this share. */
 const NARROW_SHARE = 0.45
 
+/** The team beside the chat doesn't get narrower than this while there is room. */
+const MIN_TEAM_WIDTH = 260
+
+/** The team's width: as dragged (`want`), less where the chat, and one more panel with `others` open, need the room. */
+export function fitTeam(area: number, want: number, others: boolean): number {
+  if (area <= 0) return want
+  const room = area - MIN_CHAT_WIDTH - (others ? MIN_SIDE_WIDTH : 0)
+  if (room >= MIN_TEAM_WIDTH) return Math.min(want, room)
+  return Math.min(MIN_TEAM_WIDTH, Math.round(area * (others ? 0.3 : NARROW_SHARE)))
+}
+
 export interface PanelWidths {
   /** 0: closed. */
   tree: number

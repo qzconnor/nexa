@@ -1,4 +1,4 @@
-import { PROVIDER_IDS, type ChatItem, type ProviderId } from '@shared/chat'
+import { PROVIDER_IDS, type ChatItem, type FormRequest, type InteractionResponse, type ProviderId } from '@shared/chat'
 import { nameKey } from '@shared/chat-refs'
 export { nameKey }
 import { PROVIDERS } from '@shared/providers'
@@ -16,6 +16,9 @@ import type { McpToolResult, McpTool } from './mcp-protocol'
  * Codex talk to each other without knowing anything of the other's protocol.
  */
 
+/** `team_start` takes at most so many helpers; the user's own cap (`tools.teamHelpers`) is no higher. */
+const MAX_TEAM_START = 6
+
 /** What the chat tools need of the sessions (SessionService, a fake in tests). */
 export interface ChatPeers {
   list(): PeerChat[]
@@ -24,6 +27,12 @@ export interface ChatPeers {
   search(query: string): Promise<SessionSearchHit[]>
   send(from: string, to: string, text: string): Promise<void>
   create(from: string, input: NewChatInput): Promise<{ id: string; title: string; worktree?: { path: string; branch: string } }>
+  /** Throws, for the agent to read, when the chat may not start helpers with these CLIs now. */
+  requireHelpers(from: string, providers: readonly ProviderId[]): void
+  /** The user wants to pick from proposed helpers before they start (`tools.teamConfirm`). */
+  confirmsHelpers(): boolean
+  /** Shows the form in the chat and waits for the user (`SessionService.ask`). */
+  ask(from: string, request: FormRequest, signal?: AbortSignal): Promise<InteractionResponse | null>
 }
 
 /** Another of the user's devices, paired and confirmed (`LinkedDevice.trusted`). */
@@ -170,30 +179,43 @@ export const CHAT_TOOL_DEFS: McpTool[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, title: 'Neuer Chat' },
   },
+  {
+    name: 'team_start',
+    title: 'Helfer starten',
+    description:
+      'Start one or several helpers for parts of your task: chats of their own with Claude Code, Codex or Antigravity CLI in the same project. Nexa first shows the user the list to pick from (unless they turned that off) and starts the ones they keep. ' +
+      'Afterwards Nexa tells you in this chat when a helper is done, failed or waits for the user, with its last answer: do not wait or poll, end your turn. Give a helper more work with chat_send. ' +
+      'Propose all helpers of a step in one call. The user limits how many work at a time.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        helpers: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_TEAM_START,
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'A short name for its part, in the language of the user: the name of its chat.' },
+              cli: { type: 'string', enum: [...PROVIDER_IDS], description: 'claude (Claude Code), codex (Codex) or antigravity (Antigravity CLI).' },
+              text: { type: 'string', description: 'Its task (Markdown), complete: it does not see this conversation. Say whether it may change files.' },
+              summary: { type: 'string', description: 'What it does, in one sentence for the user who picks.' },
+              worktree: {
+                type: 'boolean',
+                description:
+                  'It works in a git worktree of its own, on a new branch from the commit this folder is on (without uncommitted changes). For helpers that change files while others do too; merge the branch yourself.',
+              },
+            },
+            required: ['title', 'cli', 'text'],
+          },
+        },
+        reason: { type: 'string', description: 'Why you split it this way, one or two sentences for the user.' },
+      },
+      required: ['helpers'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, title: 'Helfer starten' },
+  },
 ]
-
-/** What `chat_new` takes besides while the user lets the agents start helpers (`tools.teams`, shared/team.ts). */
-const HELPER_PROPERTIES = {
-  helper: {
-    type: 'boolean',
-    description:
-      'Start it as your helper: Nexa tells you here when it is done, failed or waits for the user, with its last answer, so it needs no chat_send to report. ' +
-      'Only on this device; how many work at a time the user limits.',
-  },
-  worktree: {
-    type: 'boolean',
-    description:
-      'With helper: it works in a git worktree of its own, on a new branch from the commit this folder is on (without uncommitted changes). For helpers that change files while others do too; merge the branch yourself.',
-  },
-}
-
-/** The chat tools as the settings have them. */
-export function chatToolDefs(teams: boolean): McpTool[] {
-  if (!teams) return CHAT_TOOL_DEFS
-  return CHAT_TOOL_DEFS.map((tool) =>
-    tool.name === 'chat_new' ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...(tool.inputSchema.properties as object), ...HELPER_PROPERTIES } } } : tool,
-  )
-}
 
 export const CHAT_TOOL_NAMES = CHAT_TOOL_DEFS.map((tool) => tool.name)
 
@@ -394,6 +416,55 @@ function count(args: Record<string, unknown>, key: string, fallback: number, max
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.min(Math.floor(value), max) : fallback
 }
 
+interface TeamHelper {
+  title: string
+  provider: ProviderId
+  text: string
+  summary: string
+  worktree: boolean
+}
+
+/** The helpers of a call, checked; their titles are told apart, as the user picks by them. */
+function teamHelpers(raw: unknown): TeamHelper[] {
+  if (!Array.isArray(raw) || !raw.length) throw new Error('team_start needs at least one helper.')
+  if (raw.length > MAX_TEAM_START) throw new Error(`team_start takes at most ${MAX_TEAM_START} helpers.`)
+  const taken = new Set<string>()
+  return raw.map((entry: unknown, n) => {
+    const args = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>
+    const provider = str(args, 'cli') as ProviderId
+    const task = str(args, 'text').trim()
+    const name = str(args, 'title').replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!PROVIDER_IDS.includes(provider)) throw new Error(`Helper ${n + 1}: cli must be one of: ${PROVIDER_IDS.join(', ')}.`)
+    if (!name) throw new Error(`Helper ${n + 1} has no title.`)
+    if (!task) throw new Error(`Helper ${n + 1} has no task (text).`)
+    let title = name
+    for (let i = 2; taken.has(title); i++) title = `${name} (${i})`
+    taken.add(title)
+    return { title, provider, text: task, summary: str(args, 'summary').replace(/\s+/g, ' ').trim(), worktree: args.worktree === true }
+  })
+}
+
+/** What the user picks from: a row per helper with its CLI, where it works and what it does. */
+function teamForm(helpers: readonly TeamHelper[], reason: string): FormRequest {
+  return {
+    type: 'form',
+    title: helpers.length === 1 ? 'Diesen Helfer starten?' : `${helpers.length} Helfer starten?`,
+    description: [reason.trim(), 'Jeder ist ein eigener Chat und verbraucht zusätzlich von deinen Limits.'].filter(Boolean).join('\n\n'),
+    fields: [
+      {
+        key: 'helpers',
+        label: 'Helfer',
+        type: 'multiselect',
+        checklist: true,
+        options: helpers.map((h) => h.title),
+        details: helpers.map((h) => [PROVIDERS[h.provider].name, h.worktree ? 'eigener Worktree' : '', clip(h.summary || h.text.replace(/\s+/g, ' '), 300)].filter(Boolean).join(' · ')),
+        default: helpers.map((h) => h.title),
+      },
+    ],
+    submitLabel: 'Starten',
+  }
+}
+
 export class ChatTools {
   /** When each chat sent its latest messages, for `RATE_LIMIT`. */
   private readonly sent = new Map<string, number[]>()
@@ -409,7 +480,7 @@ export class ChatTools {
     this.devices = devices
   }
 
-  async call(caller: string, name: string, args: Record<string, unknown>): Promise<McpToolResult> {
+  async call(caller: string, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
     switch (name) {
       case 'chat_list':
         return this.list(caller, args)
@@ -421,6 +492,8 @@ export class ChatTools {
         return this.send(caller, args)
       case 'chat_new':
         return this.create(caller, args)
+      case 'team_start':
+        return this.startTeam(caller, args, signal)
       default:
         return fail(`Unknown tool: ${name}`)
     }
@@ -566,8 +639,6 @@ export class ChatTools {
     const on = str(args, 'device').trim()
     const elsewhere = on ? this.findDevice(on) : null
     if (elsewhere && 'error' in elsewhere) return fail(elsewhere.error)
-    const helper = args.helper === true
-    if (elsewhere && helper) return fail('Helpers work on this device only. Leave device or helper out.')
     const limited = this.rateLimited(caller)
     if (limited) return fail(limited)
     const title = str(args, 'title').trim() || undefined
@@ -587,18 +658,61 @@ export class ChatTools {
           'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it.',
       )
     }
-    const created = await this.peers.create(caller, { provider, text: message, title, ...(helper ? { helper } : {}), ...(args.worktree === true ? { worktree: true } : {}) })
+    const created = await this.peers.create(caller, { provider, text: message, title })
     this.count(caller)
-    if (helper) {
-      const where = created.worktree ? ` It works in the worktree ${created.worktree.path} on the branch ${created.worktree.branch}.` : ''
-      return text(
-        `Started your helper "${created.title}" (${PROVIDERS[provider].name}, id: ${created.id}).${where} Nexa tells you here when it is done, failed or waits for the user; do not wait or poll for it.`,
-      )
-    }
     return text(
       `Started the chat "${created.title}" (${PROVIDERS[provider].name}, id: ${created.id}); it works on your message now. ` +
         'When it answers with chat_send, the answer arrives in this chat as a message of its own; do not wait or poll for it.',
     )
+  }
+
+  /**
+   * `team_start`: the caps first, so the user isn't asked about helpers that couldn't start; then their
+   * pick; then each on its own, so that one that fails doesn't take the others along.
+   */
+  private async startTeam(caller: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
+    let helpers: TeamHelper[]
+    try {
+      helpers = teamHelpers(args.helpers)
+      this.peers.requireHelpers(caller, helpers.map((h) => h.provider))
+    } catch (error) {
+      return fail(errorText(error))
+    }
+    const limited = this.rateLimited(caller)
+    if (limited) return fail(limited)
+    let left: string[] = []
+    if (this.peers.confirmsHelpers()) {
+      const answer = await this.peers.ask(caller, teamForm(helpers, str(args, 'reason')), signal)
+      if (answer?.type !== 'form') return fail('The user did not answer: the turn was stopped or the chat ended. No helper was started.')
+      if (answer.action !== 'submit') return text('The user declined. No helper was started; go on alone, and do not propose the same again.')
+      const picked = answer.values?.helpers
+      const chosen = helpers.filter((h) => Array.isArray(picked) && picked.includes(h.title))
+      left = helpers.filter((h) => !chosen.includes(h)).map((h) => `"${h.title}"`)
+      if (!chosen.length) return text('The user unticked all helpers. None was started; go on alone.')
+      helpers = chosen
+    }
+    // At once: a worktree each takes a moment, and the caps count those on their way.
+    const lines = await Promise.all(
+      helpers.map(async ({ provider, title, text: task, worktree }) => {
+        try {
+          const made = await this.peers.create(caller, { provider, text: task, title, helper: true, ...(worktree ? { worktree } : {}) })
+          this.count(caller)
+          return {
+            ok: true,
+            line: `- Started "${made.title}" (${PROVIDERS[provider].name}, id: ${made.id})${made.worktree ? `, in the worktree ${made.worktree.path} on the branch ${made.worktree.branch}` : ''}`,
+          }
+        } catch (error) {
+          return { ok: false, line: `- Not started: "${title}" (${PROVIDERS[provider].name}): ${errorText(error)}` }
+        }
+      }),
+    )
+    const started = lines.some((l) => l.ok)
+    const result = [
+      ...lines.map((l) => l.line),
+      ...(left.length ? [`The user left out: ${left.join(', ')}. Do these parts yourself or leave them, whichever fits.`] : []),
+      ...(started ? ['Nexa tells you here when a helper is done, failed or waits for the user; do not wait or poll for them.'] : []),
+    ].join('\n')
+    return started ? text(result) : fail(result)
   }
 
   /**

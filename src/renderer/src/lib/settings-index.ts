@@ -56,7 +56,7 @@ function syncFields() {
 function toolFields(category: NexaToolCategoryId) {
   return NEXA_TOOL_CATEGORIES.filter((c) => c.id === category).flatMap((c) =>
     c.groups.flatMap((group) =>
-      group.tools.map((tool) => ({
+      group.tools.filter((tool) => !tool.needs).map((tool) => ({
         id: `tools.tool.${tool.name}` as const,
         label: tool.label,
         keywords: `${tool.name} ${tool.name.replace(/_/g, ' ')} ${group.label} ${tool.description}${tool.asks ? ' fragt nach' : ''}`,
@@ -442,6 +442,7 @@ const TREE = [
         fields: [
           { id: 'shortcuts.find', label: SHORTCUTS.find.label },
           { id: 'shortcuts.files', label: SHORTCUTS.files.label },
+          { id: 'shortcuts.team', label: SHORTCUTS.team.label },
           { id: 'shortcuts.terminal', label: SHORTCUTS.terminal.label },
         ],
       },
@@ -480,6 +481,7 @@ const TREE = [
         fields: [
           ...toolFields('chat'),
           { id: 'tools.teams', label: 'Helfer starten', keywords: 'Team Koordinator Orchestrator Agents Multi Subagents Worktree' },
+          { id: 'tools.teamConfirm', label: 'Vor dem Start fragen', keywords: 'Helfer Freigabe Aufteilung bestätigen' },
           { id: 'tools.teamHelpers', label: 'Gleichzeitig', keywords: 'Helfer Anzahl Obergrenze' },
           { id: 'tools.teamUsagePercent', label: 'Nur bis zu diesem Verbrauch', keywords: 'Helfer Limit Obergrenze Prozent' },
         ],

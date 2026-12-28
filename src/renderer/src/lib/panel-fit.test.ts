@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { fitPanels, MIN_CHAT_WIDTH } from './panel-fit'
+import { fitPanels, fitTeam, MIN_CHAT_WIDTH } from './panel-fit'
 
 const chat = (area: number, fit: ReturnType<typeof fitPanels>) => area - fit.tree - (fit.stacked ? fit.browser : fit.terminal + fit.browser)
+
+describe('fitTeam', () => {
+  it('keeps the width while there is room, and gives way to the chat and another panel', () => {
+    expect(fitTeam(1800, 340, true)).toBe(340)
+    expect(fitTeam(MIN_CHAT_WIDTH + 300, 340, false)).toBe(300)
+    expect(fitTeam(0, 340, false)).toBe(340)
+  })
+
+  it('leaves the chat its room from the smallest main window up, also with a panel beside it', () => {
+    for (let area = 700; area < 2400; area += 7) {
+      expect(area - fitTeam(area, 900, false)).toBeGreaterThanOrEqual(MIN_CHAT_WIDTH)
+      const inner = area - fitTeam(area, 900, true)
+      const fit = fitPanels(inner, { tree: 0, terminal: 560, browser: 0 })
+      expect(inner - fit.terminal).toBeGreaterThanOrEqual(Math.min(MIN_CHAT_WIDTH, inner * 0.5))
+      expect(fit.terminal).toBeGreaterThan(200)
+    }
+  })
+})
 
 describe('fitPanels', () => {
   it('leaves the widths alone while there is room', () => {

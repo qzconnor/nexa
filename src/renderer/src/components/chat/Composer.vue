@@ -72,6 +72,8 @@ const props = defineProps<{
   sessionId?: string
   /** More folders the chat's agent works in (`SessionMeta.dirs`). */
   dirs?: string[]
+  /** „Team“ or „Allein“ (`SessionMeta.team`); missing: not offered. */
+  team?: boolean | null
   /** Kept per chat while it isn't sent. */
   draftKey?: string
   autofocus?: boolean
@@ -101,6 +103,7 @@ const emit = defineEmits<{
   'update:effort': [string]
   'update:mode': [PermissionMode]
   'update:ultracode': [boolean]
+  'update:team': [boolean]
   'update:dirs': [string[]]
 }>()
 const settings = useSettingsStore()
@@ -1171,7 +1174,7 @@ defineExpose({
       </Button>
     </div>
     <div v-else class="flex items-center gap-1 px-2 pb-2">
-      <ComposerAddMenu ref="addMenu" :session-id="sessionId" :provider="provider" :templates="templates" :disabled="disabled" @template="pickTemplate" @manage-templates="manageTemplates" @files="pickFiles" @folder="addFolder" @commands="startCommand" />
+      <ComposerAddMenu ref="addMenu" :session-id="sessionId" :provider="provider" :templates="templates" :disabled="disabled" :team="team" @update:team="emit('update:team', $event)" @template="pickTemplate" @manage-templates="manageTemplates" @files="pickFiles" @folder="addFolder" @commands="startCommand" />
       <ComposerControls
         :provider="provider"
         :account="account"

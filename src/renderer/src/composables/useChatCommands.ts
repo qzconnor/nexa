@@ -13,8 +13,10 @@ import { useDevice, useDeviceApi } from '@/stores/device'
 import { useFileTreeStore } from '@/stores/file-tree'
 import { useProvidersStore } from '@/stores/providers'
 import { useSessionsStore } from '@/stores/sessions'
+import { useSettingsStore } from '@/stores/settings'
 import { sideQuestionKey, useSideQuestionsStore } from '@/stores/side-questions'
 import { useStartCommandsStore } from '@/stores/start-commands'
+import { useTeamPanelsStore } from '@/stores/team-panels'
 import { useUiStore } from '@/stores/ui'
 import { useChatActions } from './useChatActions'
 
@@ -58,6 +60,8 @@ export function useChatCommands(options: {
   const startCommands = useStartCommandsStore()
   const sideQuestions = useSideQuestionsStore()
   const chat = useChatActions()
+  const settings = useSettingsStore()
+  const teamPanels = useTeamPanelsStore()
   /** A chat of another device: its calls go there; what needs this device's dialogs doesn't. */
   const device = useDevice()
   const api = useDeviceApi()
@@ -139,6 +143,22 @@ export function useChatCommands(options: {
     beforePlan.set(meta.id, meta.permissionMode)
     await update(meta, { permissionMode: 'plan' })
     toast('Planen ist an', { description: 'Der Agent liest nur und schlägt einen Plan vor. /plan schaltet es wieder aus.' })
+  }
+
+  async function toggleTeam(meta: SessionMeta): Promise<void> {
+    if (meta.helper && sessions.get(meta.helper.of)) return void toast('Dieser Chat ist selbst ein Helfer', { description: 'Helfer starten keine eigenen Helfer.' })
+    const { teams, chatTools } = settings.settings.tools
+    if (!teams || !chatTools) {
+      toast('Helfer sind ausgeschaltet', {
+        description: 'Einschalten unter Einstellungen › Nexa-Werkzeuge.',
+        action: { label: 'Öffnen', onClick: () => ui.openSettings('tools', 'tools.teams') },
+      })
+      return
+    }
+    await update(meta, { team: !meta.team })
+    if (meta.team) return void toast('Allein: Der Agent startet Helfer nur, wenn du ihn darum bittest')
+    teamPanels.setOpen(meta.id, true)
+    toast('Team: Der Agent schlägt dir Helfer vor')
   }
 
   async function addDir(meta: SessionMeta, arg: string): Promise<void> {
@@ -239,6 +259,8 @@ export function useChatCommands(options: {
         return ui.openPalette('')
       case 'tasks':
         return showTasks()
+      case 'team':
+        return toggleTeam(meta)
       case 'usage':
         return ui.openSettings('usage')
       case 'login':

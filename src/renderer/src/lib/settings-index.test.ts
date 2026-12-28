@@ -39,7 +39,7 @@ describe('settingsIndex', () => {
       // The rows of the shortcuts, one per one that can have other keys.
       if (source.includes(':anchor="shortcutAnchor(id)"')) CUSTOM_SHORTCUTS.forEach((id) => used.add(shortcutAnchor(id)))
       // The rows of Nexa's tools, one per tool of the catalog.
-      if (source.includes(':anchor="`tools.tool.${tool.name}`"')) NEXA_TOOLS.forEach((tool) => used.add(`tools.tool.${tool.name}`))
+      if (source.includes(':anchor="`tools.tool.${tool.name}`"')) NEXA_TOOLS.filter((tool) => !tool.needs).forEach((tool) => used.add(`tools.tool.${tool.name}`))
     }
     for (const anchor of used) expect(ids.has(anchor as never), anchor).toBe(true)
     for (const id of ids) expect(used.has(id), id).toBe(true)

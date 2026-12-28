@@ -15,7 +15,7 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import SidebarFoldIcon from './SidebarFoldIcon.vue'
 import SidebarGroupState from './SidebarGroupState.vue'
-import SidebarSession from './SidebarSession.vue'
+import SidebarTeam from './SidebarTeam.vue'
 
 /** A folder in a project that chats work in, with the folders below it and its own chats. */
 const props = defineProps<{ node: FolderNode; project: Project; now: number; limit: number }>()
@@ -37,7 +37,7 @@ const shown = computed(() => (showAll.value ? props.node.sessions : props.node.s
 watch(
   () => ui.sidebarReveal,
   (reveal) => {
-    if (reveal?.device === device && props.node.sessions.findIndex((m) => m.id === reveal.id) >= props.limit) showAll.value = true
+    if (reveal?.device === device && props.node.sessions.findIndex((m) => m.id === reveal.id || props.node.helpers.get(m.id)?.some((h) => h.id === reveal.id)) >= props.limit) showAll.value = true
   },
   { immediate: true },
 )
@@ -97,7 +97,7 @@ async function newChat(): Promise<void> {
 
     <div v-if="open" class="flex flex-col gap-px pl-3">
       <SidebarFolder v-for="folder in node.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="limit" />
-      <SidebarSession v-for="meta in shown" :key="meta.id" :meta="meta" :now="now" />
+      <SidebarTeam v-for="meta in shown" :key="meta.id" :meta="meta" :helpers="node.helpers.get(meta.id)" :now="now" />
       <button
         v-if="node.sessions.length > limit"
         type="button"

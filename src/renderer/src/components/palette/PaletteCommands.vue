@@ -39,6 +39,7 @@ import {
   SquareTerminalIcon,
   TagIcon,
   TerminalIcon,
+  UsersIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import { computed } from 'vue'
@@ -68,6 +69,7 @@ import { useScheduledStore } from '@/stores/scheduled'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useStartCommandsStore } from '@/stores/start-commands'
+import { useTeamPanelsStore } from '@/stores/team-panels'
 import { useTerminalsStore } from '@/stores/terminals'
 import { useShortcutKeys } from '@/lib/shortcut-keys'
 import { useUiStore } from '@/stores/ui'
@@ -87,6 +89,7 @@ const ui = useUiStore()
 const { keysOf } = useShortcutKeys()
 const startCommands = useStartCommandsStore()
 const terminals = useTerminalsStore()
+const teamPanels = useTeamPanelsStore()
 const scheduled = useScheduledStore()
 const devices = useDevicesStore()
 const shown = useShownDeviceStore()
@@ -364,6 +367,16 @@ const switchChoices = computed(() => {
             <TerminalIcon />
             {{ terminals.isOpen(meta.id) ? 'Terminal ausblenden' : 'Terminal öffnen' }}
             <CommandShortcut>{{ keysOf('terminal') }}</CommandShortcut>
+          </CommandItem>
+          <CommandItem
+            v-if="ui.view === 'chat' && !meta.helper && settings.settings.tools.teams && settings.settings.tools.chatTools"
+            value="chat-team"
+            filter-text="Team Helfer zeigen ausblenden Koordinator Agents"
+            @select="run(() => teamPanels.toggle(meta!.id), true)"
+          >
+            <UsersIcon />
+            {{ teamPanels.isOpen(meta.id) ? 'Team ausblenden' : 'Team zeigen' }}
+            <CommandShortcut>{{ keysOf('team') }}</CommandShortcut>
           </CommandItem>
           <CommandItem value="chat-pin" filter-text="Chat anheften lösen oben halten" @select="run(() => update({ pinned: !meta!.pinned }))">
             <PinOffIcon v-if="meta.pinned" />

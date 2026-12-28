@@ -1,8 +1,8 @@
 import type { ProviderId, UserItem } from './chat'
 
 /**
- * Teams of chats: the agent of one chat (the coordinator) starts others as its helpers (`chat_new` with
- * `helper`). A helper is a chat like any other; Nexa keeps whose helper it is (`SessionMeta.helper`) and
+ * Teams of chats: the agent of one chat (the coordinator) starts others as its helpers (the tool
+ * `team_start`). A helper is a chat like any other; Nexa keeps whose helper it is (`SessionMeta.helper`) and
  * tells the coordinator when it is done, asks or failed (main/services/team-reports.ts), so that no
  * agent has to remember to answer or to look.
  */
@@ -28,6 +28,8 @@ export interface HelperLink {
   awaiting?: boolean
   /** What the coordinator is to hear next. Kept with the chat, so that quitting Nexa doesn't lose it. */
   report?: HelperReport
+  /** How its work ended last, once the coordinator was told. */
+  last?: HelperReportKind
 }
 
 /** One helper a prompt of Nexa's to the coordinator tells about (`UserItem.reports`); what it said is in the prompt. */

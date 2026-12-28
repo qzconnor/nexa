@@ -1688,6 +1688,31 @@ describe('SessionService with helpers', () => {
     expect(a.helper).toEqual({ of: 'boss', awaiting: true })
   })
 
+  it('refuses a proposal of more helpers than may work', async () => {
+    const { sessions, helper } = await team()
+    settings.tools.teamHelpers = 2
+    await helper('a')
+    expect(() => sessions.requireHelpers('boss', ['codex'])).not.toThrow()
+    expect(() => sessions.requireHelpers('boss', ['codex', 'claude'])).toThrow()
+  })
+
+  it('tells the CLI once that the user switched between Team and Alone', async () => {
+    const { sessions, sent, end } = await team()
+    const prompt = async (text: string) => {
+      await sessions.send('boss', { text })
+      end('boss')
+      return sent.boss!.at(-1)!.text
+    }
+    expect(await prompt('1')).not.toContain('nexa-team-mode')
+    // These tests have no MCP server; only a run that reaches it is told.
+    ;(sessions as unknown as { sessions: Map<string, { mcpToken: string | null }> }).sessions.get('boss')!.mcpToken = 'token'
+    await sessions.update('boss', { team: true })
+    expect(await prompt('2')).toContain('set this chat to Team')
+    expect(await prompt('3')).not.toContain('nexa-team-mode')
+    await sessions.update('boss', { team: false })
+    expect(await prompt('4')).toContain('back to Alone')
+  })
+
   it('starts none once a limit of the account is used up to the cap', async () => {
     const { helper } = await team()
     usage = [{ accountId: 'claude-a', windows: [{ usedPercent: 85 }, { usedPercent: 99, resetsAt: 1 }] }]
@@ -1746,7 +1771,7 @@ describe('SessionService with helpers', () => {
     expect(text.match(/<\/nexa-team>/g)).toHaveLength(1)
     const items = (await sessions.history('boss'))!.items as ChatItem[]
     expect(items.find((i) => i.kind === 'user')).toMatchObject({ reports: [{ sessionId: created.id, kind: 'done' }], text: expect.stringContaining('**Review** ist fertig') })
-    expect(sessions.list().find((m) => m.id === created.id)?.helper).toEqual({ of: 'boss' })
+    expect(sessions.list().find((m) => m.id === created.id)?.helper).toEqual({ of: 'boss', last: 'done' })
   })
 
   it('keeps helpers as chats of their own when their coordinator is deleted', async () => {

@@ -218,9 +218,13 @@
       umrandet mit „Nachricht von …“ im Chat und nennt dem Agent den Absender zum Antworten; nach zehn
       Nachrichten zwischen Chats ohne den Nutzer ist Schluss
 - [x] Helfer, die Grundlage für Teams (Einstellungen › Nexa-Werkzeuge › „Helfer starten“, aus bis man es
-      einschaltet): Ein Agent startet mit `chat_new` Chats als seine Helfer, auf Wunsch im eigenen
+      einschaltet): Ein Agent startet mit `team_start` Chats als seine Helfer, auf Wunsch im eigenen
       Worktree. Nexa meldet ihm gebündelt, wenn sie fertig sind, scheitern oder auf den Nutzer warten.
       Obergrenzen für gleichzeitige Helfer und Verbrauch, nur eine Ebene
+- [x] Team-Panel je Chat: Knopf „Team“ im Kopf mit Zahl der Helfer und Punkt, Strg+Umschalt+H; die Helfer
+      nach Zustand, Rückfragen direkt dort beantworten, alle anhalten. „Allein/Team“ auf der Startseite, im
+      „+“ und mit `/team`; der Nutzer wählt vor dem Start, welche Helfer starten; in der Seitenleiste
+      stehen sie unter ihrem Koordinator
 - [x] Logins frisch halten (aus dem Claude Manager): abgelaufene Zugangs-Token ruhender Claude-Accounts
       erneuert Nexa unter der Sperre von Claude Code, abschaltbar; Tabelle „Logins“ in den
       Account-Einstellungen mit Ablauf und „Jetzt erneuern“. Codex erneuert seine selbst
@@ -440,11 +444,6 @@
 
 ## Als Nächstes
 
-- [ ] **Team-Panel je Chat** (die Grundlage steht: ARCHITECTURE.md, „Helfer“): Knopf „Team“ im Kopf des
-      Chats wie Terminal und Browser, mit Zahl der Helfer und Punkt, eigenes Tastenkürzel; links der
-      Koordinator, rechts die Helfer nach Zustand. Öffnet sich beim ersten Helfer einmal selbst und merkt
-      sich seinen Stand je Chat. Dazu „Allein/Team“ auf der Startseite, `/team`, Freigabe der Aufteilung vor
-      dem Start und die Helfer unter ihrem Koordinator in der Seitenleiste.
 - [ ] **`/btw` für Codex und Antigravity CLI**: Codex über `thread/sample` (experimentell, dazu
       `capabilities.experimentalApi` bei `initialize`; PROTOCOLS.md, „Nebenfrage“), Antigravity über eine
       Kopie der Unterhaltung wie beim Abzweigen.

@@ -110,7 +110,7 @@ export const MAX_WATCHED_CHATS = 32
 type ChannelRule = RemoteLevel | ((args: readonly unknown[]) => RemoteLevel)
 
 /** How the chat's agent runs: changing it is the host's own business, the full level's. */
-const AGENT_FIELDS: readonly string[] = ['provider', 'account', 'model', 'effort', 'ultracode', 'permissionMode', 'dirs'] satisfies (keyof SessionUpdateInput)[]
+const AGENT_FIELDS: readonly string[] = ['provider', 'account', 'model', 'effort', 'ultracode', 'permissionMode', 'dirs', 'team'] satisfies (keyof SessionUpdateInput)[]
 /** Modes in which the agent asks before it acts: a chat that starts in them is just a prompt. */
 const ASKING_MODES: readonly (PermissionMode | undefined)[] = [undefined, 'ask', 'plan']
 

@@ -62,6 +62,9 @@ function setCategory(category: NexaToolCategory, on: boolean): void {
   if (category.setting) void updateTools({ [category.setting]: on } as Partial<Record<NonNullable<NexaToolCategory['setting']>, boolean>>)
 }
 
+/** Asked at the start of helpers, not of a CLI: no chat starts anew for it. */
+const updateConfirm = (on: boolean) => void attempt(() => store.update({ tools: { teamConfirm: on } }), 'Speichern fehlgeschlagen')
+
 /** A number of the helpers' caps. The chats get it with their next call, so none starts anew for it. */
 const teamNumber = (key: 'teamHelpers' | 'teamUsagePercent') =>
   computed({
@@ -175,7 +178,7 @@ async function clearBrowserData(): Promise<void> {
       <!-- One group: its tools right in the card, whose switch is the group's. -->
       <div v-if="category.groups.length === 1" :class="cn('flex flex-col gap-3', categoryOff(category) && 'opacity-60')">
         <SettingField
-          v-for="tool in category.groups[0].tools"
+          v-for="tool in category.groups[0].tools.filter((t) => !t.needs)"
           :key="tool.name"
           :anchor="`tools.tool.${tool.name}`"
           :label="tool.label"
@@ -202,6 +205,18 @@ async function clearBrowserData(): Promise<void> {
               :disabled="categoryOff(category)"
               aria-label="Helfer starten"
               @update:model-value="(on: boolean) => updateTools({ teams: on })"
+            />
+          </SettingField>
+          <SettingField
+            anchor="tools.teamConfirm"
+            label="Vor dem Start fragen"
+            description="Nexa zeigt dir im Chat die vorgeschlagenen Helfer zum Abhaken. Aus: Sie starten sofort."
+          >
+            <Switch
+              :model-value="tools.teamConfirm"
+              :disabled="categoryOff(category) || !tools.teams"
+              aria-label="Vor dem Start fragen"
+              @update:model-value="(on: boolean) => updateConfirm(on)"
             />
           </SettingField>
           <SettingField anchor="tools.teamHelpers" for="team-helpers" label="Gleichzeitig" description="So viele Helfer eines Chats arbeiten höchstens zur selben Zeit.">

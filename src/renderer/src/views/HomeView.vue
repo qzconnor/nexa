@@ -9,6 +9,7 @@ import AppLogo from '@/components/common/AppLogo.vue'
 import Composer from '@/components/chat/Composer.vue'
 import EnvironmentPicker from '@/components/common/EnvironmentPicker.vue'
 import ProjectPicker from '@/components/common/ProjectPicker.vue'
+import TeamModeToggle from '@/components/team/TeamModeToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Spinner } from '@/components/ui/spinner'
@@ -54,6 +55,9 @@ const mode = ref<PermissionMode>(supportedMode(provider.value, settings.settings
 const account = ref(accounts.defaultId(provider.value))
 /** Claude's Ultracode for the chat to start; missing: as the CLI's settings say. */
 const ultracode = ref<boolean | undefined>(undefined)
+/** „Team“ or „Allein“ for the chat to start; offered while helpers are on (`tools.teams`). */
+const team = ref(false)
+const teamsOn = computed(() => settings.settings.tools.teams && settings.settings.tools.chatTools)
 const starting = ref(false)
 
 // The default CLI isn't usable but another one is: take that one (without making it the default).
@@ -236,6 +240,7 @@ async function start(first: (id: string) => Promise<unknown>, failed: string): P
           effort: effort.value,
           permissionMode: mode.value,
           ultracode: provider.value === 'claude' ? ultracode.value : undefined,
+          ...(teamsOn.value && team.value ? { team: true } : {}),
         }),
       'Chat ließ sich nicht anlegen',
     )
@@ -294,6 +299,7 @@ const runShell = (command: string) => start((id) => api.sessions.runShell(id, co
             @select="(id) => (ui.homeProjectId = id)"
             @pick-folder="pickFolder"
           />
+          <TeamModeToggle v-if="teamsOn" v-model="team" class="ml-auto" />
           <Spinner v-if="starting || openingEnvironment" class="size-4 text-muted-foreground" />
         </div>
         <Composer

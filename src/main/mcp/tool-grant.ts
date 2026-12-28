@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@shared/chat'
-import { nexaCategoryOn } from '@shared/nexa-tools'
+import { nexaCategoryOn, nexaToolOn } from '@shared/nexa-tools'
 import { RENDER_SERVER } from '@shared/render'
 import type { ToolSettings } from '@shared/types'
 
@@ -38,7 +38,7 @@ export function nexaToolGrant(
   const on = (name: string) => !tools.disabled.includes(name)
   const render = tools.renderTools ? names.render.filter(on) : []
   const browser = tools.browserTools ? names.browser.filter(on) : []
-  const chat = tools.chatTools ? (names.chat ?? []).filter(on) : []
+  const chat = tools.chatTools ? (names.chat ?? []).filter((name) => nexaToolOn(tools, name)) : []
   const manage = tools.manageTools ? (names.manage ?? []).filter(on) : []
   const app = nexaToolsOn(tools) ? (names.app ?? []).filter(on) : []
   return {

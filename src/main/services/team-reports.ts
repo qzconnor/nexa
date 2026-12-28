@@ -204,7 +204,7 @@ export class TeamReports {
       this.pending.get(coordinator)?.delete(meta.id)
       // At a limit it may go on by itself, a question gets its answer: both still have an end to report.
       const goesOn = report.kind === 'question' || !!sessions.runtimeOf(meta.id)?.resume
-      sessions.setHelper(meta.id, { of: coordinator, ...(goesOn ? { awaiting: true } : {}) })
+      sessions.setHelper(meta.id, { of: coordinator, ...(goesOn ? { awaiting: true } : { last: report.kind }) })
     }
     const refs: HelperReportRef[] = ready.map(({ meta, report }) => ({
       sessionId: meta.id,

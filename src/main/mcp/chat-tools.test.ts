@@ -82,7 +82,7 @@ describe('chatTranscript', () => {
 })
 
 describe('ChatTools', () => {
-  function tools(chats = CHATS, items: Record<string, ChatItem[]> = {}, hits: SessionSearchHit[] = []) {
+  function tools(chats = CHATS, items: Record<string, ChatItem[]> = {}, hits: SessionSearchHit[] = [], patch: Partial<ChatPeers> = {}) {
     const sent: { from: string; to: string; text: string }[] = []
     const created: unknown[] = []
     const searched: string[] = []
@@ -99,6 +99,10 @@ describe('ChatTools', () => {
         created.push({ from, ...input })
         return { id: 'new', title: input.title ?? 'Neue Session' }
       },
+      requireHelpers: () => undefined,
+      confirmsHelpers: () => false,
+      ask: async () => null,
+      ...patch,
     }
     const chatTools = new ChatTools(peers, () => now)
     const call = async (name: string, args: Record<string, unknown>) => {
@@ -177,12 +181,85 @@ describe('ChatTools', () => {
     expect(created).toEqual([{ from: 'self', provider: 'codex', text: 'Review bitte', title: 'Codex-Review' }])
   })
 
-  it('starts a helper, says that Nexa reports, and marks it in the list', async () => {
+  const TEAM = [
+    { title: 'Review', cli: 'codex', text: 'Prüf den Diff', summary: 'Sucht Fehler', worktree: true },
+    { title: 'Tests', cli: 'claude', text: 'Schreib Tests' },
+  ]
+  /** The user's answer to the split; `asked` collects the forms. */
+  const asking = (answer: Awaited<ReturnType<ChatPeers['ask']>>, asked: unknown[] = []): Partial<ChatPeers> => ({
+    confirmsHelpers: () => true,
+    ask: async (_id, request) => {
+      asked.push(request)
+      return answer
+    },
+  })
+
+  it('starts helpers at once, says that Nexa reports, and marks them in the list', async () => {
     const { call, created } = tools([...CHATS, chat('h', 'Tests', { helperOf: 'self' })])
-    const result = await call('chat_new', { cli: 'codex', text: 'Los', title: 'Review', helper: true, worktree: true })
-    expect(created).toEqual([{ from: 'self', provider: 'codex', text: 'Los', title: 'Review', helper: true, worktree: true }])
-    expect(result.text).toMatch(/^Started your helper "Review".*Nexa tells you here when it is done/)
+    const result = await call('team_start', { helpers: TEAM })
+    expect(created).toEqual([
+      { from: 'self', provider: 'codex', text: 'Prüf den Diff', title: 'Review', helper: true, worktree: true },
+      { from: 'self', provider: 'claude', text: 'Schreib Tests', title: 'Tests', helper: true },
+    ])
+    expect(result.text).toMatch(/^- Started "Review" \(Codex, id: new\)[^]*Nexa tells you here when a helper is done/)
     expect((await call('chat_list', {})).text).toMatch(/"Tests" \(.*your helper\) id: h/)
+  })
+
+  it('lets the user pick from the proposed helpers and starts only these', async () => {
+    const asked: unknown[] = []
+    const { call, created } = tools(CHATS, {}, [], asking({ type: 'form', action: 'submit', values: { helpers: ['Tests'] } }, asked))
+    const result = await call('team_start', { helpers: TEAM, reason: 'Geht getrennt' })
+    expect(asked).toMatchObject([
+      {
+        title: '2 Helfer starten?',
+        description: expect.stringMatching(/^Geht getrennt/),
+        fields: [{ options: ['Review', 'Tests'], default: ['Review', 'Tests'], details: ['Codex · eigener Worktree · Sucht Fehler', 'Claude Code · Schreib Tests'] }],
+      },
+    ])
+    expect(created).toMatchObject([{ title: 'Tests' }])
+    expect(result.text).toContain('The user left out: "Review"')
+  })
+
+  it('starts none when the user declines, picks none or never answers', async () => {
+    const run = async (answer: Awaited<ReturnType<ChatPeers['ask']>>) => {
+      const { call, created } = tools(CHATS, {}, [], asking(answer))
+      const result = await call('team_start', { helpers: TEAM })
+      expect(created).toEqual([])
+      return result
+    }
+    expect(await run({ type: 'form', action: 'decline' })).toMatchObject({ error: false, text: expect.stringContaining('declined') })
+    expect(await run({ type: 'form', action: 'submit', values: { helpers: [] } })).toMatchObject({ error: false, text: expect.stringContaining('unticked all') })
+    expect(await run(null)).toMatchObject({ error: true, text: expect.stringContaining('No helper was started') })
+  })
+
+  it('checks the caps before it bothers the user, and what the agent gave', async () => {
+    const asked: unknown[] = []
+    const { call } = tools(CHATS, {}, [], {
+      ...asking(null, asked),
+      requireHelpers: () => {
+        throw new Error('zu viele')
+      },
+    })
+    expect(await call('team_start', { helpers: TEAM })).toMatchObject({ error: true, text: expect.stringContaining('zu viele') })
+    expect(await call('team_start', { helpers: [] })).toMatchObject({ error: true })
+    expect(await call('team_start', { helpers: [{ title: 'x', cli: 'gemini', text: 'y' }] })).toMatchObject({ error: true, text: expect.stringContaining('Helper 1: cli') })
+    expect(asked).toEqual([])
+  })
+
+  it('tells helpers of the same name apart and names one that did not start', async () => {
+    const { call } = tools(CHATS, {}, [], {
+      create: async (_from, input) => {
+        if (input.title === 'Tests (2)') throw new Error('kein Platz')
+        return { id: 'n', title: input.title! }
+      },
+    })
+    const result = await call('team_start', { helpers: [TEAM[1], TEAM[1]] })
+    expect(result.error).toBe(false)
+    expect(result.text).toMatch(/- Started "Tests"[^]*- Not started: "Tests \(2\)" \(Claude Code\): .*kein Platz/)
+  })
+
+  it('says to who sends its helper a message that Nexa reports', async () => {
+    const { call } = tools([...CHATS, chat('h', 'Tests', { helperOf: 'self' })])
     expect((await call('chat_send', { to: 'h', text: 'Weiter' })).text).toContain('Nexa tells you here when it is done')
   })
 
@@ -243,6 +320,9 @@ describe('ChatTools with the user’s other devices', () => {
       search: async () => [{ sessionId: 'c5', role: 'assistant', provider: 'codex', snippet: '…der alte Plan war gut' }],
       send: async (_from, to) => void local.push(to),
       create: async () => ({ id: 'new', title: 'Neu' }),
+      requireHelpers: () => undefined,
+      confirmsHelpers: () => false,
+      ask: async () => null,
     }
     const notConnected = (device: ChatDevice) => new Error(`The device "${device.name}" is not connected right now, so its chats are out of reach.`)
     const others: DeviceChatPeers = {

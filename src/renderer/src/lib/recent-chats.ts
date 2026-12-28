@@ -10,10 +10,10 @@ function dayStart(now: number, days: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() - days).getTime()
 }
 
-/** The rows (the latest first) under the day or stretch their chat last changed in; empty ones are left out. */
-export function groupByTime<T extends { meta: { updatedAt: number } }>(rows: readonly T[], now: number): { span: RecentSpan; rows: T[] }[] {
+/** The rows (the latest first) under the day or stretch their chat, or one of its helpers, last changed in; empty ones are left out. */
+export function groupByTime<T extends { updatedAt: number }>(rows: readonly T[], now: number): { span: RecentSpan; rows: T[] }[] {
   const starts = [dayStart(now, 0), dayStart(now, 1), dayStart(now, 7), now - 30 * DAY_MS, -Infinity]
   const groups = SPANS.map((span) => ({ span, rows: [] as T[] }))
-  for (const row of rows) groups[starts.findIndex((start) => row.meta.updatedAt >= start)]!.rows.push(row)
+  for (const row of rows) groups[starts.findIndex((start) => row.updatedAt >= start)]!.rows.push(row)
   return groups.filter((group) => group.rows.length)
 }

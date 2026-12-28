@@ -169,10 +169,12 @@ export interface ToolSettings {
    */
   chatTools: boolean
   /**
-   * The agents start helpers with `chat_new` (shared/team.ts): Nexa tells the chat that started one when
+   * The agents start helpers with `team_start` (shared/team.ts): Nexa tells the chat that started one when
    * it is done, asks or failed. Part of the chat tools: nothing without them.
    */
   teams: boolean
+  /** Nexa asks the user which of the proposed helpers start, as a checklist in the chat. */
+  teamConfirm: boolean
   /** How many helpers of one chat work at the same time. */
   teamHelpers: number
   /** Helpers aren't started, given work or reported on once a limit of the account is used this far (percent). */
@@ -704,6 +706,8 @@ export interface SessionMeta {
   scheduledTask?: { id: string; name: string }
   /** The chat helps another one, whose agent started it (shared/team.ts). */
   helper?: HelperLink
+  /** „Team“ instead of „Allein“: the agent looks for parts to give to helpers, and proposes them. */
+  team?: boolean
 }
 
 export interface SessionCreateInput {
@@ -729,9 +733,12 @@ export interface SessionCreateInput {
   cliArgs?: string[]
   /** Only from main's scheduler (`SessionMeta.scheduledTask`); the window's IPC drops it. */
   scheduledTask?: { id: string; name: string }
+  team?: boolean
 }
 
 export interface SessionUpdateInput {
+  /** „Team“ or „Allein“ (`SessionMeta.team`). */
+  team?: boolean
   title?: string
   provider?: ProviderId
   /** Another account of one of the CLIs: the chat continues with it. */

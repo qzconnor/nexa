@@ -12,6 +12,7 @@ import {
   SearchIcon,
   SlidersHorizontalIcon,
   SquareSlashIcon,
+  UsersIcon,
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -44,8 +45,8 @@ import ComposerPluginsMenu from './ComposerPluginsMenu.vue'
  * commands, and in a chat its CLI's MCP servers („Konnektoren“) to switch on and off for the project,
  * connect anew or sign in to, and its plugins.
  */
-const props = defineProps<{ sessionId?: string; provider: ProviderId; templates?: readonly PromptTemplate[]; disabled?: boolean }>()
-const emit = defineEmits<{ files: []; folder: []; commands: []; template: [template: PromptTemplate]; manageTemplates: [] }>()
+const props = defineProps<{ sessionId?: string; provider: ProviderId; templates?: readonly PromptTemplate[]; disabled?: boolean; /** „Team“ or „Allein“; missing: not offered. */ team?: boolean | null }>()
+const emit = defineEmits<{ files: []; folder: []; commands: []; template: [template: PromptTemplate]; manageTemplates: []; 'update:team': [boolean] }>()
 const cliConfig = useCliConfigStore()
 /** A chat of another device: its servers and plugins are there, its settings and folders too. */
 const device = useDevice()
@@ -318,6 +319,7 @@ function onSearchKey(event: KeyboardEvent): void {
         <DropdownMenuShortcut>Strg+U</DropdownMenuShortcut>
       </DropdownMenuItem>
       <DropdownMenuItem v-if="sessionId && !device" @select="emit('folder')"><FolderPlusIcon /> Ordner hinzufügen</DropdownMenuItem>
+      <DropdownMenuItem v-if="typeof team === 'boolean'" @select="emit('update:team', !team)"><UsersIcon /> {{ team ? 'Allein weiterarbeiten' : 'Im Team arbeiten' }}</DropdownMenuItem>
       <DropdownMenuItem @select="emit('commands')"><SquareSlashIcon /> Slash-Befehle</DropdownMenuItem>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger><FileTextIcon /> Vorlagen</DropdownMenuSubTrigger>

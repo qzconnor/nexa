@@ -80,7 +80,7 @@ describe('TeamReports', () => {
     expect(t.sent).toHaveLength(1)
     expect(t.sent[0]).toMatchObject({ id: 'boss', chain: 2, reports: [{ sessionId: 'a', kind: 'done' }, { sessionId: 'b', kind: 'error' }] })
     expect(t.sent[0]!.text).toBe('**Helfer a** ist fertig\n\nZwei Fehler\n\n---\n\n**Helfer b** ist fehlgeschlagen\n\nNetz weg')
-    expect(t.helper('a')).toEqual({ of: 'boss' })
+    expect(t.helper('a')).toEqual({ of: 'boss', last: 'done' })
     // The user goes on with the helper: nothing the coordinator waits for.
     t.done('a', 'Noch was')
     await t.wait()

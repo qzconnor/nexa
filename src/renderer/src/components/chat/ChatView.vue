@@ -10,6 +10,7 @@ import {
   SquareArrowOutUpRightIcon,
   TerminalIcon,
   TriangleAlertIcon,
+  UsersIcon,
 } from '@lucide/vue'
 import { useElementSize, useEventListener } from '@vueuse/core'
 import { toast } from 'vue-sonner'
@@ -28,6 +29,8 @@ import ChangesView from '@/components/files/ChangesView.vue'
 import DiffView from '@/components/files/DiffView.vue'
 import FileTreePanel from '@/components/files/FileTreePanel.vue'
 import FilesActivityIcon from '@/components/files/FilesActivityIcon.vue'
+import TeamPanel from '@/components/team/TeamPanel.vue'
+import TeamToggle from '@/components/team/TeamToggle.vue'
 import TerminalPanel from '@/components/terminal/TerminalPanel.vue'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -44,7 +47,8 @@ import { chatMenu, type ChatAction } from '@/lib/chat-menu'
 import { isChatWindow } from '@/lib/chat-window'
 import { attempt } from '@/lib/errors'
 import { andList, formatDuration } from '@/lib/format'
-import { fitPanels, MIN_CHAT_WIDTH } from '@/lib/panel-fit'
+import { fitPanels, fitTeam, MIN_CHAT_WIDTH } from '@/lib/panel-fit'
+import { helpersOf } from '@/lib/team'
 import { runErrorToShow } from '@/lib/run-error'
 import { glideTo } from '@/lib/scroll-jump'
 import { dockShells } from '@/lib/shells'
@@ -60,6 +64,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import { useStartCommandsStore } from '@/stores/start-commands'
+import { useTeamPanelsStore } from '@/stores/team-panels'
 import { useTerminalsStore } from '@/stores/terminals'
 import { useUiStore } from '@/stores/ui'
 import AgentDock from './AgentDock.vue'
@@ -136,6 +141,31 @@ watch(terminalOpen, (open, before) => {
   if (before && !open && document.activeElement?.closest('[aria-label="Terminal"]')) void nextTick(() => composer.value?.focus())
 })
 
+// ── The chat's team on the right (its helpers, shared/team.ts) ──
+
+const teamPanels = useTeamPanelsStore()
+/** The chat whose agent started this one, as its helper. */
+const coordinator = computed(() => (meta.value?.helper ? sessions.get(meta.value.helper.of) : undefined))
+const helperCount = computed(() => (meta.value ? helpersOf(sessions.metas, meta.value.id).length : 0))
+/** Helpers have none of their own; without them switched on, only what is there already shows. */
+const hasTeam = computed(() => {
+  const { teams, chatTools } = settings.settings.tools
+  return !coordinator.value && (helperCount.value > 0 || (teams && chatTools))
+})
+const teamShown = computed(() => hasTeam.value && teamPanels.isOpen(meta.value?.id))
+watch(
+  () => (helperCount.value ? meta.value?.id : null),
+  (id) => {
+    if (id) teamPanels.helpersShown(id)
+  },
+  { immediate: true },
+)
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.defaultPrevented || !hasTeam.value || !meta.value || !pressed(event, 'team')) return
+  event.preventDefault()
+  teamPanels.toggle(meta.value.id)
+})
+
 // ── The file panel on the left, and a file's changes over the timeline ──
 
 const area = ref<HTMLElement | null>(null)
@@ -169,16 +199,20 @@ const treeMax = computed(() => Math.max(180, Math.round(areaWidth.value * MAX_TR
 const browserOpen = computed(() => !!meta.value && !device && browsers.isOpen(meta.value.id) && browsers.tabsOf(meta.value.id).length > 0)
 const terminalShown = computed(() => !device && terminalOpen.value)
 /** The panels' widths, all of them together: the chat keeps its room, whatever is open beside it. */
+const teamWidth = computed(() => (teamShown.value ? fitTeam(areaWidth.value, teamPanels.width, terminalShown.value || browserOpen.value) : 0))
+/** What is left for the chat and the other panels. */
+const innerWidth = computed(() => areaWidth.value && areaWidth.value - teamWidth.value)
 const fit = computed(() =>
-  fitPanels(areaWidth.value, {
+  fitPanels(innerWidth.value, {
     tree: treeShown.value ? Math.min(fileTree.width, treeMax.value) : 0,
     terminal: terminalShown.value ? terminals.width : 0,
     browser: browserOpen.value ? browsers.width : 0,
   }),
 )
 /** How wide each may be dragged: up to the chat's room and the other panel's. */
-const sideRoom = computed(() => areaWidth.value - MIN_CHAT_WIDTH - fit.value.tree)
+const sideRoom = computed(() => innerWidth.value - MIN_CHAT_WIDTH - fit.value.tree)
 const terminalMax = computed(() => sideRoom.value - (fit.value.stacked ? 0 : fit.value.browser))
+const teamMax = computed(() => areaWidth.value - MIN_CHAT_WIDTH - fit.value.tree - (fit.value.stacked ? fit.value.browser : fit.value.terminal + fit.value.browser))
 const browserMax = computed(() => sideRoom.value - (fit.value.stacked ? 0 : fit.value.terminal))
 /** A drag starts from the widths shown: those saved may be larger, and the other panel would move along. */
 function holdWidths(): void {
@@ -776,6 +810,17 @@ async function jumpToPrompt(id: string): Promise<void> {
           <!-- Not PanelLeft: that is the sidebar's, in the title bar just above. -->
           <FilesActivityIcon :activity="treeActivity" />
         </Button>
+        <!-- A helper's way back to the chat that started it. -->
+        <button
+          v-if="coordinator"
+          type="button"
+          class="flex max-w-56 min-w-0 shrink items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground transition-colors hover:text-foreground"
+          v-tooltip.bottom="`Dieser Chat hilft „${coordinator.title}“. Klicken öffnet ihn.`"
+          @click="chatActions.open(coordinator.id)"
+        >
+          <UsersIcon class="size-3 shrink-0" />
+          <span class="truncate">{{ coordinator.title }}</span>
+        </button>
         <ProviderIcon :provider="meta.provider" class="size-4 shrink-0" />
         <input
           v-if="renaming"
@@ -865,6 +910,7 @@ async function jumpToPrompt(id: string): Promise<void> {
               <ChatMenuItems kind="dropdown" :meta="meta" :groups="menu" @select="runMenu" />
             </DropdownMenuContent>
           </DropdownMenu>
+          <TeamToggle v-if="hasTeam" :session-id="meta.id" />
           <BrowserToggle v-if="!device" :session-id="meta.id" class="-mr-2" />
         </div>
       </div>
@@ -1056,6 +1102,7 @@ async function jumpToPrompt(id: string): Promise<void> {
               :compacting="!!runtime.compactingSince"
               :session-id="meta.id"
               :dirs="meta.dirs"
+              :team="hasTeam ? !!meta.team : null"
               :suggestion="settings.settings.chat.promptSuggestions ? runtime.suggestion : undefined"
               :disabled="!canPrompt"
               autofocus
@@ -1070,6 +1117,7 @@ async function jumpToPrompt(id: string): Promise<void> {
               @update:effort="(effort) => update({ effort })"
               @update:mode="(permissionMode) => update({ permissionMode })"
               @update:ultracode="(ultracode) => update({ ultracode })"
+              @update:team="(team) => update({ team })"
               @update:dirs="(dirs) => update({ dirs })"
             />
           </div>
@@ -1085,6 +1133,7 @@ async function jumpToPrompt(id: string): Promise<void> {
       <TerminalPanel :session-id="meta.id" :width="fit.terminal" :max="terminalMax" :stacked="fit.stacked" @resize-start="holdWidths" />
       <BrowserPanel :session-id="meta.id" :width="fit.browser" :max="browserMax" :stacked="fit.stacked" @resize-start="holdWidths" />
     </div>
+    <TeamPanel v-if="teamShown" :key="meta.id" :session-id="meta.id" :width="teamWidth" :max="teamMax" :readonly="!canPrompt" @resize-start="holdWidths" />
     <ChatStatusDialog v-model:open="statusOpen" :meta="meta" :runtime="runtime" :cwd="cwd" />
     <PromptChangesDialog
       v-model:open="changesOpen"
