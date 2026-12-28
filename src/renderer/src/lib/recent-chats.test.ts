@@ -4,11 +4,11 @@ import { groupByTime } from './recent-chats'
 import { recentProjects } from './recent-projects'
 
 const now = new Date(2026, 11, 28, 10).getTime()
-const at = (day: number, hour = 12) => ({ meta: { updatedAt: new Date(2026, 11, day, hour).getTime() } })
+const at = (day: number, hour = 12) => ({ updatedAt: new Date(2026, 11, day, hour).getTime() })
 
 describe('groupByTime', () => {
   it('goes by calendar days, then by stretches, without empty groups', () => {
-    const rows = [at(28, 0), at(27, 23), at(27, 1), at(22), at(5), { meta: { updatedAt: new Date(2026, 5, 1).getTime() } }]
+    const rows = [at(28, 0), at(27, 23), at(27, 1), at(22), at(5), { updatedAt: new Date(2026, 5, 1).getTime() }]
     expect(groupByTime(rows, now).map((g) => [g.span, g.rows.length])).toEqual([
       ['Heute', 1],
       ['Gestern', 2],

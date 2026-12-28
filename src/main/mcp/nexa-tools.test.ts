@@ -52,12 +52,13 @@ describe('nexaServerSpec', () => {
   })
 
   it('offers helpers only while the user lets the agents start them', () => {
-    const props = (teams: boolean) => {
+    const names = (teams: boolean) => {
       const spec = nexaServerSpec(caller, tools({ chatTools: true, teams }), { browser, chats, limits: null })
-      return Object.keys(spec.tools.find((tool) => tool.name === 'chat_new')!.inputSchema.properties as object)
+      return spec.tools.map((tool) => tool.name)
     }
-    expect(props(false)).not.toContain('helper')
-    expect(props(true)).toEqual(expect.arrayContaining(['cli', 'text', 'helper', 'worktree']))
+    expect(names(false)).toContain('chat_new')
+    expect(names(false)).not.toContain('team_start')
+    expect(names(true)).toContain('team_start')
   })
 
   it('offers a category only while one of its tools is on', () => {

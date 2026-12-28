@@ -316,6 +316,9 @@ function isSensitive(path: string, from: unknown, to: unknown): boolean {
     case 'tools.manageTools':
     case 'api.enabled':
       return to === true
+    // Without it helpers start unasked.
+    case 'tools.teamConfirm':
+      return to === false
     // Switching a tool of the chats or of ordering Nexa back on, as the switch of all of them does.
     case 'tools.disabled':
       return Array.isArray(from) && from.some((name) => REACHING.includes(nexaToolCategory(String(name))?.id ?? '') && !(Array.isArray(to) && to.includes(name)))

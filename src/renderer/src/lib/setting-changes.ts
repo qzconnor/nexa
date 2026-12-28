@@ -75,6 +75,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'tools.noClaudeInChrome': { anchor: 'tools.noClaudeInChrome' },
   'tools.chatTools': { anchor: 'tools.chat' },
   'tools.teams': { anchor: 'tools.teams' },
+  'tools.teamConfirm': { anchor: 'tools.teamConfirm', label: 'Vor dem Start von Helfern fragen' },
   'tools.teamHelpers': { anchor: 'tools.teamHelpers', label: 'Helfer gleichzeitig' },
   'tools.teamUsagePercent': { anchor: 'tools.teamUsagePercent', label: 'Verbrauch, bis zu dem Helfer arbeiten' },
   'tools.manageTools': { anchor: 'tools.manage', label: 'Nexa ordnen' },

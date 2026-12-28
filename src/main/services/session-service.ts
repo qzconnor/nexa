@@ -95,7 +95,7 @@ import type { AgentRun, RunOptions, RunSink } from '../providers/provider'
 import { wslDistro, wslPathsOf, wslShellLaunch } from '../wsl/wsl'
 import { itemOnHost, wslRunOptions } from '../wsl/wsl-run'
 import { folderPromptText } from './folder-prompts'
-import { AFTER_SHELL_MESSAGE, chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, teamMessage, undeliveredContext, userShellContext } from './instructions'
+import { AFTER_SHELL_MESSAGE, chatMessage, chatRefContext, handoffContext, mcpAppContext, rewindContext, sessionInstructions, teamMessage, teamModeContext, undeliveredContext, userShellContext } from './instructions'
 import type { ProjectService } from './project-service'
 import type { ProviderService } from './provider-service'
 import { chatTexts, findInChat, type ChatText } from './session-search'
@@ -143,6 +143,8 @@ interface SessionState {
   chatChain?: number
   /** A helper whose first message is on its way (`newFromChat` counts it). */
   starts?: boolean
+  /** What its CLI was last told about „Team“ or „Allein“ (`teamModeContext`); missing: nothing. */
+  teamTold?: { provider: ProviderId; on: boolean }
   /** What pages of MCP tools want the agent to know with the next prompt, by their tool item (`setMcpAppContext`). */
   appContexts?: Map<string, { tool: string; text: string }>
   /**
@@ -618,6 +620,7 @@ export class SessionService extends TypedEmitter<Events> {
       ...(cwd ? { cwd } : {}),
       ...(args.length ? { cliArgs: { [provider]: args } } : {}),
       ...(worktree ? { worktree } : {}),
+      ...(input.team === true ? { team: true } : {}),
       ...(input.scheduledTask ? { scheduledTask: { id: input.scheduledTask.id, name: input.scheduledTask.name } } : {}),
     }
     const s = this.state(meta)
@@ -1328,6 +1331,7 @@ export class SessionService extends TypedEmitter<Events> {
     if (!said && !Object.keys(meta.cli).length) return meta
     // Its process holds the old conversation.
     await this.stop(id)
+    delete s.teamTold
     if (Object.keys(meta.cli).length) meta.earlierCli = [...(meta.earlierCli ?? []), meta.cli]
     meta.cli = {}
     delete meta.context
@@ -1768,9 +1772,10 @@ export class SessionService extends TypedEmitter<Events> {
         // The chats the user named with `#`, by id: only a run with the chat tools can reach them.
         const chatTools = !from && !afterShell && !!s.mcpToken && nexaCategoryOn(this.settings().tools, 'chat')
         const chatRefs = chatTools ? chatRefContext(text, this.peerChats(), id) : null
+        const team = chatTools && this.teamsOn() && !meta.helper ? this.teamModeNews(s, provider) : null
         return {
           id: user.id,
-          text: [context, missed, shellContext, rewound, appContext, chatRefs, message].filter(Boolean).join('\n\n'),
+          text: [context, missed, shellContext, rewound, appContext, chatRefs, team, message].filter(Boolean).join('\n\n'),
           images: images.length ? images : input.images,
         }
       })
@@ -1785,6 +1790,15 @@ export class SessionService extends TypedEmitter<Events> {
       this.put(s, delivered)
     }
     if (first && text && this.settings().chat.autoTitles) void this.autoTitle(s, run, text)
+  }
+
+  /** „Team“ or „Allein“ for the CLI, when it doesn't know yet; „Allein“ goes without saying at first. */
+  private teamModeNews(s: SessionState, provider: ProviderId): string | null {
+    const on = !!s.meta.team
+    const told = s.teamTold?.provider === provider ? s.teamTold.on : false
+    if (on === told) return null
+    s.teamTold = { provider, on }
+    return teamModeContext(on)
   }
 
   /**
@@ -1963,18 +1977,13 @@ export class SessionService extends TypedEmitter<Events> {
    */
   async newFromChat(fromId: string, input: NewChatInput): Promise<SessionMeta> {
     const sender = this.get(fromId)
-    // One level only: helpers that start helpers used up whole limits in other tools.
-    if (sender.meta.helper && this.sessions.has(sender.meta.helper.of)) {
-      throw new Error('This chat is a helper of another one, and helpers do not start chats. Tell the chat that started you what else is needed.')
-    }
+    this.requireNoHelper(sender)
     if (input.worktree && !input.helper) throw new Error('worktree goes with helper: true.')
     // Refused before there is a chat: an empty one in the sidebar would only be in the way.
     this.nextChain(sender, input.helper)
     if (!this.providers.isReady(input.provider)) throw new Error(`${PROVIDERS[input.provider].name} is not installed.`)
     if (!input.helper) return this.startFromChat(sender, input)
-    if (!this.teamsOn()) throw new Error("The user turned helpers off in Nexa's settings.")
-    this.requireTeamUsage({ provider: input.provider, accountId: this.accounts.resolve(input.provider, undefined, this.providers.defaultAccount(input.provider)) })
-    this.requireFreeHelper(fromId)
+    this.requireHelpers(fromId, [input.provider])
     this.startingHelpers.set(fromId, (this.startingHelpers.get(fromId) ?? 0) + 1)
     try {
       return await this.startFromChat(sender, input)
@@ -1985,16 +1994,34 @@ export class SessionService extends TypedEmitter<Events> {
     }
   }
 
-  /** One more helper of the chat may work now (`tools.teamHelpers`); `toId`: the one that would. */
-  private requireFreeHelper(fromId: string, toId?: string): void {
+  /** One level only: helpers that start helpers used up whole limits in other tools. */
+  private requireNoHelper(sender: SessionState): void {
+    if (sender.meta.helper && this.sessions.has(sender.meta.helper.of)) {
+      throw new Error('This chat is a helper of another one, and helpers do not start chats. Tell the chat that started you what else is needed.')
+    }
+  }
+
+  /** Whether chat `fromId` may start helpers with these CLIs now, all of them; asked also before the user is (`team_start`). */
+  requireHelpers(fromId: string, providers: readonly ProviderId[]): void {
+    this.requireNoHelper(this.get(fromId))
+    if (!this.teamsOn()) throw new Error("The user turned helpers off in Nexa's settings.")
+    for (const provider of new Set(providers)) {
+      if (!this.providers.isReady(provider)) throw new Error(`${PROVIDERS[provider].name} is not installed.`)
+      this.requireTeamUsage({ provider, accountId: this.accounts.resolve(provider, undefined, this.providers.defaultAccount(provider)) })
+    }
+    this.requireFreeHelper(fromId, undefined, providers.length)
+  }
+
+  /** `more` helpers of the chat may work now besides those that do (`tools.teamHelpers`); `toId`: the one that would. */
+  private requireFreeHelper(fromId: string, toId?: string, more = 1): void {
     // One being started is counted already.
     if (toId && this.sessions.get(toId)?.starts) return
     const max = this.settings().tools.teamHelpers
     // Those on their way count too: an agent asks for several at once.
     const working =
       [...this.sessions.values()].filter((s) => s.meta.helper?.of === fromId && !s.starts && this.atWork(s)).length + (this.startingHelpers.get(fromId) ?? 0)
-    if (working >= max) {
-      throw new Error(`Nexa stopped this: ${working} helpers of this chat are at work, and the user allows ${max} at a time. Nexa tells you when one is done; go on with the next one then.`)
+    if (working + more > max) {
+      throw new Error(`Nexa stopped this: ${working} helpers of this chat are at work, and the user allows ${max} at a time. ${more > 1 ? `Start ${working < max ? `at most ${max - working}` : 'none'} now` : 'Nexa tells you when one is done'}; go on with the next one then.`)
     }
   }
 
@@ -2809,6 +2836,14 @@ export class SessionService extends TypedEmitter<Events> {
     if (patch.title !== undefined && patch.title.trim()) {
       meta.title = patch.title.trim()
       meta.titleSource = 'user'
+    }
+    if (typeof patch.team === 'boolean') {
+      if (patch.team) meta.team = true
+      else if (meta.team) {
+        delete meta.team
+        // After a restart nobody knows any more that the CLI was told; it still does.
+        s.teamTold ??= { provider: meta.provider, on: true }
+      }
     }
     if (patch.pinned !== undefined) meta.pinned = patch.pinned
     if (patch.archived !== undefined) meta.archived = patch.archived

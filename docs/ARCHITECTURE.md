@@ -764,9 +764,12 @@ den der Nutzer fortsetzen ließ und der gleich wieder am Limit steht, wartet ern
 ## Helfer
 
 Mit `tools.teams` (aus, bis der Nutzer es einschaltet; braucht `tools.chatTools`) startet ein Agent mit
-`chat_new { helper: true }` Chats als seine Helfer (`shared/team.ts`). Ein Helfer ist ein Chat wie jeder
-andere; `SessionMeta.helper` hält, wem er hilft (`of`), ob der Koordinator auf ihn wartet (`awaiting`) und
-was der als Nächstes erfahren soll (`report`, übersteht so einen Neustart).
+`team_start` Chats als seine Helfer (`shared/team.ts`), alle vorgeschlagenen in einem Aufruf. Mit
+`tools.teamConfirm` (an) wählt der Nutzer vorher in einem Formular (`ChatPeers.ask`), welche starten; die
+Grenzen unten prüft Nexa, bevor es fragt. Ein Helfer ist ein Chat wie jeder
+andere; `SessionMeta.helper` hält, wem er hilft (`of`), ob der Koordinator auf ihn wartet (`awaiting`),
+was der als Nächstes erfahren soll (`report`, übersteht so einen Neustart) und wie seine letzte Arbeit
+ausging (`last`).
 
 `TeamReports` meldet von selbst, damit es nicht davon abhängt, dass ein Agent antwortet: fertig, Fehler,
 Limit und Rückfrage aus `attention`, angehalten oder abgestürzt aus `ended`. Meldungen innerhalb von 5 s
@@ -784,6 +787,17 @@ Grenzen beim Starten und Beauftragen (`SessionService.newFromChat`, `sendFromCha
 gleichzeitig arbeitende Helfer je Koordinator, derselbe Verbrauch, eine Ebene (ein Helfer startet keine
 Chats). Mit `worktree` arbeitet der Helfer in einem eigenen Worktree ab dem Commit des Ordners; den Branch
 führt der Koordinator zusammen. Wird der Koordinator gelöscht, bleiben die Helfer als eigene Chats.
+
+„Allein/Team“ (`SessionMeta.team`; Startseite, „+“, `/team`, Team-Panel) sagt dem Agent, ob er von sich aus
+nach Teilen für Helfer sucht. Er erfährt es mit dem nächsten Prompt (`teamModeNews`), wenn es sich änderte.
+
+Das Team-Panel (`components/team/*`, `stores/team-panels.ts`) steht ganz rechts, neben Terminal und
+Browser: die Helfer nach Zustand (`lib/team.ts`), wer auf den Nutzer wartet zuerst und mit seiner Rückfrage
+(aus dem Posteingang, ohne den Chat zu laden). Es öffnet sich beim ersten Helfer eines Chats einmal selbst
+und merkt sich danach je Chat, ob es offen ist. Meldungen, die auf den Nutzer warten, zeigt es mit einem
+Knopf zum Weitermachen (`heldReports`). In der Seitenleiste stehen Helfer unter ihrem Koordinator
+(`ProjectTree.helpers`, `SidebarTeam.vue`), auch die mit eigenem Worktree: zugeklappt nur Zahl und Zustand,
+offen, solange einer der Chats zu sehen ist.
 
 ## Einstellungen der CLIs
 

@@ -19,7 +19,7 @@ const own = computed(() => store.settings.shortcuts)
 const GROUPS: { anchor: 'shortcuts.chats' | 'shortcuts.window' | 'shortcuts.chat'; title: string; ids: CustomShortcut[] }[] = [
   { anchor: 'shortcuts.chats', title: 'Chats', ids: ['newChat', 'nextChat', 'previousChat', 'nextWaiting', 'chats'] },
   { anchor: 'shortcuts.window', title: 'Fenster', ids: ['commands', 'settings', 'sidebar'] },
-  { anchor: 'shortcuts.chat', title: 'Im offenen Chat', ids: ['find', 'files', 'terminal'] },
+  { anchor: 'shortcuts.chat', title: 'Im offenen Chat', ids: ['find', 'files', 'terminal', 'team'] },
 ]
 const FIXED: ShortcutId[] = ['chatAt', 'zoom', 'renameChat', 'deleteChat']
 

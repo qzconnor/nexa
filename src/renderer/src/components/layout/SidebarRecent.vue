@@ -2,13 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { hasTag } from '@shared/session-tags'
 import { groupByTime } from '@/lib/recent-chats'
-import { chatKey } from '@/lib/session-tree'
+import { chatKey, helpersByChat } from '@/lib/session-tree'
 import { useDevicesStore } from '@/stores/devices'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import DeviceScope from './DeviceScope.vue'
-import SidebarSession from './SidebarSession.vue'
+import SidebarTeam from './SidebarTeam.vue'
 
 /**
  * „Zuletzt“ in place of the projects: the chats of this device and every other one shown, by when
@@ -31,11 +31,26 @@ const rows = computed(() => {
   return sources
     .flatMap(({ id, name }) => {
       const projects = useProjectsStore(id)
-      return useSessionsStore(id)
-        .metas.filter((meta) => !meta.archived && projects.get(meta.projectId) && (tag === null || hasTag(meta.tags, tag)))
-        .map((meta) => ({ key: chatKey(id, meta.id), device: id, deviceName: name, meta, place: projects.get(meta.projectId)?.name }))
+      const metas = useSessionsStore(id).metas.filter((meta) => !meta.archived && projects.get(meta.projectId) && (tag === null || hasTag(meta.tags, tag)))
+      const teams = helpersByChat(metas)
+      const helping = new Set([...teams.values()].flat())
+      return metas
+        .filter((meta) => !helping.has(meta))
+        .map((meta) => {
+          const helpers = teams.get(meta.id)
+          return {
+            key: chatKey(id, meta.id),
+            device: id,
+            deviceName: name,
+            meta,
+            helpers,
+            // A team is as recent as the latest of its chats.
+            updatedAt: Math.max(meta.updatedAt, ...(helpers ?? []).map((h) => h.updatedAt)),
+            place: projects.get(meta.projectId)?.name,
+          }
+        })
     })
-    .sort((a, b) => b.meta.updatedAt - a.meta.updatedAt)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
 })
 const groups = computed(() => groupByTime(rows.value.slice(0, limit.value), props.now))
 
@@ -43,7 +58,7 @@ const groups = computed(() => groupByTime(rows.value.slice(0, limit.value), prop
 watch(
   () => ui.sidebarReveal,
   (request) => {
-    const index = request ? rows.value.findIndex((row) => row.key === chatKey(request.device, request.id)) : -1
+    const index = request ? rows.value.findIndex((row) => row.device === request.device && (row.meta.id === request.id || row.helpers?.some((h) => h.id === request.id))) : -1
     if (index >= limit.value) limit.value = index + PAGE
   },
   { immediate: true },
@@ -55,7 +70,7 @@ watch(
     <h3 class="truncate px-2 pt-2.5 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{{ group.span }}</h3>
     <div class="flex flex-col gap-px">
       <DeviceScope v-for="row in group.rows" :key="row.key" :device="row.device">
-        <SidebarSession :meta="row.meta" :now="now" :place="row.place" :device-name="row.deviceName" />
+        <SidebarTeam :meta="row.meta" :helpers="row.helpers" :now="now" :place="row.place" :device-name="row.deviceName" />
       </DeviceScope>
     </div>
   </section>

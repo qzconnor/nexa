@@ -94,10 +94,10 @@ describe('messages between chats', () => {
     expect(sessionInstructions({ ...base, chatTools: true })).toContain('[its title](nexa-chat:ID)')
   })
 
-  it('tells a coordinator to ask before it starts helpers, and a helper how it reports', () => {
+  it('tells a coordinator how it starts helpers, and a helper how it reports', () => {
     const base = { renderTools: false, browserTools: false, projectName: 'nexa' }
     expect(sessionInstructions(base)).not.toContain('helper')
-    expect(sessionInstructions({ ...base, teams: true })).toContain('ask before you start them')
+    expect(sessionInstructions({ ...base, teams: true })).toContain('team_start')
     expect(sessionInstructions({ ...base, helperOf: 'Plan "A"' })).toContain('a helper of the chat "Plan A"')
   })
 })

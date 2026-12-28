@@ -105,6 +105,27 @@ describe('projectTree', () => {
   })
 })
 
+describe('helpers', () => {
+  const helper = (id: string, of: string, createdAt: number, cwd?: string): SessionMeta => ({ ...meta(id, createdAt, cwd), createdAt, helper: { of } })
+  const FOLDER = 'F:\\p\\sub'
+  const tree = projectTree('p', 'F:\\p', [meta('boss', 5, FOLDER), helper('h2', 'boss', 2), helper('h1', 'boss', 1, 'F:\\p\\.claude\\worktrees\\x'), helper('lost', 'gone', 3), meta('other', 1)])
+
+  it('stand below their coordinator, wherever they work, and count with it', () => {
+    expect(tree.folders).toHaveLength(1)
+    expect(tree.folders[0]).toMatchObject({ count: 3, sessions: [{ id: 'boss' }] })
+    expect(tree.helpers.get('boss')!.map((h) => h.id)).toEqual(['h1', 'h2'])
+    expect(chatsIn(tree).map((s) => s.id).sort()).toEqual(['boss', 'h1', 'h2', 'lost', 'other'])
+  })
+
+  it('are chats like any other without their coordinator', () => {
+    expect(tree.sessions.map((s) => s.id)).toEqual(['lost', 'other'])
+  })
+
+  it('open the folder of their coordinator when they are shown', () => {
+    expect(foldersOf(tree, 'h1')).toEqual([tree.folders[0]!.id])
+  })
+})
+
 describe('projectEntries', () => {
   const project = (id: string) => ({ id, name: id, path: `F:\\${id}` }) as Project
   const chat = (id: string, projectId: string, archived = false) => ({ ...meta(id, 1), projectId, archived })

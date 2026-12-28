@@ -47,6 +47,7 @@ export const SHORTCUTS = {
   zoom: { keys: 'Strg+Plus / Minus / 0', label: 'Skalierung größer, kleiner, 100 %' },
   find: { keys: 'Strg+F', label: 'Im Chat suchen' },
   files: { keys: 'Strg+Umschalt+E', label: 'Dateien des Chats ein- und ausblenden' },
+  team: { keys: 'Strg+Umschalt+H', label: 'Team des Chats ein- und ausblenden' },
   renameChat: { keys: 'F2', label: 'Chat umbenennen, in der Seitenleiste' },
   deleteChat: { keys: 'Entf', label: 'Chat löschen, in der Seitenleiste' },
 } as const satisfies Record<string, ShortcutLabel>
@@ -70,6 +71,7 @@ export const DEFAULT_CHORDS = {
   terminal: 'Ctrl+Ö',
   files: 'Ctrl+Shift+E',
   find: 'Ctrl+F',
+  team: 'Ctrl+Shift+H',
 } as const satisfies Partial<Record<ShortcutId, string>>
 export type CustomShortcut = keyof typeof DEFAULT_CHORDS
 export const CUSTOM_SHORTCUTS = Object.keys(DEFAULT_CHORDS) as CustomShortcut[]
@@ -94,7 +96,7 @@ export function shortcutKeys(id: ShortcutId, own: ShortcutSettings): string {
   return chord ? chordLabel(chord) : ''
 }
 
-/** Whether a key press is this shortcut; for those the open chat handles itself (`find`, `files`). */
+/** Whether a key press is this shortcut; for those the open chat handles itself (`find`, `files`, `team`). */
 export function isShortcut(e: ShortcutKey, id: CustomShortcut, own: ShortcutSettings): boolean {
   return chordOf(e) === (chordFor(id, own) ?? undefined)
 }
@@ -104,7 +106,7 @@ export function chordOwner(chord: string, except: CustomShortcut, own: ShortcutS
   return CUSTOM_SHORTCUTS.find((id) => id !== except && chordFor(id, own) === chord) ?? null
 }
 
-/** What the window's shortcuts do; the chat's own (`find`, `files`) are its matter. */
+/** What the window's shortcuts do; the chat's own (`find`, `files`, `team`) are its matter. */
 const ACTIONS: Partial<Record<CustomShortcut, AppShortcut>> = {
   newChat: { action: 'new-chat' },
   nextChat: { action: 'cycle-chat', step: 1 },

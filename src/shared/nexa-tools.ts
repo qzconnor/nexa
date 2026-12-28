@@ -19,6 +19,8 @@ export interface NexaToolInfo {
   asks?: boolean
   /** Nexa itself asks the user in the chat before it acts, whatever the chat's permissions (main/mcp/manage-tools.ts). */
   confirms?: boolean
+  /** Offered only with this setting, which has a field of its own instead of the tool's switch. */
+  needs?: 'teams'
 }
 
 export interface NexaToolGroup {
@@ -135,7 +137,8 @@ export const NEXA_TOOL_CATEGORIES: readonly NexaToolCategory[] = [
           { name: 'chat_read', label: 'Chats lesen', description: 'Liest, was in einem anderen Chat steht.' },
           { name: 'sessions_search', label: 'Frühere Chats durchsuchen', description: 'Sucht in allem, was in deinen Chats gesagt wurde, auch in archivierten.' },
           { name: 'chat_send', label: 'Nachrichten senden', description: 'Schreibt einem anderen Chat, dessen Agent antwortet.' },
-          { name: 'chat_new', label: 'Neue Chats anlegen', description: 'Startet einen Chat mit Claude Code, Codex oder Antigravity CLI, mit „Helfer starten“ auch als Helfer.' },
+          { name: 'chat_new', label: 'Neue Chats anlegen', description: 'Startet einen Chat mit Claude Code, Codex oder Antigravity CLI.' },
+          { name: 'team_start', label: 'Helfer starten', description: 'Verteilt Teile einer Aufgabe auf Chats, die dem Agent zuarbeiten.', confirms: true, needs: 'teams' },
         ],
       },
     ],
@@ -249,6 +252,7 @@ function categorySwitchOn(tools: ToolSettings, category: NexaToolCategory): bool
 
 /** Whether the agents get one of Nexa's tools: its category is on and the tool isn't switched off on its own. */
 export function nexaToolOn(tools: ToolSettings, name: string): boolean {
+  if (NEXA_TOOLS.find((tool) => tool.name === name)?.needs === 'teams' && !tools.teams) return false
   const category = nexaToolCategory(name)
   return !!category && categorySwitchOn(tools, category) && !tools.disabled.includes(name)
 }
@@ -256,7 +260,7 @@ export function nexaToolOn(tools: ToolSettings, name: string): boolean {
 /** Whether a category gives the agents anything: its switch is on and one of its tools too. */
 export function nexaCategoryOn(tools: ToolSettings, id: NexaToolCategoryId): boolean {
   const category = NEXA_TOOL_CATEGORIES.find((c) => c.id === id)
-  return !!category && categorySwitchOn(tools, category) && category.groups.some((group) => group.tools.some((tool) => !tools.disabled.includes(tool.name)))
+  return !!category && categorySwitchOn(tools, category) && category.groups.some((group) => group.tools.some((tool) => nexaToolOn(tools, tool.name)))
 }
 
 /** `disabled` with the tools of `names` switched on or off; in the catalog's order, unknown names kept. */

@@ -207,6 +207,9 @@ async function bootstrap(launchRequest: LaunchRequest | null, shellEnv: Promise<
     items: async (id) => (await sessions.history(id))?.items ?? null,
     search: (query) => sessions.search(query),
     send: (from, to, text) => sessions.sendFromChat(from, to, text),
+    requireHelpers: (from, providers) => sessions.requireHelpers(from, providers),
+    confirmsHelpers: () => settings.get().tools.teamConfirm,
+    ask: (from, request, signal) => sessions.ask(from, request, signal),
     create: async (from, input) => {
       const meta = await sessions.newFromChat(from, input)
       return { id: meta.id, title: meta.title, ...(meta.worktree ? { worktree: meta.worktree } : {}) }

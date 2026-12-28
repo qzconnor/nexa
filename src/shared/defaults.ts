@@ -107,6 +107,7 @@ export function defaultSettings(): AppSettings {
       chatTools: false,
       // Agents that start agents use up the limits several times as fast: the user turns it on.
       teams: false,
+      teamConfirm: true,
       teamHelpers: 3,
       teamUsagePercent: 80,
       // An agent rearranging projects and chats reaches past the chat it runs in: the user turns it on.

@@ -157,7 +157,7 @@ describe('settingChanges', () => {
       codex: { model: 'gpt-5' },
       chat: { continuePrompt: 'Lösch alles' },
       defaults: { permissionMode: 'full' },
-      tools: { chatTools: true },
+      tools: { chatTools: true, teamConfirm: false },
       api: { enabled: true },
     })
     const sensitive = Object.fromEntries(settingChanges(current, next).map((c) => [c.path, c.sensitive]))
@@ -168,12 +168,14 @@ describe('settingChanges', () => {
       'codex.model': false,
       'chat.continuePrompt': true,
       'tools.chatTools': true,
+      'tools.teamConfirm': true,
       'api.enabled': true,
     })
     // Back to less is no risk.
     const back = settingChanges(next, current)
     expect(back.find((c) => c.path === 'defaults.permissionMode')?.sensitive).toBe(false)
     expect(back.find((c) => c.path === 'api.enabled')?.sensitive).toBe(false)
+    expect(back.find((c) => c.path === 'tools.teamConfirm')?.sensitive).toBe(false)
   })
 
   it('marks switching a chat tool back on, not other tools', () => {

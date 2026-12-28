@@ -3,7 +3,7 @@ import type { ToolSettings } from '@shared/types'
 import type { BrowserTools } from '../browser/browser-tools'
 import { BROWSER_INSTRUCTIONS, SENSITIVE_BROWSER_TOOLS } from '../browser/browser-tools'
 import { ASK_INSTRUCTIONS, ASK_TOOL_DEF, isAskTool, type AskTool } from './ask-tool'
-import { CHAT_INSTRUCTIONS, chatToolDefs, CHAT_TOOL_NAMES, isChatTool, type ChatTools } from './chat-tools'
+import { CHAT_INSTRUCTIONS, CHAT_TOOL_DEFS, CHAT_TOOL_NAMES, isChatTool, type ChatTools } from './chat-tools'
 import { isLimitsTool, LIMITS_INSTRUCTIONS, LIMITS_TOOL_DEF, type LimitsTool } from './limits-tool'
 import { isManageTool, MANAGE_INSTRUCTIONS, MANAGE_TOOL_DEFS, MANAGE_TOOL_NAMES, type ManageTools } from './manage-tools'
 import { isNotifyTool, NOTIFY_INSTRUCTIONS, NOTIFY_TOOL_DEF, type NotifyTool } from './notify-tool'
@@ -32,6 +32,7 @@ export function grantFor(tools: ToolSettings, browser: BrowserTools | null): Nex
 function offMessage(tools: ToolSettings, name: string): string {
   const category = nexaToolCategory(name)
   if (category?.id === 'chat' && !tools.chatTools) return "The user turned the messages between chats off in Nexa's settings."
+  if (name === 'team_start' && !tools.teams) return "The user turned helpers off in Nexa's settings."
   if (category?.id === 'browser' && !tools.browserTools) return "The user turned the browser off in Nexa's settings."
   if (category?.id === 'render' && !tools.renderTools) return "The user turned the tools that draw in the chat off in Nexa's settings."
   if (category?.id === 'manage' && !tools.manageTools) return "The user turned the tools that put Nexa in order off in Nexa's settings."
@@ -93,7 +94,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
   const offered: McpTool[] = [
     ...render.tools.filter(on),
     ...(browserOn ? browserList.filter(on) : []),
-    ...(chatsOn ? chatToolDefs(tools.teams).filter(on) : []),
+    ...(chatsOn ? CHAT_TOOL_DEFS.filter(on) : []),
     ...(manageOn ? MANAGE_TOOL_DEFS.filter(on) : []),
     ...(limitsOn ? [LIMITS_TOOL_DEF] : []),
     ...(askOn ? [ASK_TOOL_DEF] : []),
@@ -112,7 +113,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
     switchedOff(tools, offered, [
       ...(nexaCategoryOn(tools, 'render') ? render.tools : []),
       ...(browserOn ? browserList : []),
-      ...(chatsOn ? chatToolDefs(tools.teams) : []),
+      ...(chatsOn ? CHAT_TOOL_DEFS : []),
       ...(manageOn ? MANAGE_TOOL_DEFS : []),
     ]),
   ].filter(Boolean)
@@ -155,7 +156,7 @@ export function nexaServerSpec(caller: McpCaller, tools: ToolSettings, services:
       }
       if (isChatTool(name)) {
         if (!chats || caller.sessionId === null) throw new Error('This connection belongs to no chat of Nexa, so it reaches no other chats.')
-        return chats.call(caller.sessionId, name, args)
+        return chats.call(caller.sessionId, name, args, signal)
       }
       if (!isBrowserTool(name)) return render.callTool(name, args)
       if (!browser || caller.sessionId === null) throw new Error('This connection belongs to no chat of Nexa, so it has no browser.')

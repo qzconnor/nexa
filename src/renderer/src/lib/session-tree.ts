@@ -2,6 +2,9 @@ import { folderKey, subfolderSegments } from '@shared/folders'
 import { nestProjects, projectsOf, type ProjectTreeNode } from '@shared/project-tree'
 import type { Project, SessionMeta } from '@shared/types'
 
+/** The helpers below each coordinator, the first started on top. */
+export type HelperMap = ReadonlyMap<string, readonly SessionMeta[]>
+
 /** A folder in a project that chats work in, as the sidebar shows it under the project. */
 export interface FolderNode {
   /** Unique in the sidebar: the project and the folder. */
@@ -14,7 +17,9 @@ export interface FolderNode {
   folders: FolderNode[]
   /** Its own chats: pinned first, then the latest. */
   sessions: SessionMeta[]
-  /** Chats in it and in the folders below. */
+  /** Those of the whole project (`ProjectTree.helpers`). */
+  helpers: HelperMap
+  /** Chats in it and in the folders below, with the helpers of these. */
   count: number
   /** The latest of them, ms. */
   updatedAt: number
@@ -24,6 +29,8 @@ export interface ProjectTree {
   folders: FolderNode[]
   /** The chats in the project's own folder. */
   sessions: SessionMeta[]
+  /** The helpers of the project's chats (`SessionMeta.helper`), by coordinator: they stand below it, wherever they work. */
+  helpers: HelperMap
 }
 
 /** A project as the sidebar shows it. */
@@ -105,15 +112,34 @@ interface Bucket {
   sessions: SessionMeta[]
 }
 
+/** Of `sessions`, the helpers whose coordinator is among them as well. One level: a helper has none of its own. */
+export function helpersByChat(sessions: readonly SessionMeta[]): Map<string, SessionMeta[]> {
+  const found = new Map<string, SessionMeta[]>()
+  const own = new Set<string>()
+  for (const meta of sessions) if (!meta.helper) own.add(meta.id)
+  for (const meta of sessions) {
+    if (!meta.helper || !own.has(meta.helper.of)) continue
+    const list = found.get(meta.helper.of)
+    if (list) list.push(meta)
+    else found.set(meta.helper.of, [meta])
+  }
+  for (const list of found.values()) list.sort((a, b) => a.createdAt - b.createdAt)
+  return found
+}
+
 /**
  * The chats of a project by the folders they work in, as the Claude Manager shows a project: every
  * level between the project and a chat's folder is a folder of its own, folders first, the latest on
  * top. A worktree (`.claude/worktrees/<name>`, Claude Code's and Nexa's) is one level, by its name. A
- * chat whose folder lies outside the project is one of the project's own.
+ * chat whose folder lies outside the project is one of the project's own. A helper stands below its
+ * coordinator instead of in its folder, as long as that one is among `sessions` too.
  */
 export function projectTree(projectId: string, projectPath: string, sessions: readonly SessionMeta[]): ProjectTree {
   const root: Bucket = { path: projectPath, name: '', worktree: false, folders: new Map(), sessions: [] }
+  const helpers = helpersByChat(sessions)
+  const helping = new Set([...helpers.values()].flat())
   for (const meta of sessions) {
+    if (helping.has(meta)) continue
     let bucket = root
     const segments = meta.cwd ? subfolderSegments(meta.cwd, projectPath) : []
     for (let i = 0; i < segments.length; i++) {
@@ -151,7 +177,8 @@ export function projectTree(projectId: string, projectPath: string, sessions: re
       worktree,
       folders,
       sessions: own,
-      count: own.length + folders.reduce((sum, f) => sum + f.count, 0),
+      helpers,
+      count: own.reduce((sum, s) => sum + 1 + (helpers.get(s.id)?.length ?? 0), 0) + folders.reduce((sum, f) => sum + f.count, 0),
       updatedAt: Math.max(0, ...own.map((s) => s.updatedAt), ...folders.map((f) => f.updatedAt)),
     }
   }
@@ -159,6 +186,7 @@ export function projectTree(projectId: string, projectPath: string, sessions: re
   return {
     folders: [...root.folders.values()].map(toNode).sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name, 'de')),
     sessions: [...root.sessions].sort(bySession),
+    helpers,
   }
 }
 
@@ -242,16 +270,17 @@ export function movePinned(
   return [...(behind.get(null) ?? []), ...list.flatMap((key) => [key, ...(behind.get(key) ?? [])])]
 }
 
-/** The chats of a project or folder with those in the folders below. */
+/** The chats of a project or folder with their helpers and those in the folders below. */
 export function chatsIn(node: ProjectTree): SessionMeta[] {
-  return [...node.sessions, ...node.folders.flatMap(chatsIn)]
+  return [...node.sessions.flatMap((s) => [s, ...(node.helpers.get(s.id) ?? [])]), ...node.folders.flatMap(chatsIn)]
 }
 
 /** The ids of the folders down to the one a chat works in, to open them when it is shown. */
 export function foldersOf(tree: ProjectTree, sessionId: string): string[] {
+  const shown = [...tree.helpers].find(([, helpers]) => helpers.some((h) => h.id === sessionId))?.[0] ?? sessionId
   const search = (folders: readonly FolderNode[]): string[] | null => {
     for (const folder of folders) {
-      if (folder.sessions.some((s) => s.id === sessionId)) return [folder.id]
+      if (folder.sessions.some((s) => s.id === shown)) return [folder.id]
       const below = search(folder.folders)
       if (below) return [folder.id, ...below]
     }

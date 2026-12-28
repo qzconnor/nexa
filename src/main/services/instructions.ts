@@ -74,7 +74,7 @@ export function sessionInstructions(options: {
   }
   if (options.teams) {
     lines.push(
-      '- For a task that falls into independent parts you can start helpers: chat_new with helper: true. Do it only when the user wants it or agreed: name the parts, the CLI of each and which of them write, and ask before you start them. Small tasks you do yourself.',
+      '- For a task that falls into independent parts you can start helpers with team_start. Do it when the user wants it, or this chat is set to Team (<nexa-team-mode> tells you); otherwise at most suggest it. Nexa shows the user your helpers to pick from before they start, so do not ask for that separately. Small tasks you do yourself.',
       '  Give each helper one part with everything it needs to know; it does not see this conversation. As a rule one writes at a time and the others read, review or research; when several write, give each worktree: true and merge their branches yourself.',
       '  Nexa tells you in <nexa-team> when a helper is done, failed or waits for the user, with its answer: never poll, wait or ask for status. With nothing else to do, end your turn. Give a helper more work with chat_send.',
     )
@@ -118,6 +118,17 @@ export function chatMessage(from: ChatOrigin, text: string, toHelper = false): s
       ? 'You are its helper: when your turn ends, Nexa hands it your last answer, so end with the complete result and do not send that with chat_send.'
       : `When you are done, answer it with chat_send of the \`nexa\` MCP server (to: "${id}") if it expects an answer. ` +
         'It sees only what you send it. Do not send messages that only acknowledge or thank.',
+  ].join('\n')
+}
+
+/** Tells the agent that the user set the chat to „Team“ or back to „Allein“, with the next prompt. */
+export function teamModeContext(on: boolean): string {
+  return [
+    '<nexa-team-mode>',
+    on
+      ? 'The user set this chat to Team: you are the coordinator. For each task look for parts that helpers can do independently (another CLI for a review, research, tests, a part of the code), and propose them with team_start: all of them in one call. Keep the overview, the decisions and the final result yourself. What is small or hangs together you still do alone.'
+      : 'The user set this chat back to Alone: start helpers only when they ask for it.',
+    '</nexa-team-mode>',
   ].join('\n')
 }
 

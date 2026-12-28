@@ -46,7 +46,7 @@ import { useUiStore } from '@/stores/ui'
 import SidebarFolder from './SidebarFolder.vue'
 import SidebarFoldIcon from './SidebarFoldIcon.vue'
 import SidebarGroupState from './SidebarGroupState.vue'
-import SidebarSession from './SidebarSession.vue'
+import SidebarTeam from './SidebarTeam.vue'
 
 /**
  * A project in the sidebar with its chats, in the folders they work in, and its subprojects below them
@@ -82,7 +82,7 @@ const foldedChats = computed(() => props.subtree?.chats ?? chatsIn(props.entry.t
 watch(
   () => ui.sidebarReveal,
   (reveal) => {
-    if (reveal?.device === device && props.entry.tree.sessions.findIndex((m) => m.id === reveal.id) >= LIMIT) showAll.value = true
+    if (reveal?.device === device && props.entry.tree.sessions.findIndex((m) => m.id === reveal.id || props.entry.tree.helpers.get(m.id)?.some((h) => h.id === reveal.id)) >= LIMIT) showAll.value = true
   },
   { immediate: true },
 )
@@ -259,7 +259,7 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
     <!-- Open, a little room below its chats: where the next project begins shows without a line. -->
     <div v-if="open" :class="cn('flex flex-col gap-px', !bare && 'pb-1.5 pl-3')">
       <SidebarFolder v-for="folder in entry.tree.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="LIMIT" />
-      <SidebarSession v-for="meta in shown" :key="meta.id" :meta="meta" :now="now" />
+      <SidebarTeam v-for="meta in shown" :key="meta.id" :meta="meta" :helpers="entry.tree.helpers.get(meta.id)" :now="now" />
       <button
         v-if="entry.tree.sessions.length > LIMIT"
         type="button"

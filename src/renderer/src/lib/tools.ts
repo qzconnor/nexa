@@ -108,6 +108,7 @@ const CHAT_NAMES: Record<string, string> = {
   sessions_search: 'Chats durchsuchen',
   chat_send: 'Nachricht an Chat',
   chat_new: 'Neuer Chat',
+  team_start: 'Helfer starten',
 }
 
 /** Nexa's other tools, about the app itself, in words. */
@@ -143,6 +144,10 @@ function chatToolDetail(short: string, tool: ToolItem, titleOf?: (id: string) =>
     const query = text('query')
     const project = text('project')
     return [query && `„${query}“`, project && `in „${project}“`].filter(Boolean).join(' ') || undefined
+  }
+  if (short === 'team_start') {
+    const helpers = Array.isArray(input.helpers) ? input.helpers : []
+    return helpers.map((h: { title?: unknown } | null) => h?.title).filter((t) => typeof t === 'string').join(', ') || undefined
   }
   if (short === 'chat_new') {
     const cli = text('cli')

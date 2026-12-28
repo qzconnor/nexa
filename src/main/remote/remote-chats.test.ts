@@ -344,6 +344,9 @@ describe('messages between chats of two devices, over the server', () => {
       search: async () => [],
       send: async () => undefined,
       create: async () => ({ id: 'new', title: 'Neu' }),
+      requireHelpers: () => undefined,
+      confirmsHelpers: () => false,
+      ask: async () => null,
     }
     const tools = new ChatTools(local, () => NOW)
     tools.setDevices(
