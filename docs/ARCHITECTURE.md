@@ -1366,7 +1366,8 @@ Plan aus; Fehler erscheinen als Dialog „„nx“ konnte keinen Chat öffnen“
 
 semantic-release (`release.config.mjs`, `.github/workflows/release.yml`) bestimmt bei jedem Push auf `main`
 die Version aus den Conventional Commits; Windows- und Linux-Runner bauen mit `electron-builder.yml`
-Installer, AppImage, deb und rpm, dann erscheint alles als GitHub-Release. `shared/release-notes.ts` macht
+Installer, AppImage, deb und rpm, dann erscheint alles als GitHub-Release. Getestet wird vorher, im Pull
+Request (`ci.yml`); Pakete baut der nur, wenn sich am Paketieren etwas ändert (`scripts/packaging-changed.sh`). `shared/release-notes.ts` macht
 aus den Zeilen unter `## Versionshinweise` einer PR-Beschreibung je einen Punkt der Versionshinweise (in
 Node für `release.config.mjs`, daher nur Typen, die sich wegstreichen lassen). `build/installer.nsh`
 registriert `nx` beim Installieren.

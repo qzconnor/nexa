@@ -106,8 +106,10 @@ mit den Versionshinweisen als GitHub-Release. Von dort holt sich die installiert
 | `docs:`, `ci:`, `build:`, `chore:`, `refactor:`, `style:`, `test:` | kein Release | nicht aufgeführt |
 
 Pull Requests per Squash-Merge zusammenführen: Dann wird ihr Titel zur Commit-Nachricht und ihre
-Beschreibung zum Text darunter. Deshalb prüft `pr-title.yml` den Titel, und `ci.yml` baut den Installer und
-die Linux-Pakete einmal zur Probe. Die Version in `package.json` bleibt im Repository unverändert:
+Beschreibung zum Text darunter. Deshalb prüft `pr-title.yml` den Titel. `ci.yml` testet unter Windows
+und Linux und prüft Typen und Bündelung; Installer und Linux-Pakete baut es nur zur Probe, wenn der Pull Request
+etwas daran ändert (`scripts/packaging-changed.sh`). Auf `main` laufen keine Tests mehr, dort wird nur gebaut und
+veröffentlicht. Die Version in `package.json` bleibt im Repository unverändert:
 semantic-release setzt sie nur für den Build.
 
 Der Titel nennt kurz, worum es geht, und trägt den wichtigsten Typ: `feat:`, sobald eine neue Funktion dabei
