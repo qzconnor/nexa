@@ -68,6 +68,7 @@ const ligatures = bind('ligatures')
 const radius = bindSlider('radius')
 const chatWidth = bind('chatWidth')
 const nestProjects = bind('nestProjects')
+const compactNav = bind('compactNav')
 // The select works with strings; the setting is a number.
 const zoom = computed({
   get: () => String(normalizeZoom(a.value.zoom)),
@@ -169,6 +170,14 @@ items.<span class="text-(--syn-blue)">filter</span>((x) => x.size &lt;= <span cl
     </SettingsSection>
 
     <SettingsSection anchor="appearance.sidebar" title="Seitenleiste" description="Wie Projekte und Chats links stehen.">
+      <SettingField
+        anchor="appearance.compactNav"
+        for="compact-nav"
+        label="Kompakte Navigation"
+        description="Posteingang, Artefakte, Geplant und Verbrauch als Symbole in einer Reihe. Aus: untereinander mit Namen."
+      >
+        <Switch id="compact-nav" v-model="compactNav" />
+      </SettingField>
       <SettingField
         anchor="appearance.nestProjects"
         for="nest-projects"

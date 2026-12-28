@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CalendarClockIcon, ChartColumnIcon, InboxIcon, SettingsIcon, ShapesIcon, SquarePenIcon, TagIcon, XIcon } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { allTags, hasTag } from '@shared/session-tags'
 import { SHORTCUTS } from '@shared/shortcuts'
 import SegmentedControl from '@/components/common/SegmentedControl.vue'
@@ -70,10 +70,43 @@ const newChat = () => chat.newChat()
 const onStartPage = computed(
   () => !shown.device && !(ui.view === 'chat' && sessions.active) && !PAGE_VIEWS.includes(ui.view) && settings.settings.setup.done,
 )
-const onInbox = computed(() => ui.view === 'inbox')
-const onArtifacts = computed(() => ui.view === 'artifacts')
-const onScheduled = computed(() => ui.view === 'scheduled')
-const onUsage = computed(() => ui.view === 'usage')
+
+/** The pages as icons in one row, or each in a row with its name (Einstellungen › Darstellung › Seitenleiste). */
+const compact = computed(() => settings.settings.appearance.compactNav)
+watch(compact, (on) => ui.keepCompactNav(on), { immediate: true })
+
+interface PageButton {
+  view: (typeof PAGE_VIEWS)[number]
+  icon: Component
+  name: string
+  /** With what its marks say, for screen readers. */
+  label: string
+  /** Beside its name only where it says more. */
+  hint?: string
+  count?: number
+  waiting?: boolean
+}
+const pages = computed<PageButton[]>(() => [
+  {
+    view: 'inbox',
+    icon: InboxIcon,
+    name: 'Posteingang',
+    label: ['Posteingang', inbox.attention && `${inbox.attention} offen`, inbox.waiting && 'ein Chat wartet auf eine Antwort'].filter(Boolean).join(', '),
+    hint: `Was auf dich wartet · ${SHORTCUTS.nextWaiting.keys} springt zum nächsten Chat, der wartet`,
+    count: inbox.attention,
+    waiting: !!inbox.waiting,
+  },
+  { view: 'artifacts', icon: ShapesIcon, name: 'Artefakte', label: 'Artefakte' },
+  {
+    view: 'scheduled',
+    icon: CalendarClockIcon,
+    name: 'Geplant',
+    // What runs on its own is worth a glance: how many tasks are on.
+    label: scheduled.activeCount ? `Geplant, ${scheduled.activeCount} aktiv` : 'Geplant',
+    count: scheduled.activeCount,
+  },
+  { view: 'usage', icon: ChartColumnIcon, name: 'Verbrauch', label: 'Verbrauch' },
+])
 
 const FILTERS: { value: SidebarFilter; label: string }[] = [
   { value: 'all', label: 'Alle' },
@@ -168,10 +201,10 @@ watch(
 
 <template>
   <aside class="flex h-full w-(--sidebar-width) shrink-0 flex-col">
-    <div class="flex flex-col gap-1 p-2">
+    <div :class="cn('flex flex-col p-2', compact ? 'gap-1.5' : 'gap-1')">
       <Button
-        variant="ghost"
-        :class="cn('justify-start gap-2 px-2.5', onStartPage && 'bg-sidebar-accent')"
+        :variant="compact ? 'outline' : 'ghost'"
+        :class="cn('justify-start gap-2 px-2.5', compact && 'bg-card/60', onStartPage && 'bg-sidebar-accent dark:bg-sidebar-accent')"
         :aria-current="onStartPage ? 'page' : undefined"
         v-tooltip.right="`Neuer Chat (${SHORTCUTS.newChat.keys})`"
         @click="newChat"
@@ -179,48 +212,43 @@ watch(
         <SquarePenIcon />
         Neuer Chat
       </Button>
-      <Button
-        variant="ghost"
-        :class="cn('justify-start gap-2 px-2.5', onInbox && 'bg-sidebar-accent')"
-        :aria-current="onInbox ? 'page' : undefined"
-        v-tooltip.right="`Was auf dich wartet · ${SHORTCUTS.nextWaiting.keys} springt zum nächsten Chat, der wartet`"
-        @click="ui.view = 'inbox'"
-      >
-        <InboxIcon />
-        <span class="flex-1 text-left">Posteingang</span>
-        <!-- A question waits: with the mark a waiting chat has in its row. -->
-        <span v-if="inbox.waiting" class="pulse-ring size-2 rounded-full bg-warning" aria-label="Ein Chat wartet auf eine Antwort" role="img" />
-        <span v-if="inbox.attention" class="text-[0.7rem] text-muted-foreground tabular-nums">{{ inbox.attention }}</span>
-      </Button>
-      <Button
-        variant="ghost"
-        :class="cn('justify-start gap-2 px-2.5', onArtifacts && 'bg-sidebar-accent')"
-        :aria-current="onArtifacts ? 'page' : undefined"
-        @click="ui.view = 'artifacts'"
-      >
-        <ShapesIcon />
-        Artefakte
-      </Button>
-      <Button
-        variant="ghost"
-        :class="cn('justify-start gap-2 px-2.5', onScheduled && 'bg-sidebar-accent')"
-        :aria-current="onScheduled ? 'page' : undefined"
-        @click="ui.view = 'scheduled'"
-      >
-        <CalendarClockIcon />
-        <span class="flex-1 text-left">Geplant</span>
-        <!-- What runs on its own is worth a glance: how many tasks are on. -->
-        <span v-if="scheduled.activeCount" class="text-[0.7rem] text-muted-foreground/70 tabular-nums">{{ scheduled.activeCount }}</span>
-      </Button>
-      <Button
-        variant="ghost"
-        :class="cn('justify-start gap-2 px-2.5', onUsage && 'bg-sidebar-accent')"
-        :aria-current="onUsage ? 'page' : undefined"
-        @click="ui.view = 'usage'"
-      >
-        <ChartColumnIcon />
-        Verbrauch
-      </Button>
+      <!-- The pages as icons in one row, named by their tooltips: the height goes to the chats. -->
+      <div v-if="compact" class="grid grid-cols-4 gap-1">
+        <Button
+          v-for="page in pages"
+          :key="page.view"
+          variant="ghost"
+          :class="cn('gap-1 px-0 text-muted-foreground', ui.view === page.view && 'bg-sidebar-accent text-foreground')"
+          :aria-current="ui.view === page.view ? 'page' : undefined"
+          :aria-label="page.label"
+          v-tooltip.bottom="page.hint ? `${page.name}: ${page.hint}` : page.name"
+          @click="ui.view = page.view"
+        >
+          <span class="relative">
+            <component :is="page.icon" />
+            <!-- A question waits: with the mark a waiting chat has in its row. -->
+            <span v-if="page.waiting" class="pulse-ring absolute -top-0.5 -right-0.5 size-2 rounded-full bg-warning" />
+          </span>
+          <span v-if="page.count" class="text-[0.7rem] tabular-nums">{{ page.count }}</span>
+        </Button>
+      </div>
+      <template v-else>
+        <Button
+          v-for="page in pages"
+          :key="page.view"
+          variant="ghost"
+          :class="cn('justify-start gap-2 px-2.5', ui.view === page.view && 'bg-sidebar-accent')"
+          :aria-current="ui.view === page.view ? 'page' : undefined"
+          :aria-label="page.label"
+          v-tooltip.right="page.hint"
+          @click="ui.view = page.view"
+        >
+          <component :is="page.icon" />
+          <span class="flex-1 text-left">{{ page.name }}</span>
+          <span v-if="page.waiting" class="pulse-ring size-2 rounded-full bg-warning" />
+          <span v-if="page.count" class="text-[0.7rem] text-muted-foreground tabular-nums">{{ page.count }}</span>
+        </Button>
+      </template>
     </div>
 
     <!-- The scroll bar's gutter always: „Aktiv“ is often short enough to need none, and the switch and rows

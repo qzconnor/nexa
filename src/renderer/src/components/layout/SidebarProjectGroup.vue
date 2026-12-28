@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRightIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon } from '@lucide/vue'
+import { FolderOpenIcon, FolderPlusIcon, PlusIcon } from '@lucide/vue'
 import { computed, shallowRef } from 'vue'
 import { subfolderSegments } from '@shared/folders'
 import { projectsOf, type ProjectGroupNode } from '@shared/project-tree'
@@ -11,11 +11,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useSidebarFold } from '@/composables/useSidebarFold'
 import { attempt } from '@/lib/errors'
 import type { NestedEntry } from '@/lib/session-tree'
-import { cn } from '@/lib/utils'
 import { useDevice } from '@/stores/device'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import SidebarFoldIcon from './SidebarFoldIcon.vue'
 import SidebarGroupState from './SidebarGroupState.vue'
 
 /**
@@ -65,7 +65,7 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
     <div
       data-drag-row
       draggable="true"
-      class="group/pgroup pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      class="group/pgroup group/fold pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
       @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
     >
       <button
@@ -76,8 +76,7 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
         :title="node.path"
         @click="toggle"
       >
-        <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
-        <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
+        <SidebarFoldIcon :open="open" />
         <span class="truncate">{{ node.name }}</span>
         <SidebarGroupState v-if="!open" :chats="subtree.chats" class="ml-auto" />
       </button>
@@ -123,7 +122,7 @@ const openFolder = () => void window.api.app.openPath(props.node.path)
       </template>
     </MenuAt>
 
-    <div v-if="open" class="flex flex-col gap-px pl-5">
+    <div v-if="open" class="flex flex-col gap-px pl-3">
       <slot />
     </div>
   </div>

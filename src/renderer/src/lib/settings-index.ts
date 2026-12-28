@@ -175,6 +175,11 @@ const TREE = [
         keywords: 'Sidebar Projekte Liste',
         fields: [
           {
+            id: 'appearance.compactNav',
+            label: 'Kompakte Navigation',
+            keywords: 'Symbole Symbolreihe Icons Menü Nav Posteingang Artefakte Geplant Verbrauch Neuer Chat Namen',
+          },
+          {
             id: 'appearance.nestProjects',
             label: 'Projekte nach Ordnern verschachteln',
             keywords: 'Unterprojekte Baum Ordner Gruppen einrücken flach Hierarchie Unterordner Trenner',

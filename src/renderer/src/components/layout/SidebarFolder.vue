@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRightIcon, FolderGit2Icon, FolderIcon, FolderOpenIcon, PlusIcon } from '@lucide/vue'
+import { FolderGit2Icon, FolderOpenIcon, PlusIcon } from '@lucide/vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Project } from '@shared/types'
 import MenuAt from '@/components/common/MenuAt.vue'
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { useDevice } from '@/stores/device'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
+import SidebarFoldIcon from './SidebarFoldIcon.vue'
 import SidebarGroupState from './SidebarGroupState.vue'
 import SidebarSession from './SidebarSession.vue'
 
@@ -56,7 +57,7 @@ async function newChat(): Promise<void> {
   <!-- A chat dropped on the folder or what is in it works in this folder (see Sidebar). -->
   <div :data-drop-folder="node.path" data-list-group :class="cn('flex flex-col gap-px rounded-lg', drag?.isTarget(project.id, node.path) && 'bg-primary/10 ring-1 ring-primary/50')">
     <div
-      class="group/folder pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      class="group/folder group/fold pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
       @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
     >
       <button
@@ -67,8 +68,7 @@ async function newChat(): Promise<void> {
         :aria-expanded="open"
         @click="toggle"
       >
-        <ChevronRightIcon :class="cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')" />
-        <component :is="node.worktree ? FolderGit2Icon : open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0" />
+        <SidebarFoldIcon :open="open" :icon="node.worktree ? FolderGit2Icon : undefined" />
         <span class="truncate">{{ node.name }}</span>
         <span class="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
           <SidebarGroupState v-if="!open" :chats="chatsIn(node)" />
@@ -95,14 +95,14 @@ async function newChat(): Promise<void> {
       </template>
     </MenuAt>
 
-    <div v-if="open" class="flex flex-col gap-px pl-4">
+    <div v-if="open" class="flex flex-col gap-px pl-3">
       <SidebarFolder v-for="folder in node.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="limit" />
       <SidebarSession v-for="meta in shown" :key="meta.id" :meta="meta" :now="now" />
       <button
         v-if="node.sessions.length > limit"
         type="button"
         data-list-row
-        class="rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+        class="rounded-lg py-1 pr-2 pl-7 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
         @click="showAll = !showAll"
       >
         {{ showAll ? 'Weniger anzeigen' : `${node.sessions.length - limit} weitere` }}

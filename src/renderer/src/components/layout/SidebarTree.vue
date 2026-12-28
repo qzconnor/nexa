@@ -435,7 +435,7 @@ const lineBeforeSection = (id: string | null) => drop.value?.kind === 'section' 
         </ContextMenuContent>
       </ContextMenu>
 
-      <div v-if="sectionOpen(group.section)" class="flex flex-col gap-px">
+      <div v-if="sectionOpen(group.section)" class="flex flex-col gap-0.5">
         <div v-if="group.root" @dragover="overTop($event, group)">
           <SidebarProject :entry="group.root" :now="now" bare />
         </div>

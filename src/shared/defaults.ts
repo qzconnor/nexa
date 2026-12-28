@@ -59,6 +59,7 @@ export function defaultSettings(): AppSettings {
       ligatures: true,
       chatWidth: 'normal',
       nestProjects: true,
+      compactNav: true,
     },
     defaults: {
       provider: 'claude',

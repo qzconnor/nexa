@@ -41,6 +41,7 @@ const PLACES: Record<string, { anchor: SettingsAnchor; label?: string }> = {
   'appearance.ligatures': { anchor: 'appearance.ligatures' },
   'appearance.chatWidth': { anchor: 'appearance.chatWidth', label: 'Breite des Chats' },
   'appearance.nestProjects': { anchor: 'appearance.nestProjects', label: 'Projekte nach Ordnern verschachteln' },
+  'appearance.compactNav': { anchor: 'appearance.compactNav' },
   'chat.keepLoginsFresh': { anchor: 'accounts.keepLoginsFresh' },
   'chat.autoSwitch': { anchor: 'accounts.autoSwitch' },
   'chat.continuePrompt': { anchor: 'accounts.continuePrompt' },

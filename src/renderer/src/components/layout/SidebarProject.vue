@@ -2,10 +2,8 @@
 import {
   ArrowRightIcon,
   BrushCleaningIcon,
-  ChevronRightIcon,
   CircleStopIcon,
   FolderGit2Icon,
-  FolderIcon,
   FolderInputIcon,
   FolderOpenIcon,
   FolderTreeIcon,
@@ -46,6 +44,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useStartCommandsStore } from '@/stores/start-commands'
 import { useUiStore } from '@/stores/ui'
 import SidebarFolder from './SidebarFolder.vue'
+import SidebarFoldIcon from './SidebarFoldIcon.vue'
 import SidebarGroupState from './SidebarGroupState.vue'
 import SidebarSession from './SidebarSession.vue'
 
@@ -184,7 +183,7 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
     <div
       v-if="!bare"
       data-drag-row
-      class="group/project pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
+      class="group/project group/fold pointer-events-auto flex items-center rounded-lg hover:bg-sidebar-accent/60"
       :draggable="draggable"
       @contextmenu.prevent="menuAt = { x: $event.clientX, y: $event.clientY }"
     >
@@ -196,8 +195,7 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
         :title="project.path"
         @click="toggle"
       >
-        <ChevronRightIcon :class="cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')" />
-        <component :is="open ? FolderOpenIcon : FolderIcon" class="size-3.5 shrink-0 text-muted-foreground" />
+        <SidebarFoldIcon :open="open" />
         <span class="truncate font-medium">{{ project.name }}</span>
         <SquareTerminalIcon v-if="runningText" v-tooltip="`Startbefehle: ${runningText}`" class="size-3 shrink-0 text-(--tool-run)" />
         <SidebarGroupState v-if="!open" :chats="foldedChats" class="ml-auto" />
@@ -257,19 +255,20 @@ const openFolder = () => void window.api.app.openPath(project.value.path)
       <ContextMenuItem class="text-destructive" @select="remove"><Trash2Icon /> Aus Nexa entfernen</ContextMenuItem>
     </MenuAt>
 
-    <div v-if="open" :class="cn('flex flex-col gap-px', !bare && 'pl-5')">
+    <!-- Open, a little room below its chats: where the next project begins shows without a line. -->
+    <div v-if="open" :class="cn('flex flex-col gap-px', !bare && 'pb-1.5 pl-3')">
       <SidebarFolder v-for="folder in entry.tree.folders" :key="folder.id" :node="folder" :project="project" :now="now" :limit="LIMIT" />
       <SidebarSession v-for="meta in shown" :key="meta.id" :meta="meta" :now="now" />
       <button
         v-if="entry.tree.sessions.length > LIMIT"
         type="button"
         data-list-row
-        class="rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+        class="rounded-lg py-1 pr-2 pl-7 text-left text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
         @click="showAll = !showAll"
       >
         {{ showAll ? 'Weniger anzeigen' : `${entry.tree.sessions.length - LIMIT} weitere` }}
       </button>
-      <p v-if="!bare && !entry.count && !subtree" class="px-2 py-1 text-xs text-muted-foreground">Noch keine Chats</p>
+      <p v-if="!bare && !entry.count && !subtree" class="py-1 pr-2 pl-7 text-xs text-muted-foreground">Noch keine Chats</p>
       <slot />
     </div>
   </div>
