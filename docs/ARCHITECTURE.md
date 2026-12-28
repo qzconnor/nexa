@@ -1224,8 +1224,9 @@ summiert) und der **Kontext** eines Chats (was die nächste Anfrage liest).
   Agents, Downloads und Logins.
   Im Chat zeigt `BrowserCard` (ein Block aus `chatBlocks()` für Browser-Werkzeuge in Folge) ein Live-Bild
   der Seite aus `browser-frames.ts`; nur die neueste Karte ist live, ältere behalten ihr letztes Bild
-  (`browsers.stills`). Zum Bedienen öffnet sie den Tab im Panel oder im Vollbild (`browsers.fullscreen`,
-  das Panel liegt dann über dem ganzen Chat); solange pausiert ihr Bild. Ohne Tab bleibt das Panel zu.
+  (`browsers.stills`). Zum Bedienen öffnet sie den Tab im Panel oder groß (`browsers.large`,
+  das Panel ist dann ein Dialog über dem Fenster; `main` und `BrowserLayer` rücken dafür nach vorn, weil die
+  Seite dort bleiben muss); solange pausiert ihr Bild. Ohne Tab bleibt das Panel zu.
 - **Shells** (`ShellDock`, `ShellDetail`, `lib/shells.ts`): laufende Befehle aus den `tool`-Items
   (`ToolItem.shell` hält Task-ID und Zustand des Prozesses). Die Ausgabe holt `sessions.shellOutput` von
   der CLI (Claude: aus der Ausgabedatei der Shell, sonst `get_task_output`; siehe PROTOCOLS.md,

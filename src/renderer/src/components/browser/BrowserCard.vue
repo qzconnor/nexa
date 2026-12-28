@@ -145,13 +145,13 @@ function openPanel(): void {
   browsers.openInPanel(props.sessionId, tab.value ? tab.value.id : null)
 }
 
-function openFullscreen(): void {
-  browsers.openFullscreen(props.sessionId, tab.value ? tab.value.id : null)
+function openLarge(): void {
+  browsers.openLarge(props.sessionId, tab.value ? tab.value.id : null)
 }
 
 /** Back to watching: the panel or the full screen closes, the picture goes on. */
 function closeUse(): void {
-  browsers.closeFullscreen()
+  browsers.closeLarge()
   browsers.setOpen(props.sessionId, false)
 }
 </script>
@@ -180,9 +180,9 @@ function closeUse(): void {
         <button
           type="button"
           class="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label="Im Vollbild öffnen"
-          v-tooltip="'Im Vollbild öffnen und bedienen'"
-          @click="openFullscreen"
+          aria-label="Groß öffnen"
+          v-tooltip="'Groß öffnen und bedienen'"
+          @click="openLarge"
         >
           <Maximize2Icon class="size-4" />
         </button>
@@ -229,7 +229,7 @@ function closeUse(): void {
             Wird gerade bedient
           </span>
           <span class="text-3sm text-muted-foreground">
-            {{ browsers.fullscreen === sessionId ? 'Im Vollbild' : 'In der Seitenleiste' }} geöffnet, die Vorschau ist pausiert
+            {{ browsers.large === sessionId ? 'Im großen Fenster' : 'In der Seitenleiste' }} geöffnet, die Vorschau ist pausiert
           </span>
           <button
             type="button"

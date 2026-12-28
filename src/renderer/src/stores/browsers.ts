@@ -139,7 +139,7 @@ export const useBrowsersStore = defineStore('browsers', () => {
       for (const id of empty) panels.delete(id)
       savePanels()
     }
-    if (fullscreen.value && !withTabs.has(fullscreen.value)) fullscreen.value = null
+    if (large.value && !withTabs.has(large.value)) large.value = null
   }
   window.api.browser.onTabs(applyTabs)
   void window.api.browser.tabs().then((state) => {
@@ -410,19 +410,26 @@ export const useBrowsersStore = defineStore('browsers', () => {
     }
   }
 
-  /** The chat whose browser fills its whole area, to use the page (e.g. to log in). */
-  const fullscreen = ref<string | null>(null)
+  /** The chat whose browser is open large, as a dialog over the window, to use the page (e.g. to log in). */
+  const large = ref<string | null>(null)
+  // It belongs to the chat on screen: whoever goes elsewhere doesn't find it over the chat later.
+  watch(
+    () => (ui.view === 'chat' ? sessions.activeId : null),
+    (id) => {
+      if (large.value !== id) large.value = null
+    },
+  )
 
   /** Shows the tab in the chat's browser panel, to use it there. */
   function openInPanel(sessionId: string, tabId: string | null): void {
     if (tabId && shownOf(sessionId) !== tabId) showTab(sessionId, tabId)
-    if (fullscreen.value === sessionId) fullscreen.value = null
+    if (large.value === sessionId) large.value = null
     setOpen(sessionId, true, true)
   }
 
-  function openFullscreen(sessionId: string, tabId: string | null): void {
+  function openLarge(sessionId: string, tabId: string | null): void {
     if (tabId && shownOf(sessionId) !== tabId) showTab(sessionId, tabId)
-    fullscreen.value = sessionId
+    large.value = sessionId
     focusShown(sessionId)
   }
 
@@ -440,12 +447,12 @@ export const useBrowsersStore = defineStore('browsers', () => {
     lastSize,
     frames,
     stills,
-    fullscreen,
+    large,
     agentTab,
     watchFrames,
     openInPanel,
-    openFullscreen,
-    closeFullscreen: () => (fullscreen.value = null),
+    openLarge,
+    closeLarge: () => (large.value = null),
     visibleTab,
     downloads,
     logins,

@@ -26,6 +26,7 @@ import { attempt, errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useAccountsStore } from '@/stores/accounts'
 import { useAppStore } from '@/stores/app'
+import { useBrowsersStore } from '@/stores/browsers'
 import { useChatWindowsStore } from '@/stores/chat-windows'
 import { useShownDeviceStore } from '@/stores/device'
 import { useDevicesStore } from '@/stores/devices'
@@ -58,6 +59,7 @@ const SetupView = defineAsyncComponent(() => import('@/views/SetupView.vue'))
 const settings = useSettingsStore()
 const themes = useThemesStore()
 const app = useAppStore()
+const browsers = useBrowsersStore()
 const providers = useProvidersStore()
 const accounts = useAccountsStore()
 const projects = useProjectsStore()
@@ -244,6 +246,8 @@ onMounted(async () => {
             cn(
               'relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t bg-surface',
               !isChatWindow && 'rounded-tl-xl border-l',
+              // The large browser reaches over the sidebar, and its page can't leave this element (BrowserLayer).
+              browsers.large && 'z-45 overflow-visible',
             )
           "
         >

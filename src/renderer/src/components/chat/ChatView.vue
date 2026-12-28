@@ -311,9 +311,9 @@ watch(
   },
 )
 
-/** Escape is someone else's: a field's, an open menu's or dialog's, the browser's in full screen. */
+/** Escape is someone else's: a field's, an open menu's or dialog's, the large browser's. */
 function escapeTaken(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || browsers.fullscreen) return true
+  if (event.defaultPrevented || browsers.large) return true
   const target = event.target as HTMLElement | null
   if (target?.isContentEditable || target?.closest('input, textarea, select')) return true
   return !!document.querySelector('[role="menu"], [role="dialog"], [role="listbox"]')
@@ -349,7 +349,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== 'Escape' || event.repeat || !busy.value || !meta.value || diff.value) return
   const target = event.target as HTMLElement | null
   const inComposer = !!target?.closest('[data-composer]')
-  if (inComposer ? event.defaultPrevented || browsers.fullscreen || !!document.querySelector('[role="menu"], [role="dialog"], [role="listbox"]') : escapeTaken(event)) return
+  if (inComposer ? event.defaultPrevented || browsers.large || !!document.querySelector('[role="menu"], [role="dialog"], [role="listbox"]') : escapeTaken(event)) return
   event.preventDefault()
   void stop()
 })
@@ -790,7 +790,8 @@ async function jumpToPrompt(id: string): Promise<void> {
       class="relative shrink-0"
       :style="{ width: `${fit.tree}px` }"
     />
-    <div data-drop-zone class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <!-- Below the large browser the keyboard has no business. -->
+    <div data-drop-zone :inert="browsers.large === meta.id" class="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <!-- Header -->
       <div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         <Button
