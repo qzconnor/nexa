@@ -61,7 +61,7 @@ describe('chatMenu', () => {
     const header = chatMenu(state)
     const sidebar = chatMenu({ ...state, where: 'sidebar' })
     expect(actions(header)).toEqual([['pin', 'tags', 'move', 'fork', 'archive'], ['changes', 'export'], ['status', 'end'], ['delete']])
-    expect(actions(sidebar)).toEqual([['rename', 'pin', 'tags', 'move', 'fork', 'window', 'archive'], ['copy-answer', 'export'], ['delete']])
+    expect(actions(sidebar)).toEqual([['rename', 'pin', 'tags', 'move', 'fork', 'window', 'folder', 'archive'], ['copy-answer', 'export'], ['delete']])
     // The same action has the same name in both.
     for (const e of sidebar.flatMap((g) => g.entries)) {
       const there = entry(header, e.action)
@@ -85,7 +85,8 @@ describe('chatMenu', () => {
     const groups = chatMenu({ ...state, remote: true, syncNames: 'Claude Code' })
     const all = actions(groups).flat()
     for (const action of ['window', 'export'] as const) expect(all).not.toContain(action)
-    expect(actions(chatMenu({ ...state, where: 'sidebar', remote: true })).flat()).not.toContain('window')
+    const sidebar = actions(chatMenu({ ...state, where: 'sidebar', remote: true })).flat()
+    for (const action of ['window', 'folder'] as const) expect(sidebar).not.toContain(action)
     expect(entry(groups, 'sync')?.label).toBe('Mit Claude Code abgleichen')
   })
 

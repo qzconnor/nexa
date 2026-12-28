@@ -203,7 +203,7 @@
       Abschaltbar unter Einstellungen › Chat.
 - [x] Accounts sortieren: am Griff einer Karte unter Einstellungen › Accounts ziehen oder mit den
       Pfeiltasten verschieben; in dieser Reihenfolge stehen sie überall. Hat eine CLI mehrere Accounts,
-      zeigt die Sidebar am Chat einen Punkt in der Farbe seines Accounts
+      zeigt die Sidebar am Chat einen Punkt in der Farbe seines Accounts (nur, wenn es nicht der Standard ist)
 - [x] Prognose der Limits wie im Claude Manager: Aus den Messpunkten der letzten Zeit (eine Stunde beim
       5-Stunden-Fenster, ein Tag bei den Wochen) sagt jedes Fenster, wann das Limit beim jetzigen Tempo
       erreicht ist („Limit ≈ 17:45“, auch in der Titelleiste) oder wie voll es zum Reset ist; die Messpunkte
@@ -405,6 +405,9 @@
       Zeile; die Angaben in kurz auch in der Karte über einem Gerät in der Seitenleiste
 - [x] `/btw <Frage>` für Claude Code: Nebenfrage auch während der Agent arbeitet, Antwort über dem
       Eingabefeld, nicht im Verlauf (`REVIEW-2026-12.md`, F5)
+- [x] Seitenleiste ruhiger: Seiten als Symbolreihe unter „Neuer Chat“ (abschaltbar), ein Symbol je Projekt (der Pfeil beim
+      Darüberfahren), gelesene Chats gedämpft, Akzentstreifen am offenen Chat, „Projektordner öffnen“ im
+      Kontextmenü eines Chats
 - [x] Branch-Chip: Liste der Branches beim Darüberfahren (nur zum Ansehen), ein Klick öffnet den
       ausgecheckten Branch beim Hoster statt der Startseite des Repositorys
 - [x] Menü „Mehr“ im Kopf des Chats entschlackt: ohne Überschriften und ohne, was eigene Knöpfe und

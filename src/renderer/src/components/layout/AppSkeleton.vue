@@ -4,7 +4,6 @@ import {
   BellIcon,
   CalendarClockIcon,
   ChartColumnIcon,
-  ChevronRightIcon,
   FolderIcon,
   FolderPlusIcon,
   InboxIcon,
@@ -32,8 +31,8 @@ import { useUiStore } from '@/stores/ui'
  */
 const ui = useUiStore()
 const sidebar = ui.sidebarOpen && !isChatWindow
+const compact = ui.compactNavAtStart
 const PAGES = [
-  { icon: SquarePenIcon, width: 'w-[4.6rem]' },
   { icon: InboxIcon, width: 'w-[5.1rem]' },
   { icon: ShapesIcon, width: 'w-[3.9rem]' },
   { icon: CalendarClockIcon, width: 'w-[3.25rem]' },
@@ -78,16 +77,20 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
       </div>
       <div class="flex min-h-0 flex-1">
         <div v-if="sidebar" class="flex h-full w-(--sidebar-width) shrink-0 flex-col">
-          <div class="flex flex-col gap-1 p-2">
-            <Button
-              v-for="(page, i) in PAGES"
-              :key="page.width"
-              variant="ghost"
-              :class="cn('justify-start gap-2 px-2.5', i === 0 && 'bg-sidebar-accent')"
-            >
-              <component :is="page.icon" />
-              <Skeleton :class="cn('h-3.5', page.width)" />
+          <div :class="cn('flex flex-col p-2', compact ? 'gap-1.5' : 'gap-1')">
+            <Button :variant="compact ? 'outline' : 'ghost'" class="justify-start gap-2 bg-sidebar-accent px-2.5 dark:bg-sidebar-accent">
+              <SquarePenIcon />
+              <Skeleton class="h-3.5 w-[4.6rem]" />
             </Button>
+            <div v-if="compact" class="grid grid-cols-4 gap-1">
+              <Button v-for="page in PAGES" :key="page.width" variant="ghost" class="px-0 text-muted-foreground"><component :is="page.icon" /></Button>
+            </div>
+            <template v-else>
+              <Button v-for="page in PAGES" :key="page.width" variant="ghost" class="justify-start gap-2 px-2.5">
+                <component :is="page.icon" />
+                <Skeleton :class="cn('h-3.5', page.width)" />
+              </Button>
+            </template>
           </div>
           <!-- The same gutter as the list's, so the switch is as wide as it will be. -->
           <div class="min-h-0 flex-1 overflow-hidden pb-2 pl-2 [scrollbar-gutter:stable]">
@@ -98,8 +101,7 @@ const PROJECTS = ['w-24', 'w-32', 'w-20', 'w-28', 'w-16', 'w-24', 'w-20', 'w-32'
               <span class="flex-1"><Skeleton class="h-2.5 w-15" /></span>
               <Button variant="ghost" size="icon-xs"><FolderPlusIcon /></Button>
             </div>
-            <div v-for="(width, i) in PROJECTS" :key="i" class="flex items-center gap-1.5 px-2 py-1.5 text-[0.85rem]">
-              <ChevronRightIcon class="size-3.5 shrink-0 text-muted-foreground" />
+            <div v-for="(width, i) in PROJECTS" :key="i" class="mb-0.5 flex items-center gap-1.5 px-2 py-1.5 text-[0.85rem]">
               <FolderIcon class="size-3.5 shrink-0 text-muted-foreground" />
               <span class="flex h-[1lh] items-center"><Skeleton :class="cn('h-3', width)" /></span>
             </div>

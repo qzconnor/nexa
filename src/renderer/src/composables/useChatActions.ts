@@ -237,6 +237,13 @@ export function useChatActions(of?: string | null) {
     else await windows.popOut(meta.id)
   }
 
+  /** The folder of its project in the file manager; another device's isn't here to open. */
+  function openProjectFolder(meta: SessionMeta): void {
+    const path = projects.get(meta.projectId)?.path
+    if (device || !path) return
+    void attempt(() => window.api.app.openPath(path), 'Ordner ließ sich nicht öffnen')
+  }
+
   /**
    * After a change a CLI takes only at its start: the open chat's runs on as it was, so a toast offers
    * to start it anew. Without an open chat, or with its CLI not running, the next prompt takes it anyway.
@@ -270,6 +277,8 @@ export function useChatActions(of?: string | null) {
         return void fork(meta.id)
       case 'window':
         return void popOut(meta)
+      case 'folder':
+        return openProjectFolder(meta)
       case 'archive':
         return void (meta.archived ? unarchive(meta) : archive(meta))
       case 'copy-answer':

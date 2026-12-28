@@ -41,6 +41,8 @@ export interface AppearanceSettings {
    * whose folder holds them, folders without a project as groups. Off: a flat list under each separator.
    */
   nestProjects: boolean
+  /** The sidebar shows its pages (inbox, artifacts, scheduled, usage) as icons in one row; off: a row with its name for each. */
+  compactNav: boolean
 }
 
 export interface ProviderSettings {

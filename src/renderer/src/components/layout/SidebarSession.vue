@@ -44,8 +44,10 @@ const ownWindow = computed(() => !device && chatWindows.hasWindow(props.meta.id)
 /** Where it works, and on which device when it is another's. */
 const placeTitle = computed(() => (props.deviceName && props.meta.cwd ? `${props.deviceName}: ${props.meta.cwd}` : props.meta.cwd))
 
-/** Whose login the chat runs with; only worth a dot while its CLI has more than one account. */
+/** Whose login the chat runs with; only worth naming while its CLI has more than one account. */
 const account = computed(() => (accounts.ofProvider(props.meta.provider).length > 1 ? accounts.get(accounts.sessionAccount(props.meta)) : undefined))
+/** Its dot only for another account than new chats get: on every row it would drown the dots of unread chats. */
+const accountDot = computed(() => (account.value && account.value.id !== accounts.defaultId(props.meta.provider) ? account.value : undefined))
 
 /**
  * Agents and shells its CLI runs in the background, also after the turn: they ask and answer later, so
@@ -111,8 +113,10 @@ function endDrag(): void {
     :draggable="sortable || (!!drag && !(state === 'running' || state === 'waiting'))"
     :class="
       cn(
-        'group/session pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[0.85rem] transition-colors hover:bg-sidebar-accent/60',
-        active && 'bg-sidebar-accent font-medium',
+        'group/session pointer-events-auto relative flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[0.85rem] transition-colors hover:bg-sidebar-accent/60',
+        // What the user has read steps back behind what works, waits or is new.
+        state || active ? 'font-medium' : 'text-foreground/70 hover:text-foreground',
+        active && 'bg-sidebar-accent before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
         dragged && 'opacity-50',
       )
     "
@@ -128,7 +132,7 @@ function endDrag(): void {
       <span v-else-if="state === 'unread'" class="size-2 rounded-full bg-primary" />
       <span v-else-if="state === 'error'" class="size-2 rounded-full bg-destructive" />
       <ProviderIcon v-else :provider="meta.provider" class="size-3 opacity-60" />
-      <AccountDot v-if="account" :color="account.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
+      <AccountDot v-if="accountDot" :color="accountDot.color" class="absolute right-0 bottom-0 size-[5px] ring-[1.5px] ring-sidebar" />
     </span>
     <span class="min-w-0 flex-1 truncate">{{ meta.title }}</span>
     <MonitorIcon
@@ -137,7 +141,7 @@ function endDrag(): void {
       :aria-label="`Auf ${deviceName}`"
       class="size-3 shrink-0 text-muted-foreground"
     />
-    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] text-muted-foreground/80" :title="placeTitle">{{ place }}</span>
+    <span v-if="place" class="max-w-[30%] shrink truncate text-[0.7rem] font-normal text-muted-foreground" :title="placeTitle">{{ place }}</span>
     <!-- Up there under „Angeheftet“ the pin would say it twice. -->
     <PinIcon v-else-if="meta.pinned" class="size-3 shrink-0 text-muted-foreground" />
     <span v-if="background" v-tooltip="background" :aria-label="background" class="flex size-3 shrink-0 items-center justify-center">
@@ -161,7 +165,7 @@ function endDrag(): void {
       aria-label="In eigenem Fenster"
       class="size-3 shrink-0 text-muted-foreground"
     />
-    <span class="shrink-0 text-[0.7rem] text-muted-foreground tabular-nums">{{ age }}</span>
+    <span class="shrink-0 text-[0.7rem] font-normal text-muted-foreground tabular-nums">{{ age }}</span>
   </button>
   <MenuAt v-if="menuAt" :at="menuAt" class="w-56">
     <ChatMenuItems kind="context" :meta="meta" :groups="menu" @select="(action) => chat.runMenu(meta, action)" />

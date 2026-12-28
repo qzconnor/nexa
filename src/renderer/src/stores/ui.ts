@@ -89,6 +89,9 @@ function remember(key: string, value: string): void {
 export const useUiStore = defineStore('ui', () => {
   const view = ref<MainView>('home')
   const sidebarOpen = ref(stored('nexa.sidebar', 'open') === 'open')
+  /** Whether the sidebar's pages were icons in a row last (`appearance.compactNav`): the skeleton shows before the settings are there. */
+  const compactNavAtStart = stored('nexa.compactNav', 'on') === 'on'
+  const keepCompactNav = (on: boolean) => remember('nexa.compactNav', on ? 'on' : 'off')
   /** The agent whose work the chat shows in place of the main thread; null: the main thread. */
   const agentId = ref<string | null>(null)
   /** The shell unfolded in the dock (one at a time): its tool item, or a start command of the project (`startShellId`). */
@@ -310,6 +313,8 @@ export const useUiStore = defineStore('ui', () => {
   return {
     view,
     sidebarOpen,
+    compactNavAtStart,
+    keepCompactNav,
     agentId,
     shellId,
     shellDockFolded,

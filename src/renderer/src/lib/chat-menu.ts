@@ -9,6 +9,7 @@ import {
   CopyIcon,
   FileDownIcon,
   FolderInputIcon,
+  FolderOpenIcon,
   GitForkIcon,
   InfoIcon,
   PencilIcon,
@@ -87,6 +88,7 @@ export type ChatAction =
   | 'move'
   | 'fork'
   | 'window'
+  | 'folder'
   | 'archive'
   | 'copy-answer'
   | 'export'
@@ -160,6 +162,7 @@ export function chatMenu(state: ChatMenuState): ChatMenuGroup[] {
         { action: 'move', label: 'Verschieben nach', icon: FolderInputIcon },
         { action: 'fork', label: 'Abzweigen', icon: GitForkIcon, disabled: state.working },
         sidebar && local && { action: 'window', ...WINDOW_ENTRY[state.window] },
+        sidebar && local && { action: 'folder', label: 'Projektordner öffnen', icon: FolderOpenIcon },
         state.archived
           ? { action: 'archive', label: 'Aus dem Archiv holen', icon: ArchiveRestoreIcon }
           : { action: 'archive', label: 'Archivieren', icon: ArchiveIcon },
